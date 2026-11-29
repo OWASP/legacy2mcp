@@ -14,7 +14,7 @@ Common commands:
 - Point at a website with no API docs at all (crawls it for forms/content;
   every operation lands confidence=low/needs_review=true -- review before trusting):
     legacy2mcp init --webpage-url "https://your-legacy-app.example.com/some-page" --out config.yaml
-- Understand a whole local Python or JS/TS codebase first -- business flows,
+- Understand a whole local Python, JS/TS or Java codebase first -- business flows,
   risk per flow, proposed MCP tools, agent topology, roadmap -- in one
   offline report (no API key; nothing executed or uploaded):
     legacy2mcp analyze ./path/to/repo --no-ai --out ./legacy2mcp-analysis

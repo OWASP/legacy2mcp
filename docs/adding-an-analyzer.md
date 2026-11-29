@@ -1,7 +1,7 @@
 # Adding a language or framework to `legacy2mcp analyze`
 
-`legacy2mcp analyze` understands Python and JavaScript/TypeScript today. Many
-legacy systems are written in something else: Java, C#, PHP, Ruby, VB6, COBOL.
+`legacy2mcp analyze` understands Python, JavaScript/TypeScript and Java today. Many
+legacy systems are written in something else: C#, PHP, Ruby, Go, VB6, COBOL.
 Each new language analyzer lets those teams map their business flows and generate
 a safe MCP server the same way.
 
@@ -15,7 +15,7 @@ Most contributions start here, and they're a good way to learn the pipeline.
 
 | You want to... | Edit | Test with |
 |---|---|---|
-| Detect a framework's routes, jobs or handlers | `analyzers/python.py` (`_decorator_entry_points`, `_call_entry_points`) or `analyzers/javascript.py` (`_call_entry_points`) | a snippet test in `tests/test_analysis_python.py` / `test_analysis_javascript.py` |
+| Detect a framework's routes, jobs or handlers | `analyzers/python.py` (`_decorator_entry_points`, `_call_entry_points`), `analyzers/javascript.py` (`_call_entry_points`) or `analyzers/java.py` | a snippet test in `tests/test_analysis_python.py` / `test_analysis_javascript.py` / `test_analysis_java.py` |
 | Recognise a new side effect (an SDK call that writes, sends or pays) | `classify_call` (Python) / `classify_js_call` (JS) | same files, `test_side_effects` |
 | Change a risk rule | `risk/rules.py` | `tests/test_analysis_flows.py` |
 
@@ -28,16 +28,18 @@ report and `generate` then work unchanged.
 ### 1. Map file extensions
 
 Add the extensions to `LANGUAGE_BY_EXT` in
-[`analysis/walk.py`](../src/legacy2mcp/analysis/walk.py), e.g. `".java": "java"`.
+[`analysis/walk.py`](../src/legacy2mcp/analysis/walk.py), e.g. `".cs": "csharp"`.
 
 ### 2. Implement the `Analyzer` protocol
 
-Create `src/legacy2mcp/analysis/analyzers/<language>.py`. The protocol is in
+Create `src/legacy2mcp/analysis/analyzers/<language>.py`.
+[`analyzers/java.py`](../src/legacy2mcp/analysis/analyzers/java.py) is a
+complete tree-sitter example to follow. The protocol is in
 [`analyzers/base.py`](../src/legacy2mcp/analysis/analyzers/base.py):
 
 ```python
-class JavaAnalyzer:
-    languages = ("java",)
+class CSharpAnalyzer:
+    languages = ("csharp",)
 
     def analyze(self, source: SourceFile, text: str) -> FileResult:
         ...

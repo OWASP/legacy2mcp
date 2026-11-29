@@ -11,7 +11,7 @@
 # OWASP legacy2mcp
 
 **Understand any codebase, then turn the flows you approve into a safe MCP server.**<br/>
-Python and JavaScript/TypeScript. Offline, no API key, nothing executed or uploaded.
+Python, JavaScript/TypeScript and Java. Offline, no API key, nothing executed or uploaded.
 
 <p>
   <a href="https://owasp.org/projects/legacy2mcp"><img src="https://img.shields.io/badge/level-incubator-2f80ed?style=for-the-badge" alt="Level: Incubator" /></a>
@@ -53,13 +53,13 @@ Python and JavaScript/TypeScript. Offline, no API key, nothing executed or uploa
 
 **Make your existing app AI-ready in seconds. No rewrite, no risk.**
 
-legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python or JavaScript/TypeScript codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
+legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python, JavaScript/TypeScript or Java codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
 
 ### How it works
 
 ```mermaid
 flowchart LR
-  A["Your codebase<br/>Python · JS/TS"] --> B["analyze<br/>entry points, flows,<br/>side effects"]
+  A["Your codebase<br/>Python · JS/TS · Java"] --> B["analyze<br/>entry points, flows,<br/>side effects"]
   B --> C{"Risk per flow"}
   C -->|read-only| D["report.html<br/>you tick the tools"]
   C -->|low-risk write| D
@@ -84,7 +84,7 @@ flowchart LR
 
 ## Quick start
 
-You need Python 3.10+ and a local Python or JavaScript/TypeScript project.
+You need Python 3.10+ and a local Python, JavaScript/TypeScript or Java project.
 No API key. Nothing in your project is run or uploaded.
 
 **1. Install**
@@ -206,7 +206,7 @@ See the [security model](docs/security.md).
   good starting points are labeled [`good first issue`](https://github.com/OWASP/legacy2mcp/labels/good%20first%20issue)
 - **Add a legacy technology:** help legacy2mcp reach more systems with a new
   [adapter](docs/adding-an-adapter.md) (mainframe, IBM i, LDAP, MQ, …) or a new
-  [language analyzer](docs/adding-an-analyzer.md) (Java, C#, PHP, …). See the
+  [language analyzer](docs/adding-an-analyzer.md) (C#, PHP, Ruby, …). See the
   [`legacy-tech`](https://github.com/OWASP/legacy2mcp/labels/legacy-tech) issues.
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md)
 - **Security issues:** report privately per the [security policy](SECURITY.md)

@@ -997,7 +997,7 @@ def main() -> None:
     analyze_parser = subparsers.add_parser(
         "analyze",
         help=(
-            "Statically analyze a local Python or JavaScript/TypeScript codebase into "
+            "Statically analyze a local Python, JavaScript/TypeScript or Java codebase into "
             "analysis.json: languages, frameworks, entry points (routes, CLI commands, "
             "jobs, message handlers), functions, side effects, and call / module / "
             "data-access graphs. "

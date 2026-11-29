@@ -1,6 +1,6 @@
 # legacy2mcp
 
-> legacy2mcp analyzes a local Python or JavaScript/TypeScript codebase (business flows, per-flow risk, proposed MCP tools, agent topology, roadmap) and turns approved flows, a legacy SOAP/WSDL service, a database (Postgres, SQL Server, or Oracle), or a REST API into a typed, schema-validated, audit-logged MCP (Model Context Protocol) server, with no hand-written adapter code.
+> legacy2mcp analyzes a local Python, JavaScript/TypeScript or Java codebase (business flows, per-flow risk, proposed MCP tools, agent topology, roadmap) and turns approved flows, a legacy SOAP/WSDL service, a database (Postgres, SQL Server, or Oracle), or a REST API into a typed, schema-validated, audit-logged MCP (Model Context Protocol) server, with no hand-written adapter code.
 
 ## Core capabilities
 

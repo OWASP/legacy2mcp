@@ -140,7 +140,7 @@ never contains an absolute local path. Top-level sections: `summary`, `scan`,
 This is static analysis. Calls through dynamic dispatch, dependency
 injection containers, reflection, or variables whose type isn't visible
 locally aren't followed, so "read-only" means "no write was found". Treat
-the report as a map to review, not a proof. Python and JS/TS only for now;
+the report as a map to review, not a proof. Python, JS/TS and Java only for now;
 other languages are on the [roadmap](roadmap.md).
 
 ## Extending it

@@ -1,6 +1,6 @@
 ---
 title: "legacy2mcp: understand any codebase, then turn it into safe MCP tools"
-description: "Open-source, local-first CLI that maps a Python or JavaScript/TypeScript codebase, traces its business flows, labels their risk, and generates read-only-by-default, audit-logged MCP servers for AI agents."
+description: "Open-source, local-first CLI that maps a Python, JavaScript/TypeScript or Java codebase, traces its business flows, labels their risk, and generates read-only-by-default, audit-logged MCP servers for AI agents."
 canonical: https://legacy2mcp.com/
 ---
 
