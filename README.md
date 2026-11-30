@@ -215,6 +215,11 @@ See the [security model](docs/security.md).
 
 - **[Balaji Venkatasubramaniyar](https://github.com/bvenkata)**: Project Creator and Lead Maintainer
 
+### Core team
+
+- **[J Jeffrey Shalom](https://github.com/jeffrey-theog06)**: Core Team Member (Java analyzer)
+- **[Rahul Jha](https://github.com/rahulsjha)**: Core Team Member (saved HTML pages, live database configs, HTTP transport)
+
 See [AUTHORS](AUTHORS) and [MAINTAINERS.md](MAINTAINERS.md).
 
 ## How to cite
