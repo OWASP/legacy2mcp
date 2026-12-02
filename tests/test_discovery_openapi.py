@@ -123,3 +123,39 @@ def test_discover_raises_when_no_spec_found(monkeypatch):
 
     with pytest.raises(openapi.OpenApiError):
         openapi.discover("https://api.example.com")
+
+
+def test_discover_finds_spec_at_api_docs_path(monkeypatch):
+    calls = []
+
+    def fake_get(url, timeout):
+        calls.append(url)
+        if url.endswith("/api-docs"):
+            return _FakeResponse(200, SPEC)
+        return _FakeResponse(404)
+
+    monkeypatch.setattr("requests.get", fake_get)
+
+    routes = openapi.discover("https://api.example.com")
+
+    assert any(url.endswith("/api-docs") for url in calls)
+    by_name = {r.name: r for r in routes}
+    assert set(by_name) == {"get_order", "create_order"}
+
+
+def test_discover_finds_spec_at_v3_api_docs_path(monkeypatch):
+    calls = []
+
+    def fake_get(url, timeout):
+        calls.append(url)
+        if url.endswith("/v3/api-docs"):
+            return _FakeResponse(200, SPEC)
+        return _FakeResponse(404)
+
+    monkeypatch.setattr("requests.get", fake_get)
+
+    routes = openapi.discover("https://api.example.com")
+
+    assert any(url.endswith("/v3/api-docs") for url in calls)
+    by_name = {r.name: r for r in routes}
+    assert set(by_name) == {"get_order", "create_order"}
