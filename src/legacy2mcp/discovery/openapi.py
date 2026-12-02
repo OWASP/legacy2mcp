@@ -17,7 +17,14 @@ from legacy2mcp.discovery.contract import ContractError, ContractField, Contract
 from legacy2mcp.discovery.heuristics import looks_like_write
 from legacy2mcp.discovery.scan import RouteFinding, RouteParam
 
-_CANDIDATE_PATHS = ("/openapi.json", "/swagger.json", "/v1/openapi.json", "/api/openapi.json")
+_CANDIDATE_PATHS = (
+    "/openapi.json",
+    "/swagger.json",
+    "/v1/openapi.json",
+    "/api/openapi.json",
+    "/api-docs",
+    "/v3/api-docs",
+)
 _HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 _OPENAPI_TYPE_MAP = {"integer": "integer", "number": "number", "boolean": "boolean", "string": "string"}
 
