@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`legacy2mcp analyze` reads Kotlin** via `tree-sitter-kotlin`. It detects Spring
+  Boot (`@RestController`, `@Controller`, `@RequestMapping`, `@GetMapping`/…,
+  `@PreAuthorize`/`@Secured`) routes and `@Scheduled` jobs, resolves typed receiver
+  calls across classes (constructor- and property-injected collaborators, including
+  same-file nested and companion types), and classifies Spring Data JPA,
+  `JdbcTemplate`, raw SQL, Exposed, `RestTemplate`/`WebClient`, `JavaMailSender`,
+  Stripe, Kafka/JMS/RabbitMQ side effects. `.kt` and `.kts` files are scanned; a file
+  the parser cannot fully read is flagged, and entry points it could not reach
+  (`@*Mapping` and `@Scheduled`, up to five lines) are reported by line.
 - **SOAP mutual TLS and WS-Security UsernameToken** (#127): the existing
   `soap` adapter can use environment-named client certificate, unencrypted
   private-key, and CA-bundle paths on the same Requests session that fetches
