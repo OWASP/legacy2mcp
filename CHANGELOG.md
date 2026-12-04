@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **NestJS controller route detection** (#193): the JavaScript/TypeScript
+  analyzer now detects HTTP routes declared using `@Controller` and
+  `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Head`, `@Options`,
+  and `@All` decorators imported from `@nestjs/common`. Controller
+  prefixes and method paths are combined, with Express-style route
+  parameters normalized to `{param}`. Dynamic paths and decorators
+  from unrelated packages are ignored.
 
 - **SOAP mutual TLS and WS-Security UsernameToken** (#127): the existing
   `soap` adapter can use environment-named client certificate, unencrypted
