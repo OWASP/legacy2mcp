@@ -41,6 +41,11 @@ def _parse_spec(text: str | bytes) -> dict:
 
 def _param_type(schema: dict | None) -> tuple[str, bool]:
     schema_type = (schema or {}).get("type")
+    if isinstance(schema_type, list):
+        # OpenAPI 3.1 (JSON Schema) writes a nullable value as a type list,
+        # `type: [integer, "null"]`; one type besides null is still that type.
+        non_null = [t for t in schema_type if t != "null"]
+        schema_type = non_null[0] if len(non_null) == 1 else None
     if schema_type in _OPENAPI_TYPE_MAP:
         return _OPENAPI_TYPE_MAP[schema_type], False
     return "string", True  # array/object/unknown -- flagged for manual review, not guessed

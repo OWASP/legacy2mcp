@@ -143,6 +143,39 @@ def test_discover_reads_swagger2_parameter_types(monkeypatch):
     assert params["verbose"].needs_review is False
 
 
+def test_discover_reads_openapi31_nullable_type_lists(monkeypatch):
+    spec = {
+        "openapi": "3.1.0",
+        "paths": {
+            "/orders/{order_id}": {
+                "patch": {
+                    "operationId": "update_order",
+                    "parameters": [
+                        {"name": "order_id", "in": "path", "required": True, "schema": {"type": ["integer", "null"]}},
+                        {"name": "notify", "in": "query", "schema": {"type": ["null", "boolean"]}},
+                        {"name": "ref", "in": "query", "schema": {"type": ["string", "integer"]}},
+                    ],
+                    "requestBody": {
+                        "content": {"application/json": {"schema": {"properties": {"total": {"type": ["number", "null"]}}}}}
+                    },
+                }
+            }
+        },
+    }
+    monkeypatch.setattr(
+        "requests.get", lambda url, timeout, **kwargs: _FakeResponse(200, spec) if url.endswith("/openapi.json") else _FakeResponse(404)
+    )
+
+    routes = openapi.discover("https://api.example.com")
+    params = {p.name: p for p in routes[0].params}
+
+    assert (params["order_id"].type, params["order_id"].needs_review) == ("integer", False)
+    assert (params["notify"].type, params["notify"].needs_review) == ("boolean", False)
+    assert (params["total"].type, params["total"].needs_review) == ("number", False)
+    # Two real types is still a guess, so it stays a string flagged for review.
+    assert (params["ref"].type, params["ref"].needs_review) == ("string", True)
+
+
 def test_discover_resolves_dollar_ref_request_body(monkeypatch):
     # Mirrors the real Swagger Petstore spec: requestBody.schema is a
     # $ref to #/components/schemas/Pet rather than inline properties.
