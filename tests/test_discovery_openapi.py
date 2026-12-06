@@ -159,6 +159,31 @@ def test_discover_resolves_dollar_ref_request_body(monkeypatch):
     assert params["status"].required is False
 
 
+def test_discover_resolves_ref_request_body(monkeypatch):
+    # The whole requestBody can be a $ref to #/components/requestBodies/...,
+    # not only its schema.
+    spec = {
+        "paths": {"/pet": {"post": {"operationId": "addPet", "requestBody": {"$ref": "#/components/requestBodies/Pet"}}}},
+        "components": {
+            "requestBodies": {
+                "Pet": {"required": True, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Pet"}}}}
+            },
+            "schemas": REF_SPEC["components"]["schemas"],
+        },
+    }
+    monkeypatch.setattr(
+        "requests.get", lambda url, timeout, **kwargs: _FakeResponse(200, spec) if url.endswith("/openapi.json") else _FakeResponse(404)
+    )
+
+    routes = openapi.discover("https://api.example.com")
+    params = {p.name: p for p in routes[0].params}
+
+    assert sorted(params) == ["name", "status"]
+    assert params["name"].location == "body"
+    assert params["name"].required is True
+    assert params["status"].required is False
+
+
 def test_discover_resolves_ref_parameters(monkeypatch):
     spec = {
         "components": {
