@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **IBM Db2 LUW database dialect** (#66): the database adapter can connect
+  through the optional `ibm_db` driver, introspect tables, columns and stored
+  procedures from `SYSCAT`, and bind named query values positionally. DSNs
+  remain environment-only, and the core install does not import the driver.
 - **SOAP WS-Security XML Signature** (#127): the SOAP adapter can sign each
   request Body and Timestamp with RSA-SHA256/SHA-256 and verify responses
   against a separate service certificate. Signing material is referenced only

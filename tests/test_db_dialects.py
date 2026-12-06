@@ -9,10 +9,12 @@ that just records what it was called with.
 from __future__ import annotations
 
 import sys
+from types import SimpleNamespace
 
 import pytest
 
 from legacy2mcp.adapters.db_dialects import (
+    Db2Dialect,
     MySqlDialect,
     OracleDialect,
     PostgresDialect,
@@ -110,6 +112,27 @@ def test_sqlserver_translates_named_to_ordered_positional():
     assert values == ["open", 1]
 
 
+def test_db2_translates_repeated_named_params_to_ordered_positional():
+    conn = FakeConnection()
+    rows = Db2Dialect().execute_named(
+        conn,
+        "SELECT id FROM orders WHERE status = :status OR previous_status = :status AND id = :id",
+        {"status": "open", "id": 7},
+    )
+
+    sql, values = conn.cur.calls[0]
+    assert sql == "SELECT id FROM orders WHERE status = ? OR previous_status = ? AND id = ?"
+    assert values == ["open", "open", 7]
+    assert rows == [{"id": 1, "status": "open"}]
+    assert conn.committed
+
+
+def test_db2_quotes_and_qualifies_identifiers():
+    dialect = Db2Dialect()
+    assert dialect.quote_ident('order "items"') == '"order ""items"""'
+    assert dialect.qualify("orders", "SALES") == '"SALES"."orders"'
+
+
 def test_postgres_groups_procedure_rows_by_routine_name():
     rows = [
         ("update_order_status", "PROCEDURE", "order_id", "integer", "IN"),
@@ -138,6 +161,27 @@ def test_sqlserver_groups_procedure_rows_and_defaults_schema_to_dbo():
     assert params == ("dbo",)
     assert procs[0].name == "do_thing"
     assert procs[0].params[0].mode == "IN"
+
+
+def test_db2_groups_procedure_rows_and_defaults_to_current_schema():
+    rows = [
+        ("APPLY_DISCOUNT", "PROCEDURE", "P_ORDER_ID", "INTEGER", "IN"),
+        ("APPLY_DISCOUNT", "PROCEDURE", "P_NEW_TOTAL", "DECIMAL", "OUT"),
+        ("PING", "PROCEDURE", None, None, None),
+    ]
+    conn = FakeProcConnection(rows)
+
+    procs = {p.name: p for p in Db2Dialect().introspect_stored_procedures(conn, None)}
+
+    sql, params = conn.cur.calls[0]
+    assert "syscat.routines" in sql and "syscat.routineparms" in sql
+    assert "CURRENT SCHEMA" in sql
+    assert params == (None,)
+    assert [(p.name, p.mode) for p in procs["APPLY_DISCOUNT"].params] == [
+        ("P_ORDER_ID", "IN"),
+        ("P_NEW_TOTAL", "OUT"),
+    ]
+    assert procs["PING"].params == []
 
 
 def test_oracle_requires_an_owner():
@@ -178,6 +222,41 @@ def test_sqlserver_lists_base_tables_of_dbo_by_default():
     sql, params = conn.cur.calls[0]
     assert "table_type = 'BASE TABLE'" in sql
     assert params == ("dbo",)
+
+
+def test_db2_lists_luw_base_tables_and_uses_current_schema_by_default():
+    conn = FakeProcConnection([("CUSTOMERS",), ("ORDERS",)])
+
+    assert Db2Dialect().list_tables(conn, None) == ["CUSTOMERS", "ORDERS"]
+    sql, params = conn.cur.calls[0]
+    assert "syscat.tables" in sql and "type = 'T'" in sql
+    assert "CURRENT SCHEMA" in sql
+    assert params == (None,)
+
+    Db2Dialect().list_tables(conn, "SALES")
+    assert conn.cur.calls[1][1] == ("SALES",)
+
+
+def test_db2_maps_luw_catalog_rows_to_column_info():
+    rows = [
+        ("ID", "BIGINT", "N", None, "Y", "", 1),
+        ("STATUS", "VARCHAR", "N", "'open'", "N", "", 0),
+        ("NOTE", "CLOB", "Y", None, "N", "", 0),
+        ("TOTAL", "DECIMAL", "N", None, "N", "A", 0),
+    ]
+    conn = FakeProcConnection(rows)
+
+    columns = Db2Dialect().introspect_columns(conn, "ORDERS", "SALES")
+
+    sql, params = conn.cur.calls[0]
+    assert "syscat.columns" in sql and "syscat.keycoluse" in sql and "syscat.tabconst" in sql
+    assert params == ("SALES", "ORDERS")
+    assert [(c.name, c.sql_type, c.nullable, c.has_default, c.primary_key) for c in columns] == [
+        ("ID", "BIGINT", False, True, True),
+        ("STATUS", "VARCHAR", False, True, False),
+        ("NOTE", "CLOB", True, False, False),
+        ("TOTAL", "DECIMAL", False, True, False),
+    ]
 
 
 def test_oracle_lists_its_own_tables_or_another_owners():
@@ -361,6 +440,32 @@ def test_mysql_imports_pymysql_only_on_connect(monkeypatch):
     assert isinstance(dialect, MySqlDialect)
     with pytest.raises(ImportError):
         dialect.connect("mysql://app:pw@db/legacy", 5)
+
+
+def test_db2_connect_uses_the_login_timeout_and_keeps_the_dsn_opaque(monkeypatch):
+    calls = []
+
+    def connect(dsn, **kwargs):
+        calls.append((dsn, kwargs))
+        return object()
+
+    monkeypatch.setitem(sys.modules, "ibm_db", SimpleNamespace(SQL_ATTR_LOGIN_TIMEOUT=42))
+    monkeypatch.setitem(sys.modules, "ibm_db_dbi", SimpleNamespace(connect=connect))
+
+    dsn = "DATABASE=LEGACY;HOSTNAME=db.internal;UID=app;PWD=s3cret"
+    Db2Dialect().connect(dsn, 7.9)
+
+    assert calls == [(dsn, {"conn_options": {42: 7}})]
+
+
+def test_db2_driver_is_imported_only_when_connect_is_called(monkeypatch):
+    monkeypatch.setitem(sys.modules, "ibm_db", None)
+    monkeypatch.setitem(sys.modules, "ibm_db_dbi", None)
+
+    dialect = build_dialect("db2")
+    assert isinstance(dialect, Db2Dialect)
+    with pytest.raises(ImportError):
+        dialect.connect("DATABASE=LEGACY", 5)
 
 
 def test_procedures_are_rejected_for_mysql_until_calling_them_is_implemented():
