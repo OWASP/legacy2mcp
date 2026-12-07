@@ -300,7 +300,7 @@ class DbProcedureSettings(BaseModel):
 
 
 class DbAdapterSettings(BaseModel):
-    dialect: Literal["postgres", "mssql", "oracle", "sqlite", "mysql", "sqlanywhere"]
+    dialect: Literal["postgres", "mssql", "oracle", "sqlite", "mysql", "db2", "firebird", "sqlanywhere"]
     dsn_env: str
     allow_write_operations: bool = False
     tables: list[DbTableSettings] = Field(default_factory=list)

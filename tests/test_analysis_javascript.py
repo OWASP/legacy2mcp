@@ -143,6 +143,149 @@ def test_express_routes_mounts_and_middleware():
     ]
     assert "express" in result.frameworks
 
+def test_nestjs_controller_routes():
+    result = _analyze("src/orders.controller.ts", """
+        import { Controller, Get, Post } from "@nestjs/common";
+
+        @Controller("orders")
+        export class OrdersController {
+          @Get(":id")
+          findOne() {
+            return {};
+          }
+
+          @Post()
+          create() {
+            return {};
+          }
+        }
+    """)
+
+    routes = sorted(
+        (e.name, e.handler, e.method, e.path)
+        for e in result.entry_points
+    )
+
+    assert routes == [
+        (
+            "GET /orders/{id}",
+            "src/orders.controller.ts::OrdersController.findOne",
+            "GET",
+            "/orders/{id}",
+        ),
+        (
+            "POST /orders",
+            "src/orders.controller.ts::OrdersController.create",
+            "POST",
+            "/orders",
+        ),
+    ]
+
+    assert "nestjs" in result.frameworks
+
+
+def test_nestjs_controller_and_get_without_arguments():
+    result = _analyze("src/app.controller.ts", """
+        import { Controller, Get } from "@nestjs/common";
+
+        @Controller()
+        export class AppController {
+          @Get()
+          getHome() {
+            return {};
+          }
+        }
+    """)
+
+    assert [
+        (e.name, e.method, e.path)
+        for e in result.entry_points
+    ] == [
+        ("GET /", "GET", "/"),
+    ]
+
+
+def test_nestjs_ignores_unimported_and_dynamic_decorators():
+    result = _analyze("src/orders.controller.ts", """
+        import { Controller } from "@nestjs/common";
+        import { Get } from "some-other-package";
+
+        @Controller("orders")
+        export class OrdersController {
+          @Get(":id")
+          findOne() {
+            return {};
+          }
+        }
+    """)
+
+    assert result.entry_points == []
+
+    result = _analyze("src/dynamic.controller.ts", """
+        import { Controller, Get } from "@nestjs/common";
+
+        @Controller("orders")
+        export class OrdersController {
+          @Get(ROUTES.show)
+          findOne() {
+            return {};
+          }
+        }
+    """)
+
+    assert result.entry_points == []
+
+def test_nestjs_controller_with_aliased_imports():
+    result = _analyze("src/orders.controller.ts", """
+        import {
+          Controller as C,
+          Get as G,
+        } from "@nestjs/common";
+
+        @C("orders")
+        export class OrdersController {
+          @G(":id")
+          findOne() {
+            return {};
+          }
+        }
+    """)
+
+    assert [
+        (e.name, e.handler)
+        for e in result.entry_points
+    ] == [
+        (
+            "GET /orders/{id}",
+            "src/orders.controller.ts::OrdersController.findOne",
+        ),
+    ]
+
+
+def test_nestjs_controller_with_namespace_import():
+    result = _analyze("src/orders.controller.ts", """
+        import * as nest from "@nestjs/common";
+
+        @nest.Controller("orders")
+        export class OrdersController {
+          @nest.Get(":id")
+          findOne() {
+            return {};
+          }
+        }
+    """)
+
+    assert [
+        (e.name, e.handler)
+        for e in result.entry_points
+    ] == [
+        (
+            "GET /orders/{id}",
+            "src/orders.controller.ts::OrdersController.findOne",
+        ),
+    ]
+
+    assert "nestjs" in result.frameworks
 
 def test_axios_instance_named_api_is_not_a_route():
     result = _analyze("client.js", """

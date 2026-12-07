@@ -2,8 +2,7 @@
 Per-database dialect plumbing for the DB adapter.
 
 Three things differ across Postgres / SQL Server / Oracle / SQLite /
-MySQL / SQL Anywhere and are isolated here so db_adapter.py stays
-dialect-agnostic:
+MySQL and are isolated here so db_adapter.py stays dialect-agnostic:
   1. Connecting (driver-specific; imported lazily so installing
      legacy2mcp doesn't require any of the DB-API drivers).
   2. Introspecting a schema's tables and a table's columns (different
@@ -36,6 +35,24 @@ from pathlib import Path
 from typing import Any
 
 _PARAM_TOKEN = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
+
+
+_FIREBIRD_SQL_TYPE = (
+    "CASE "
+    "WHEN t.rdb$type_name IN ('SHORT', 'LONG', 'INT64', 'INT128') "
+    "  AND f.rdb$field_sub_type = 1 THEN 'NUMERIC' "
+    "WHEN t.rdb$type_name IN ('SHORT', 'LONG', 'INT64', 'INT128') "
+    "  AND f.rdb$field_sub_type = 2 THEN 'DECIMAL' "
+    "WHEN t.rdb$type_name = 'SHORT' THEN 'SMALLINT' "
+    "WHEN t.rdb$type_name = 'LONG' THEN 'INTEGER' "
+    "WHEN t.rdb$type_name IN ('QUAD', 'INT64') THEN 'BIGINT' "
+    "WHEN t.rdb$type_name = 'VARYING' THEN 'VARCHAR' "
+    "WHEN t.rdb$type_name = 'TEXT' THEN 'CHAR' "
+    "WHEN t.rdb$type_name IN ('DOUBLE', 'D_FLOAT') THEN 'DOUBLE PRECISION' "
+    "WHEN t.rdb$type_name = 'SQL_DATE' THEN 'DATE' "
+    "WHEN t.rdb$type_name = 'SQL_TIME' THEN 'TIME' "
+    "ELSE TRIM(t.rdb$type_name) END"
+)
 
 
 @dataclass
@@ -397,6 +414,185 @@ class SqlServerDialect(DbDialect):
         values = [params[name] for name in order]
         cur = conn.cursor()
         cur.execute(translated, values)
+        rows = self._rows_from_cursor(cur)
+        conn.commit()
+        return rows
+
+
+class Db2Dialect(DbDialect):
+    """IBM Db2 LUW through the DB-API wrapper shipped by ``ibm_db``."""
+
+    name = "db2"
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        import ibm_db
+        import ibm_db_dbi
+
+        options = {ibm_db.SQL_ATTR_LOGIN_TIMEOUT: max(1, int(timeout_seconds))}
+        return ibm_db_dbi.connect(dsn, conn_options=options)
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        sql = (
+            "SELECT tabname FROM syscat.tables "
+            "WHERE tabschema = COALESCE(CAST(? AS VARCHAR(128)), CURRENT SCHEMA) AND type = 'T' "
+            "ORDER BY tabname"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        sql = (
+            "SELECT c.colname, c.typename, c.nulls, c.default, c.identity, c.generated, "
+            "CASE WHEN EXISTS ("
+            "  SELECT 1 FROM syscat.keycoluse k "
+            "  JOIN syscat.tabconst t ON t.tabschema = k.tabschema "
+            "    AND t.tabname = k.tabname AND t.constname = k.constname "
+            "  WHERE k.tabschema = c.tabschema AND k.tabname = c.tabname "
+            "    AND k.colname = c.colname AND t.type = 'P'"
+            ") THEN 1 ELSE 0 END "
+            "FROM syscat.columns c "
+            "WHERE c.tabschema = COALESCE(CAST(? AS VARCHAR(128)), CURRENT SCHEMA) "
+            "  AND c.tabname = ? "
+            "ORDER BY c.colno"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema, table))
+        rows = cur.fetchall()
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=sql_type,
+                nullable=(nullable == "Y"),
+                has_default=default is not None or identity == "Y" or generated in ("A", "D"),
+                primary_key=bool(primary_key),
+            )
+            for name, sql_type, nullable, default, identity, generated, primary_key in rows
+        ]
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        # SYSCAT.ROUTINEPARMS uses P/O/B for IN/OUT/INOUT. Rows with another
+        # type describe results or internal values and are left out.
+        sql = (
+            "SELECT r.routinename, 'PROCEDURE', p.parmname, p.typename, "
+            "CASE p.rowtype WHEN 'P' THEN 'IN' WHEN 'O' THEN 'OUT' "
+            "WHEN 'B' THEN 'INOUT' END "
+            "FROM syscat.routines r "
+            "LEFT JOIN syscat.routineparms p "
+            "  ON r.routineschema = p.routineschema AND r.specificname = p.specificname "
+            "  AND p.rowtype IN ('P', 'O', 'B') "
+            "WHERE r.routineschema = COALESCE(CAST(? AS VARCHAR(128)), CURRENT SCHEMA) "
+            "  AND r.routinetype = 'P' "
+            "ORDER BY r.routinename, p.ordinal"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return self._group_procedure_rows(cur.fetchall(), kind_of=lambda _: "procedure")
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        order: list[str] = []
+
+        def _replace(match: re.Match) -> str:
+            order.append(match.group(1))
+            return "?"
+
+        translated = _PARAM_TOKEN.sub(_replace, sql)
+        values = [params[name] for name in order]
+        cur = conn.cursor()
+        cur.execute(translated, values)
+        rows = self._rows_from_cursor(cur)
+        conn.commit()
+        return rows
+
+
+class FirebirdDialect(DbDialect):
+    """Firebird through the optional ``firebird-driver`` package."""
+
+    name = "firebird"
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        from firebird.driver import connect
+
+        # firebird-driver takes a DSN/configuration name. ConnectionTimeout
+        # is controlled by its per-database or client configuration.
+        return connect(dsn)
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        sql = (
+            "SELECT TRIM(r.rdb$relation_name) FROM rdb$relations r "
+            "WHERE COALESCE(r.rdb$system_flag, 0) = 0 AND r.rdb$view_source IS NULL "
+            "ORDER BY r.rdb$relation_name"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, ())
+        return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        sql = (
+            f"SELECT TRIM(rf.rdb$field_name), {_FIREBIRD_SQL_TYPE}, "
+            "CASE WHEN COALESCE(rf.rdb$null_flag, f.rdb$null_flag, 0) = 1 THEN 0 ELSE 1 END, "
+            "CASE WHEN rf.rdb$default_source IS NOT NULL OR f.rdb$default_source IS NOT NULL "
+            "  OR f.rdb$computed_source IS NOT NULL OR rf.rdb$identity_type IS NOT NULL "
+            "  THEN 1 ELSE 0 END, "
+            "CASE WHEN EXISTS ("
+            "  SELECT 1 FROM rdb$relation_constraints rc "
+            "  JOIN rdb$index_segments ix ON ix.rdb$index_name = rc.rdb$index_name "
+            "  WHERE rc.rdb$constraint_type = 'PRIMARY KEY' "
+            "    AND rc.rdb$relation_name = rf.rdb$relation_name "
+            "    AND ix.rdb$field_name = rf.rdb$field_name"
+            ") THEN 1 ELSE 0 END "
+            "FROM rdb$relation_fields rf "
+            "JOIN rdb$fields f ON f.rdb$field_name = rf.rdb$field_source "
+            "LEFT JOIN rdb$types t ON t.rdb$field_name = 'RDB$FIELD_TYPE' "
+            "  AND t.rdb$type = f.rdb$field_type "
+            "WHERE rf.rdb$relation_name = ? "
+            "ORDER BY rf.rdb$field_position"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (table,))
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=sql_type,
+                nullable=bool(nullable),
+                has_default=bool(has_default),
+                primary_key=bool(primary_key),
+            )
+            for name, sql_type, nullable, has_default, primary_key in cur.fetchall()
+        ]
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        sql = (
+            "SELECT CASE WHEN p.rdb$package_name IS NULL THEN TRIM(p.rdb$procedure_name) "
+            "  ELSE TRIM(p.rdb$package_name) || '.' || TRIM(p.rdb$procedure_name) END, "
+            "'PROCEDURE', "
+            f"TRIM(pp.rdb$parameter_name), {_FIREBIRD_SQL_TYPE}, "
+            "TRIM(CASE pp.rdb$parameter_type WHEN 0 THEN 'IN' WHEN 1 THEN 'OUT' END) "
+            "FROM rdb$procedures p "
+            "LEFT JOIN rdb$procedure_parameters pp "
+            "  ON pp.rdb$procedure_name = p.rdb$procedure_name "
+            "  AND pp.rdb$package_name IS NOT DISTINCT FROM p.rdb$package_name "
+            "LEFT JOIN rdb$fields f ON f.rdb$field_name = pp.rdb$field_source "
+            "LEFT JOIN rdb$types t ON t.rdb$field_name = 'RDB$FIELD_TYPE' "
+            "  AND t.rdb$type = f.rdb$field_type "
+            "WHERE COALESCE(p.rdb$system_flag, 0) = 0 "
+            "ORDER BY p.rdb$package_name, p.rdb$procedure_name, "
+            "pp.rdb$parameter_type, pp.rdb$parameter_number"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, ())
+        return self._group_procedure_rows(cur.fetchall(), kind_of=lambda _: "procedure")
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        order: list[str] = []
+
+        def _replace(match: re.Match) -> str:
+            order.append(match.group(1))
+            return "?"
+
+        translated = _PARAM_TOKEN.sub(_replace, sql)
+        cur = conn.cursor()
+        cur.execute(translated, [params[name] for name in order])
         rows = self._rows_from_cursor(cur)
         conn.commit()
         return rows
@@ -905,10 +1101,12 @@ def _sqlite_base_type(declared: str | None) -> str:
 _DIALECTS: dict[str, type[DbDialect]] = {
     "postgres": PostgresDialect,
     "mssql": SqlServerDialect,
+    "db2": Db2Dialect,
+    "firebird": FirebirdDialect,
+    "sqlanywhere": SqlAnywhereDialect,
     "oracle": OracleDialect,
     "sqlite": SqliteDialect,
     "mysql": MySqlDialect,
-    "sqlanywhere": SqlAnywhereDialect,
 }
 
 

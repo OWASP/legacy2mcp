@@ -112,5 +112,5 @@ def test_the_connection_is_closed(db_path):
 
 
 def test_an_unknown_dialect_is_a_contract_error():
-    with pytest.raises(ContractError, match="Unknown DB dialect: 'db2'"):
-        discover_db_tables("db2", "x", "DSN")
+    with pytest.raises(ContractError, match="Unknown DB dialect: 'informix'"):
+        discover_db_tables("informix", "x", "DSN")
