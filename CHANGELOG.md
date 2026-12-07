@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   through the optional `ibm_db` driver, introspect tables, columns and stored
   procedures from `SYSCAT`, and bind named query values positionally. DSNs
   remain environment-only, and the core install does not import the driver.
+- **Firebird database dialect** (#92): the database adapter can connect
+  through the optional `firebird-driver`, introspect user tables, columns,
+  primary keys and stored procedures from the `RDB$` catalogs, and bind
+  named query values positionally while keeping DSNs environment-only.
 - **SOAP WS-Security XML Signature** (#127): the SOAP adapter can sign each
   request Body and Timestamp with RSA-SHA256/SHA-256 and verify responses
   against a separate service certificate. Signing material is referenced only

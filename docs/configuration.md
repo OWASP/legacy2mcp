@@ -122,7 +122,7 @@ through the exact SOAP service and port recorded during tool discovery.
 ## Point it at your own database
 
 ```bash
-pip install "legacy2mcp[db-postgres]"   # or db-mssql / db-oracle / db-mysql / db-db2; sqlite needs no extra
+pip install "legacy2mcp[db-postgres]"   # or db-mssql / db-oracle / db-mysql / db-db2 / db-firebird; sqlite needs no extra
 ```
 
 ```yaml
@@ -131,7 +131,7 @@ adapters:
   - id: orders
     type: db
     config:
-      dialect: postgres             # postgres | mssql | oracle | sqlite | mysql | db2
+      dialect: postgres             # postgres | mssql | oracle | sqlite | mysql | db2 | firebird
       dsn_env: "ORDERS_DB_DSN"      # connection string, read from the environment
       allow_write_operations: false # insert_<table> / write: true queries stay hidden
       tables:
@@ -190,6 +190,16 @@ with only the catalog and table `SELECT` privileges the MCP server needs: Db2 ha
 portable connection-level read-only switch, so server grants enforce read-only access.
 Db2 for z/OS and IBM i use different catalog views and are not included in this first
 dialect slice; connecting to those platforms commonly also requires a Db2 Connect license.
+
+`dialect: firebird` targets Firebird through the optional `firebird-driver` package
+(`pip install "legacy2mcp[db-firebird]"`). InterBase inherited many of the same
+`RDB$` catalogs, but its current protocol/driver combinations are not covered. The
+`dsn_env` variable contains a Firebird connection string such as
+`inet://app:password@db.internal:3050/legacy`. Firebird has no schemas, so leave
+`schema` unset. Configure the driver's `ConnectionTimeout` when the default is not
+appropriate. Use a database account with only the table and system-catalog privileges
+the MCP server needs; the adapter remains read-only by default but Firebird has no
+portable connection-level read-only switch.
 
 Each entry under `procedures:` becomes a `proc_<name>` tool for that stored procedure or
 function. Only the name is configured: its parameters, their `IN`/`OUT`/`INOUT` modes and
@@ -491,8 +501,8 @@ against a live SAP system. Start from
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.dialect` | — | `postgres`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), or `db2` (Db2 LUW) |
-| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string) |
+| `adapters[].config.dialect` | — | `postgres`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), or `firebird` |
+| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `firebird`, an `inet://` DSN) |
 | `adapters[].config.allow_write_operations` | `false` | expose `insert_<table>` and `write: true` queries |
 | `adapters[].config.timeout_seconds` | `15` | connection timeout |
 | `adapters[].config.tables[].name` / `.schema` | — | table (and optional schema/owner) to allowlist |

@@ -15,6 +15,7 @@ import pytest
 
 from legacy2mcp.adapters.db_dialects import (
     Db2Dialect,
+    FirebirdDialect,
     MySqlDialect,
     OracleDialect,
     PostgresDialect,
@@ -468,10 +469,110 @@ def test_db2_driver_is_imported_only_when_connect_is_called(monkeypatch):
         dialect.connect("DATABASE=LEGACY", 5)
 
 
-def test_procedures_are_rejected_for_mysql_until_calling_them_is_implemented():
+@pytest.mark.parametrize("dialect", ["mysql", "firebird"])
+def test_procedures_are_rejected_until_calling_them_is_implemented(dialect):
     from legacy2mcp.config import DbAdapterSettings
 
     with pytest.raises(ValueError, match="only supported for dialect 'postgres'"):
         DbAdapterSettings.model_validate(
-            {"dialect": "mysql", "dsn_env": "LEGACY_DB_DSN", "procedures": [{"name": "close_order"}]}
+            {"dialect": dialect, "dsn_env": "LEGACY_DB_DSN", "procedures": [{"name": "close_order"}]}
         )
+
+
+def test_firebird_translates_repeated_named_params_to_ordered_positional():
+    conn = FakeConnection()
+    rows = FirebirdDialect().execute_named(
+        conn,
+        "SELECT id FROM orders WHERE status = :status OR old_status = :status AND id = :id",
+        {"status": "open", "id": 7},
+    )
+
+    sql, values = conn.cur.calls[0]
+    assert sql == "SELECT id FROM orders WHERE status = ? OR old_status = ? AND id = ?"
+    assert values == ["open", "open", 7]
+    assert rows == [{"id": 1, "status": "open"}]
+    assert conn.committed
+
+
+def test_firebird_quotes_and_qualifies_identifiers():
+    dialect = FirebirdDialect()
+    assert dialect.quote_ident('order "items"') == '"order ""items"""'
+    assert dialect.qualify("orders", "LEGACY") == '"LEGACY"."orders"'
+
+
+def test_firebird_groups_procedure_rows_and_parameter_directions():
+    rows = [
+        ("APPLY_DISCOUNT", "PROCEDURE", "P_ORDER_ID", "BIGINT", "IN"),
+        ("APPLY_DISCOUNT", "PROCEDURE", "P_NEW_TOTAL", "DECIMAL", "OUT"),
+        ("PING", "PROCEDURE", None, None, None),
+    ]
+    conn = FakeProcConnection(rows)
+
+    procs = {p.name: p for p in FirebirdDialect().introspect_stored_procedures(conn, None)}
+
+    sql, params = conn.cur.calls[0]
+    assert "rdb$procedures" in sql and "rdb$procedure_parameters" in sql
+    assert params == ()
+    assert [(p.name, p.mode) for p in procs["APPLY_DISCOUNT"].params] == [
+        ("P_ORDER_ID", "IN"),
+        ("P_NEW_TOTAL", "OUT"),
+    ]
+    assert procs["PING"].params == []
+
+
+def test_firebird_lists_user_base_tables_only():
+    conn = FakeProcConnection([("CUSTOMERS",), ("ORDERS",)])
+
+    assert FirebirdDialect().list_tables(conn, None) == ["CUSTOMERS", "ORDERS"]
+    sql, params = conn.cur.calls[0]
+    assert "rdb$relations" in sql
+    assert "rdb$system_flag" in sql and "rdb$view_source IS NULL" in sql
+    assert params == ()
+
+
+def test_firebird_maps_catalog_rows_to_column_info():
+    rows = [
+        ("ID", "BIGINT", 0, 1, 1),
+        ("STATUS", "VARCHAR", 0, 1, 0),
+        ("NOTE", "BLOB", 1, 0, 0),
+    ]
+    conn = FakeProcConnection(rows)
+
+    columns = FirebirdDialect().introspect_columns(conn, "ORDERS", None)
+
+    sql, params = conn.cur.calls[0]
+    assert "rdb$relation_fields" in sql
+    assert "rdb$relation_constraints" in sql and "rdb$index_segments" in sql
+    assert params == ("ORDERS",)
+    assert [(c.name, c.sql_type, c.nullable, c.has_default, c.primary_key) for c in columns] == [
+        ("ID", "BIGINT", False, True, True),
+        ("STATUS", "VARCHAR", False, True, False),
+        ("NOTE", "BLOB", True, False, False),
+    ]
+
+
+def test_firebird_connect_keeps_the_dsn_opaque(monkeypatch):
+    calls = []
+
+    def connect(dsn):
+        calls.append(dsn)
+        return object()
+
+    driver = SimpleNamespace(connect=connect)
+    monkeypatch.setitem(sys.modules, "firebird", SimpleNamespace(driver=driver))
+    monkeypatch.setitem(sys.modules, "firebird.driver", driver)
+
+    dsn = "inet://app:s3cret@db.internal:3050/legacy"
+    FirebirdDialect().connect(dsn, 7)
+
+    assert calls == [dsn]
+
+
+def test_firebird_driver_is_imported_only_when_connect_is_called(monkeypatch):
+    monkeypatch.setitem(sys.modules, "firebird", None)
+    monkeypatch.setitem(sys.modules, "firebird.driver", None)
+
+    dialect = build_dialect("firebird")
+    assert isinstance(dialect, FirebirdDialect)
+    with pytest.raises(ImportError):
+        dialect.connect("inet://db/legacy", 5)

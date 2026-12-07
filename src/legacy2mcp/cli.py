@@ -331,7 +331,7 @@ def _cmd_discover(args: argparse.Namespace) -> None:
             source_label = args.html_file
         elif args.stored_procs:
             if not args.db_dialect:
-                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2}.", file=sys.stderr)
+                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,firebird}.", file=sys.stderr)
                 sys.exit(1)
             dsn = os.environ.get(args.db_dsn_env or "")
             if dsn is None:
@@ -970,7 +970,7 @@ def main() -> None:
         "--max-depth", type=int, default=None, help="Max link depth to follow for --webpage-url (default: 2)."
     )
     discover_parser.add_argument(
-        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2"], help="Required with --stored-procs."
+        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2", "firebird"], help="Required with --stored-procs."
     )
     discover_parser.add_argument(
         "--db-dsn-env", help="Env var holding the DB connection string (required with --stored-procs)."
@@ -1151,7 +1151,7 @@ def main() -> None:
     )
     source_group.add_argument(
         "--db-dialect",
-        choices=["postgres", "mssql", "oracle", "sqlite", "mysql", "db2"],
+        choices=["postgres", "mssql", "oracle", "sqlite", "mysql", "db2", "firebird"],
         help=(
             "A live database: read its tables and columns from the system catalog and write a "
             "starter `type: db` config, every table select-only with writes off. Needs "
@@ -1178,7 +1178,7 @@ def main() -> None:
         "--db-schema",
         help=(
             "Schema/owner to read (--db-dialect only; default: public / dbo / your own / "
-            "main / the DSN's database / CURRENT SCHEMA)."
+            "main / the DSN's database / CURRENT SCHEMA; Firebird has no schemas)."
         ),
     )
     init_parser.add_argument(
