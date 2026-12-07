@@ -631,3 +631,18 @@ app.add_url_rule("/ping", view_func=ping)
         ("GET", "/items/{item_id}", "app.py::DetailAPI.get"),
         ("GET", "/ping", "app.py::ping"),
     ]
+
+
+def test_template_string_sql_classification():
+    result = _analyze("queries.py", """
+        def f(cursor, t, uid):
+            cursor.execute(f"DELETE FROM {t}")
+            cursor.execute(f"DELETE FROM orders WHERE user_id = {uid}")
+            cursor.execute("SELECT * FROM users WHERE id = {}".format(uid))
+    """)
+    effects = result.module.functions[0].side_effects
+    assert [(e.kind, e.op, e.detail) for e in effects] == [
+        ("db", "write", "DELETE"),
+        ("db", "write", "orders"),
+        ("db", "read", "users"),
+    ]

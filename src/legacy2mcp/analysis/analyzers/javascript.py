@@ -594,6 +594,7 @@ class JavaScriptAnalyzer:
         handlers: dict[tuple[int, int], str] = {}  # inline handler fn node -> synthetic qualname
         inline_nodes: dict[tuple[int, int], object] = {}
         eps, mounts = self._call_entry_points(root, rel, imports, apps, handlers, inline_nodes)
+        eps.extend(self._nestjs_entry_points(root, rel, imports))
         result.mounts.extend(mounts)
 
         # Pass 2: functions.
@@ -673,10 +674,19 @@ class JavaScriptAnalyzer:
     def _frameworks(imports: _Imports) -> set[str]:
         found = set()
         targets = set(imports.map.values())
+
         if any(t == "express" or t.startswith("express.") for t in targets):
             found.add("express")
+
         if any(t == "next" or t.startswith(("next/", "next.")) for t in targets):
             found.add("nextjs")
+
+        if any(
+            t == "@nestjs/common" or t.startswith("@nestjs/common.")
+            for t in targets
+        ):
+            found.add("nestjs")
+
         return found
 
     # -- functions ----------------------------------------------------------
@@ -819,6 +829,158 @@ class JavaScriptAnalyzer:
             call_sites=dict(sorted(scanner.call_sites.items())),
             method_branches=sorted(scanner.branches, key=lambda b: (b.start, b.method)),
         )
+
+    def _nestjs_entry_points(self, root, rel: str, imports: _Imports) -> list[EntryPoint]:
+        """Detect NestJS controller methods decorated with HTTP route decorators."""
+        eps = []
+
+        http_decorators = {
+            "Get": "GET",
+            "Post": "POST",
+            "Put": "PUT",
+            "Patch": "PATCH",
+            "Delete": "DELETE",
+            "Head": "HEAD",
+            "Options": "OPTIONS",
+            "All": "ANY",
+        }
+
+        def decorator_info(decorator):
+            expression = decorator.named_children[0] if decorator.named_children else None
+            if expression is None:
+                return None
+
+            if expression.type == "call_expression":
+                name = _dotted(expression.child_by_field_name("function"))
+                args = _args(expression)
+            else:
+                name = _dotted(expression)
+                args = []
+
+            if not name:
+                return None
+
+            qualified = imports.qualify(name)
+            if not qualified.startswith("@nestjs/common."):
+                return None
+
+            return qualified.rsplit(".", 1)[-1], args
+
+        for stmt in root.named_children:
+            declaration = (
+                stmt.child_by_field_name("declaration")
+                if stmt.type == "export_statement"
+                else stmt
+            )
+
+            if declaration is None or declaration.type not in (
+                "class_declaration",
+                "abstract_class_declaration",
+            ):
+                continue
+
+            class_name = _text(declaration.child_by_field_name("name"))
+            if not class_name:
+                continue
+
+            class_decorators = [
+                child for child in stmt.named_children
+                if child.type == "decorator"
+            ]
+            class_decorators.extend(
+                child for child in declaration.named_children
+                if child.type == "decorator"
+            )
+
+            controller_prefix = None
+
+            for decorator in class_decorators:
+                info = decorator_info(decorator)
+                if info is None or info[0] != "Controller":
+                    continue
+
+                args = info[1]
+
+                if args:
+                    controller_prefix = _string_value(args[0])
+                    if controller_prefix is None:
+                        break
+                else:
+                    controller_prefix = ""
+
+                break
+
+            if controller_prefix is None:
+                continue
+
+            class_body = declaration.child_by_field_name("body")
+            if class_body is None:
+                continue
+
+            pending_decorators = []
+
+            for child in class_body.named_children:
+                if child.type == "decorator":
+                    pending_decorators.append(child)
+                    continue
+
+                if child.type == "comment":
+                    continue
+
+                if child.type != "method_definition":
+                    pending_decorators = []
+                    continue
+
+                method_decorators = pending_decorators
+                pending_decorators = []
+
+                method_name_node = child.child_by_field_name("name")
+                if method_name_node is None:
+                    continue
+
+                method_name = _text(method_name_node)
+
+                for decorator in method_decorators:
+                    info = decorator_info(decorator)
+                    if info is None:
+                        continue
+
+                    decorator_name, args = info
+                    method = http_decorators.get(decorator_name)
+
+                    if method is None:
+                        continue
+
+                    raw_path = _string_value(args[0]) if args else ""
+
+                    if raw_path is None:
+                        continue
+
+                    prefix = _express_path(controller_prefix) if controller_prefix else ""
+                    suffix = _express_path(raw_path) if raw_path else ""
+
+                    if prefix and suffix:
+                        path = prefix.rstrip("/") + suffix
+                    else:
+                        path = prefix or suffix or "/"
+
+                    handler = f"{rel}::{class_name}.{method_name}"
+
+                    eps.append(
+                        EntryPoint(
+                            kind="http_route",
+                            framework="nestjs",
+                            handler=handler,
+                            file=rel,
+                            line=_line(decorator),
+                            name=f"{method} {path}",
+                            method=method,
+                            path=path,
+                        )
+                    )
+                    break
+
+        return eps
 
     # -- entry points -------------------------------------------------------
 
