@@ -122,7 +122,7 @@ through the exact SOAP service and port recorded during tool discovery.
 ## Point it at your own database
 
 ```bash
-pip install "legacy2mcp[db-postgres]"   # or db-mssql / db-oracle / db-mysql / db-db2 / db-firebird; sqlite needs no extra
+pip install "legacy2mcp[db-postgres]"   # or db-mssql / db-oracle / db-mysql / db-db2 / db-firebird / db-sqlanywhere; sqlite needs no extra
 ```
 
 ```yaml
@@ -131,7 +131,7 @@ adapters:
   - id: orders
     type: db
     config:
-      dialect: postgres             # postgres | mssql | oracle | sqlite | mysql | db2 | firebird
+      dialect: postgres             # postgres | mssql | oracle | sqlite | mysql | db2 | firebird | sqlanywhere
       dsn_env: "ORDERS_DB_DSN"      # connection string, read from the environment
       allow_write_operations: false # insert_<table> / write: true queries stay hidden
       tables:
@@ -200,6 +200,17 @@ dialect slice; connecting to those platforms commonly also requires a Db2 Connec
 appropriate. Use a database account with only the table and system-catalog privileges
 the MCP server needs; the adapter remains read-only by default but Firebird has no
 portable connection-level read-only switch.
+
+`dialect: sqlanywhere` uses SAP SQL Anywhere's `sqlanydb` driver (`pip install
+"legacy2mcp[db-sqlanywhere]"`). `dsn_env` may hold either a configured data-source
+name or a SQL Anywhere connection string such as
+`UID=app;PWD=secret;Host=db.example:2638;DBN=legacy`. Its value remains in the
+environment and is never copied into generated config. The optional `schema`
+is the SQL Anywhere object owner and defaults to the current user. Table,
+column, primary-key, procedure, and function metadata comes from the `SYS`
+catalog; result, SQLSTATE, SQLCODE, and function-return pseudo-parameters are
+not exposed as routine inputs. A SQL Anywhere client installation providing
+the native DBCAPI library is required in addition to the Python package.
 
 Each entry under `procedures:` becomes a `proc_<name>` tool for that stored procedure or
 function. Only the name is configured: its parameters, their `IN`/`OUT`/`INOUT` modes and
@@ -501,8 +512,8 @@ against a live SAP system. Start from
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.dialect` | — | `postgres`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), or `firebird` |
-| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `firebird`, an `inet://` DSN) |
+| `adapters[].config.dialect` | — | `postgres`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), `firebird`, or `sqlanywhere` |
+| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `firebird`, an `inet://` DSN; for `sqlanywhere`, a data-source name or SQL Anywhere connection string) |
 | `adapters[].config.allow_write_operations` | `false` | expose `insert_<table>` and `write: true` queries |
 | `adapters[].config.timeout_seconds` | `15` | connection timeout |
 | `adapters[].config.tables[].name` / `.schema` | — | table (and optional schema/owner) to allowlist |
