@@ -36,6 +36,7 @@ from typing import Any
 
 _PARAM_TOKEN = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
 
+
 _FIREBIRD_SQL_TYPE = (
     "CASE "
     "WHEN t.rdb$type_name IN ('SHORT', 'LONG', 'INT64', 'INT128') "
@@ -407,6 +408,92 @@ class SqlServerDialect(DbDialect):
 
         def _replace(m: re.Match) -> str:
             order.append(m.group(1))
+            return "?"
+
+        translated = _PARAM_TOKEN.sub(_replace, sql)
+        values = [params[name] for name in order]
+        cur = conn.cursor()
+        cur.execute(translated, values)
+        rows = self._rows_from_cursor(cur)
+        conn.commit()
+        return rows
+
+
+class Db2Dialect(DbDialect):
+    """IBM Db2 LUW through the DB-API wrapper shipped by ``ibm_db``."""
+
+    name = "db2"
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        import ibm_db
+        import ibm_db_dbi
+
+        options = {ibm_db.SQL_ATTR_LOGIN_TIMEOUT: max(1, int(timeout_seconds))}
+        return ibm_db_dbi.connect(dsn, conn_options=options)
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        sql = (
+            "SELECT tabname FROM syscat.tables "
+            "WHERE tabschema = COALESCE(CAST(? AS VARCHAR(128)), CURRENT SCHEMA) AND type = 'T' "
+            "ORDER BY tabname"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        sql = (
+            "SELECT c.colname, c.typename, c.nulls, c.default, c.identity, c.generated, "
+            "CASE WHEN EXISTS ("
+            "  SELECT 1 FROM syscat.keycoluse k "
+            "  JOIN syscat.tabconst t ON t.tabschema = k.tabschema "
+            "    AND t.tabname = k.tabname AND t.constname = k.constname "
+            "  WHERE k.tabschema = c.tabschema AND k.tabname = c.tabname "
+            "    AND k.colname = c.colname AND t.type = 'P'"
+            ") THEN 1 ELSE 0 END "
+            "FROM syscat.columns c "
+            "WHERE c.tabschema = COALESCE(CAST(? AS VARCHAR(128)), CURRENT SCHEMA) "
+            "  AND c.tabname = ? "
+            "ORDER BY c.colno"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema, table))
+        rows = cur.fetchall()
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=sql_type,
+                nullable=(nullable == "Y"),
+                has_default=default is not None or identity == "Y" or generated in ("A", "D"),
+                primary_key=bool(primary_key),
+            )
+            for name, sql_type, nullable, default, identity, generated, primary_key in rows
+        ]
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        # SYSCAT.ROUTINEPARMS uses P/O/B for IN/OUT/INOUT. Rows with another
+        # type describe results or internal values and are left out.
+        sql = (
+            "SELECT r.routinename, 'PROCEDURE', p.parmname, p.typename, "
+            "CASE p.rowtype WHEN 'P' THEN 'IN' WHEN 'O' THEN 'OUT' "
+            "WHEN 'B' THEN 'INOUT' END "
+            "FROM syscat.routines r "
+            "LEFT JOIN syscat.routineparms p "
+            "  ON r.routineschema = p.routineschema AND r.specificname = p.specificname "
+            "  AND p.rowtype IN ('P', 'O', 'B') "
+            "WHERE r.routineschema = COALESCE(CAST(? AS VARCHAR(128)), CURRENT SCHEMA) "
+            "  AND r.routinetype = 'P' "
+            "ORDER BY r.routinename, p.ordinal"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return self._group_procedure_rows(cur.fetchall(), kind_of=lambda _: "procedure")
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        order: list[str] = []
+
+        def _replace(match: re.Match) -> str:
+            order.append(match.group(1))
             return "?"
 
         translated = _PARAM_TOKEN.sub(_replace, sql)
@@ -865,6 +952,7 @@ def _sqlite_base_type(declared: str | None) -> str:
 _DIALECTS: dict[str, type[DbDialect]] = {
     "postgres": PostgresDialect,
     "mssql": SqlServerDialect,
+    "db2": Db2Dialect,
     "firebird": FirebirdDialect,
     "oracle": OracleDialect,
     "sqlite": SqliteDialect,

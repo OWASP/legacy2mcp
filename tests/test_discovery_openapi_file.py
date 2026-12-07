@@ -139,6 +139,30 @@ def test_swagger2_parameter_types_reach_the_generated_endpoint():
     assert params["status"]["enum"] == ["available", "sold"]
 
 
+def test_openapi31_nullable_type_list_reaches_the_generated_endpoint():
+    spec = {
+        "openapi": "3.1.0",
+        "paths": {
+            "/pets/{petId}": {
+                "get": {
+                    "operationId": "getPetById",
+                    "parameters": [{"name": "petId", "in": "path", "required": True, "schema": {"type": ["integer", "null"]}}],
+                    "responses": {"200": {}},
+                }
+            }
+        },
+    }
+    contract = contract_from_spec(spec, "spec.json")
+    field = contract.operations[0].fields[0]
+    assert (field.type, field.needs_review) == ("integer", False)
+
+    config, _todos = build_config_from_contract(contract)
+    Legacy2McpConfig.model_validate(config)
+    endpoints = {e["name"]: e for e in config["adapters"][0]["config"]["endpoints"]}
+    params = {p["name"]: p for p in endpoints["getPetById"]["params"]}
+    assert params["petId"] == {"name": "petId", "location": "path", "type": "integer", "required": True}
+
+
 _PATH_LEVEL_SPEC = {
     "openapi": "3.0.0",
     "paths": {
@@ -232,6 +256,52 @@ def test_ref_path_param_reaches_the_generated_endpoint():
     endpoints = {e["name"]: e for e in config["adapters"][0]["config"]["endpoints"]}
     params = {p["name"]: p for p in endpoints["getUser"]["params"]}
     assert params["userId"] == {"name": "userId", "location": "path", "type": "integer", "required": True}
+
+
+_REF_BODY_SPEC = {
+    "openapi": "3.0.0",
+    "components": {
+        "requestBodies": {
+            "Order": {
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["total"],
+                            "properties": {
+                                "total": {"type": "number"},
+                                "channel": {"type": "string", "enum": ["web", "store"]},
+                            },
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "paths": {
+        "/orders": {"post": {"operationId": "createOrder", "requestBody": {"$ref": "#/components/requestBodies/Order"}}}
+    },
+}
+
+
+def test_contract_from_spec_resolves_ref_request_body():
+    contract = contract_from_spec(_REF_BODY_SPEC, "spec.json")
+    fields = {f.name: f for f in contract.operations[0].fields}
+
+    assert sorted(fields) == ["channel", "total"]
+    assert fields["total"].location == "body"
+    assert fields["total"].type == "number"
+    assert fields["total"].required is True
+    assert fields["channel"].enum == ["web", "store"]
+
+
+def test_ref_request_body_reaches_the_generated_endpoint():
+    config, _todos = build_config_from_contract(contract_from_spec(_REF_BODY_SPEC, "spec.json"))
+    Legacy2McpConfig.model_validate(config)
+    endpoints = {e["name"]: e for e in config["adapters"][0]["config"]["endpoints"]}
+    params = {p["name"]: p for p in endpoints["createOrder"]["params"]}
+    assert params["total"] == {"name": "total", "location": "body", "type": "number", "required": True}
+    assert params["channel"]["enum"] == ["web", "store"]
 
 
 def test_unresolvable_ref_parameter_is_skipped():

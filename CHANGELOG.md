@@ -8,7 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **NestJS controller route detection** (#193): the JavaScript/TypeScript
+  analyzer now detects HTTP routes declared using `@Controller` and
+  `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Head`, `@Options`,
+  and `@All` decorators imported from `@nestjs/common`. Controller
+  prefixes and method paths are combined, with Express-style route
+  parameters normalized to `{param}`. Dynamic paths and decorators
+  from unrelated packages are ignored.
 
+- **IBM Db2 LUW database dialect** (#66): the database adapter can connect
+  through the optional `ibm_db` driver, introspect tables, columns and stored
+  procedures from `SYSCAT`, and bind named query values positionally. DSNs
+  remain environment-only, and the core install does not import the driver.
 - **Firebird database dialect** (#92): the database adapter can connect
   through the optional `firebird-driver`, introspect user tables, columns,
   primary keys and stored procedures from the `RDB$` catalogs, and bind
@@ -138,6 +149,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **OpenAPI discovery resolves a `$ref` request body**: a `requestBody`
+  given as `$ref: '#/components/requestBodies/Order'` has no `content` of
+  its own, so the operation came out with no body fields and the generated
+  tool could not send any. Both `discover --openapi-file` and
+  `init --rest-url` now resolve the local ref before reading the JSON
+  schema.
 - **OpenAPI discovery resolves `$ref` parameters**: a parameter given as
   `$ref: '#/components/parameters/UserId'` has no `name` or `in` of its own,
   so it was skipped and a ref'd path param never reached the contract or
@@ -225,6 +242,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   out as a `string` flagged for review and lost its enum. Both
   `discover --openapi-file` and `init --rest-url` now read them from
   wherever the spec puts them.
+- **OpenAPI discovery reads OpenAPI 3.1 nullable types**: 3.1 specs write
+  a nullable value as a type list, `type: [integer, "null"]`, so those
+  params and body fields came out as `string` flagged for review. A list
+  with one type besides `null` now maps to that type; a list of two or
+  more real types is still flagged.
 
 ## [0.8.0] - 2026-11-30
 
