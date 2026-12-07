@@ -145,6 +145,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **analyze: Flask `add_url_rule()` and `MethodView` routes** (#214): routes
+  registered with `app.add_url_rule(rule, view_func=...)` (positional or
+  keyword, with Blueprint prefixes and `methods=`) and class-based views via
+  `Class.as_view(...)`, inline or through a variable, are now entry points.
+  A class route with explicit methods resolves to just those verbs' methods.
+- **analyze: template-string SQL in Python `execute()`** (#208): SQL written
+  as an f-string or `.format()` call is now classified as a read or write
+  like a plain string, instead of `db unknown`.
 - **OpenAPI discovery resolves a `$ref` request body**: a `requestBody`
   given as `$ref: '#/components/requestBodies/Order'` has no `content` of
   its own, so the operation came out with no body fields and the generated

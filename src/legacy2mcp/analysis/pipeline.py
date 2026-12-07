@@ -194,7 +194,7 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
         found_cls = resolver.cls(ep.handler) if ep.kind == "http_route" else None
         if found_cls is not None:
             mod, cls = found_cls
-            verbs = [v for v in _HTTP_VERBS if v in cls.methods]
+            verbs = [v for v in _HTTP_VERBS if v in cls.methods] if ep.method == "ANY" else [ep.method.lower()]
             for verb in verbs or ["get"]:
                 method = verb.upper() if ep.method == "ANY" else ep.method
                 key = f"{mod.path}::{cls.name}.{verb}"
