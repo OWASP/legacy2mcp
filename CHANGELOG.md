@@ -227,6 +227,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   out as a `string` flagged for review and lost its enum. Both
   `discover --openapi-file` and `init --rest-url` now read them from
   wherever the spec puts them.
+- **OpenAPI discovery reads OpenAPI 3.1 nullable types**: 3.1 specs write
+  a nullable value as a type list, `type: [integer, "null"]`, so those
+  params and body fields came out as `string` flagged for review. A list
+  with one type besides `null` now maps to that type; a list of two or
+  more real types is still flagged.
 
 ## [0.8.0] - 2026-11-30
 

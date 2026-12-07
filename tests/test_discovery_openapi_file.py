@@ -139,6 +139,30 @@ def test_swagger2_parameter_types_reach_the_generated_endpoint():
     assert params["status"]["enum"] == ["available", "sold"]
 
 
+def test_openapi31_nullable_type_list_reaches_the_generated_endpoint():
+    spec = {
+        "openapi": "3.1.0",
+        "paths": {
+            "/pets/{petId}": {
+                "get": {
+                    "operationId": "getPetById",
+                    "parameters": [{"name": "petId", "in": "path", "required": True, "schema": {"type": ["integer", "null"]}}],
+                    "responses": {"200": {}},
+                }
+            }
+        },
+    }
+    contract = contract_from_spec(spec, "spec.json")
+    field = contract.operations[0].fields[0]
+    assert (field.type, field.needs_review) == ("integer", False)
+
+    config, _todos = build_config_from_contract(contract)
+    Legacy2McpConfig.model_validate(config)
+    endpoints = {e["name"]: e for e in config["adapters"][0]["config"]["endpoints"]}
+    params = {p["name"]: p for p in endpoints["getPetById"]["params"]}
+    assert params["petId"] == {"name": "petId", "location": "path", "type": "integer", "required": True}
+
+
 _PATH_LEVEL_SPEC = {
     "openapi": "3.0.0",
     "paths": {
