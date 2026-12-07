@@ -235,7 +235,7 @@ def classify_call(call: ast.Call, name: str, imports: _Imports) -> SideEffect | 
     if last in _MONGO_WRITE:
         return effect("db", "write", segs[-2] if len(segs) > 1 else "")
     if last in {"execute", "executemany"} and _DB_RECEIVER_HINT.search(receiver):
-        sql = _str_const(call.args[0]) if call.args else None
+        sql = _str_template(call.args[0]) if call.args else None
         parsed = sql_effect(sql) if sql else None
         if parsed:
             return effect("db", parsed[0], parsed[1], verb=parsed[2])
