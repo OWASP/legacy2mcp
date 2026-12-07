@@ -16,6 +16,7 @@ from legacy2mcp.adapters.db_dialects import (
     MySqlDialect,
     OracleDialect,
     PostgresDialect,
+    SqlAnywhereDialect,
     SqlServerDialect,
     build_dialect,
 )
@@ -110,6 +111,20 @@ def test_sqlserver_translates_named_to_ordered_positional():
     assert values == ["open", 1]
 
 
+def test_sqlanywhere_translates_repeated_named_params_to_ordered_positional():
+    conn = FakeConnection()
+    SqlAnywhereDialect().execute_named(
+        conn,
+        "SELECT id FROM orders WHERE status = :status OR previous_status = :status",
+        {"status": "open"},
+    )
+
+    sql, values = conn.cur.calls[0]
+    assert sql == "SELECT id FROM orders WHERE status = ? OR previous_status = ?"
+    assert values == ["open", "open"]
+    assert conn.committed
+
+
 def test_postgres_groups_procedure_rows_by_routine_name():
     rows = [
         ("update_order_status", "PROCEDURE", "order_id", "integer", "IN"),
@@ -178,6 +193,63 @@ def test_sqlserver_lists_base_tables_of_dbo_by_default():
     sql, params = conn.cur.calls[0]
     assert "table_type = 'BASE TABLE'" in sql
     assert params == ("dbo",)
+
+
+def test_sqlanywhere_lists_base_tables_for_current_user_by_default():
+    conn = FakeProcConnection([("customers",), ("orders",)])
+
+    assert SqlAnywhereDialect().list_tables(conn, None) == ["customers", "orders"]
+    sql, params = conn.cur.calls[0]
+    assert "SYS.SYSTAB" in sql and "table_type = 1" in sql
+    assert "SYS.SYSUSER" in sql and "CURRENT USER" in sql
+    assert params == (None,)
+
+
+def test_sqlanywhere_maps_columns_defaults_identity_computed_and_primary_keys():
+    rows = [
+        ("id", "unsigned integer", "N", None, "R", 42, 1),
+        ("status", "varchar(30)", "N", "'open'", "R", None, 0),
+        ("display_total", "numeric(12,2)", "Y", None, "C", None, 0),
+        ("note", "long varchar", "Y", None, "R", None, 0),
+    ]
+    conn = FakeProcConnection(rows)
+
+    columns = SqlAnywhereDialect().introspect_columns(conn, "orders", "app")
+
+    sql, params = conn.cur.calls[0]
+    assert "SYS.SYSTABCOL" in sql and "SYS.SYSIDXCOL" in sql
+    assert "index_category = 1" in sql
+    assert params == ("app", "orders")
+    assert [(c.name, c.sql_type, c.nullable, c.has_default, c.primary_key) for c in columns] == [
+        ("id", "unsigned integer", False, True, True),
+        ("status", "varchar(30)", False, True, False),
+        ("display_total", "numeric(12,2)", True, True, False),
+        ("note", "long varchar", True, False, False),
+    ]
+
+
+def test_sqlanywhere_groups_procedures_and_skips_catalog_only_parameter_rows():
+    rows = [
+        ("apply_discount", "PROCEDURE", "order_id", "integer", "IN"),
+        ("apply_discount", "PROCEDURE", "new_total", "numeric(12,2)", "OUT"),
+        ("order_total", "FUNCTION", "order_id", "integer", "IN"),
+        ("ping", "PROCEDURE", None, None, "IN"),
+    ]
+    conn = FakeProcConnection(rows)
+
+    procs = {p.name: p for p in SqlAnywhereDialect().introspect_stored_procedures(conn, None)}
+
+    sql, params = conn.cur.calls[0]
+    assert "SYS.SYSPROCEDURE" in sql and "SYS.SYSPROCPARM" in sql
+    assert "a.parm_type = 0" in sql and "r.parm_type = 4" in sql
+    assert params == (None,)
+    assert procs["apply_discount"].kind == "procedure"
+    assert [(p.name, p.mode) for p in procs["apply_discount"].params] == [
+        ("order_id", "IN"),
+        ("new_total", "OUT"),
+    ]
+    assert procs["order_total"].kind == "function"
+    assert procs["ping"].params == []
 
 
 def test_oracle_lists_its_own_tables_or_another_owners():
@@ -361,6 +433,53 @@ def test_mysql_imports_pymysql_only_on_connect(monkeypatch):
     assert isinstance(dialect, MySqlDialect)
     with pytest.raises(ImportError):
         dialect.connect("mysql://app:pw@db/legacy", 5)
+
+
+class FakeSqlAnyDb:
+    def __init__(self):
+        self.calls: list[dict[str, str]] = []
+
+    def connect(self, **kwargs):
+        self.calls.append(kwargs)
+        return object()
+
+
+def test_sqlanywhere_connect_parses_connection_params_and_adds_timeout(monkeypatch):
+    module = FakeSqlAnyDb()
+    monkeypatch.setitem(sys.modules, "sqlanydb", module)
+
+    SqlAnywhereDialect().connect(
+        "UID=app;PWD={semi;colon};Host=db.internal:2638;DBN=legacy",
+        7.5,
+    )
+
+    assert module.calls == [
+        {
+            "UID": "app",
+            "PWD": "{semi;colon}",
+            "Host": "db.internal:2638",
+            "DBN": "legacy",
+            "Connection timeout": "7",
+        }
+    ]
+
+
+def test_sqlanywhere_connect_accepts_a_configured_data_source_name(monkeypatch):
+    module = FakeSqlAnyDb()
+    monkeypatch.setitem(sys.modules, "sqlanydb", module)
+
+    SqlAnywhereDialect().connect("Legacy Orders", 5)
+
+    assert module.calls == [{"DSN": "Legacy Orders", "Connection timeout": "5"}]
+
+
+def test_sqlanywhere_imports_driver_only_on_connect(monkeypatch):
+    monkeypatch.setitem(sys.modules, "sqlanydb", None)
+
+    dialect = build_dialect("sqlanywhere")
+    assert isinstance(dialect, SqlAnywhereDialect)
+    with pytest.raises(ImportError):
+        dialect.connect("Legacy Orders", 5)
 
 
 def test_procedures_are_rejected_for_mysql_until_calling_them_is_implemented():

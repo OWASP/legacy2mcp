@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **SAP SQL Anywhere database dialect** (#96): `dialect: sqlanywhere`
+  exposes owner-scoped base tables through the existing explicit table and
+  column allowlists and named parameterized queries. It reads columns,
+  generated/default/identity values, primary keys, procedures, and functions
+  from SQL Anywhere's `SYS` catalog and translates repeated named parameters
+  to ordered `?` binds. The `sqlanydb` driver is lazy and optional; install it
+  with `pip install "legacy2mcp[db-sqlanywhere]"`. `init --db-dialect
+  sqlanywhere` remains select-only with writes off.
 - **SOAP WS-Security XML Signature** (#127): the SOAP adapter can sign each
   request Body and Timestamp with RSA-SHA256/SHA-256 and verify responses
   against a separate service certificate. Signing material is referenced only

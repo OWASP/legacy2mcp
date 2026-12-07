@@ -2,7 +2,8 @@
 Per-database dialect plumbing for the DB adapter.
 
 Three things differ across Postgres / SQL Server / Oracle / SQLite /
-MySQL and are isolated here so db_adapter.py stays dialect-agnostic:
+MySQL / SQL Anywhere and are isolated here so db_adapter.py stays
+dialect-agnostic:
   1. Connecting (driver-specific; imported lazily so installing
      legacy2mcp doesn't require any of the DB-API drivers).
   2. Introspecting a schema's tables and a table's columns (different
@@ -43,6 +44,7 @@ class ColumnInfo:
     sql_type: str
     nullable: bool
     has_default: bool
+    primary_key: bool = False
 
 
 @dataclass
@@ -400,6 +402,99 @@ class SqlServerDialect(DbDialect):
         return rows
 
 
+class SqlAnywhereDialect(DbDialect):
+    """SAP SQL Anywhere through its ``sqlanydb`` DB-API driver."""
+
+    name = "sqlanywhere"
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        import sqlanydb
+
+        kwargs = _sqlanywhere_connect_args(dsn)
+        for key in list(kwargs):
+            if re.sub(r"[\s_-]", "", key).casefold() in ("connectiontimeout", "connecttimeout"):
+                del kwargs[key]
+        kwargs["Connection timeout"] = str(max(1, int(timeout_seconds)))
+        return sqlanydb.connect(**kwargs)
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        sql = (
+            "SELECT t.table_name FROM SYS.SYSTAB t "
+            "JOIN SYS.SYSUSER u ON u.user_id = t.creator "
+            "WHERE t.table_type = 1 AND u.user_name = COALESCE(?, CURRENT USER) "
+            "ORDER BY t.table_name"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        sql = (
+            'SELECT c.column_name, c.base_type_str, c.nulls, c."default", '
+            "c.column_type, c.max_identity, "
+            "CASE WHEN EXISTS ("
+            "  SELECT 1 FROM SYS.SYSIDX i "
+            "  JOIN SYS.SYSIDXCOL ic ON ic.table_id = i.table_id AND ic.index_id = i.index_id "
+            "  WHERE i.table_id = c.table_id AND ic.column_id = c.column_id "
+            "    AND i.index_category = 1"
+            ") THEN 1 ELSE 0 END "
+            "FROM SYS.SYSTABCOL c "
+            "JOIN SYS.SYSTAB t ON t.table_id = c.table_id "
+            "JOIN SYS.SYSUSER u ON u.user_id = t.creator "
+            "WHERE u.user_name = COALESCE(?, CURRENT USER) AND t.table_name = ? "
+            "ORDER BY c.column_id"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema, table))
+        rows = cur.fetchall()
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=sql_type,
+                nullable=(nullable == "Y"),
+                has_default=default is not None or column_type == "C" or max_identity is not None,
+                primary_key=bool(primary_key),
+            )
+            for name, sql_type, nullable, default, column_type, max_identity, primary_key in rows
+        ]
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        sql = (
+            "SELECT p.proc_name, "
+            "CASE WHEN EXISTS ("
+            "  SELECT 1 FROM SYS.SYSPROCPARM r "
+            "  WHERE r.proc_id = p.proc_id AND r.parm_type = 4"
+            ") THEN 'FUNCTION' ELSE 'PROCEDURE' END, "
+            "a.parm_name, a.base_type_str, "
+            "CASE WHEN a.parm_mode_in = 'Y' AND a.parm_mode_out = 'Y' THEN 'INOUT' "
+            "WHEN a.parm_mode_out = 'Y' THEN 'OUT' ELSE 'IN' END "
+            "FROM SYS.SYSPROCEDURE p "
+            "JOIN SYS.SYSUSER u ON u.user_id = p.creator "
+            "LEFT JOIN SYS.SYSPROCPARM a ON a.proc_id = p.proc_id AND a.parm_type = 0 "
+            "WHERE u.user_name = COALESCE(?, CURRENT USER) "
+            "ORDER BY p.proc_name, a.parm_id"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        rows = cur.fetchall()
+        return self._group_procedure_rows(rows, kind_of=lambda kind: kind.lower())
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        order: list[str] = []
+
+        def _replace(match: re.Match) -> str:
+            order.append(match.group(1))
+            return "?"
+
+        translated = _PARAM_TOKEN.sub(_replace, sql)
+        values = [params[name] for name in order]
+        cur = conn.cursor()
+        cur.execute(translated, values)
+        rows = self._rows_from_cursor(cur)
+        conn.commit()
+        return rows
+
+
 class OracleDialect(DbDialect):
     name = "oracle"
 
@@ -719,6 +814,62 @@ def _mysql_connect_args(dsn: str) -> dict[str, Any]:
     return kwargs
 
 
+def _sqlanywhere_connect_args(dsn: str) -> dict[str, str]:
+    """Turn a SQL Anywhere connection string into ``sqlanydb`` kwargs.
+
+    sqlanydb only accepts one keyword per connection parameter and joins the
+    keywords itself. A bare value is a configured data-source name. Full
+    connection strings may protect semicolons inside parentheses, braces, or
+    quotes; only top-level semicolons separate parameters.
+    """
+    dsn = dsn.strip()
+    if not dsn:
+        raise ValueError("The SQL Anywhere DSN must not be empty.")
+    if "=" not in dsn:
+        return {"DSN": dsn}
+
+    parts: list[str] = []
+    start = 0
+    parens = braces = 0
+    quote: str | None = None
+    for index, char in enumerate(dsn):
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "(":
+            parens += 1
+        elif char == ")":
+            parens = max(0, parens - 1)
+        elif char == "{":
+            braces += 1
+        elif char == "}":
+            braces = max(0, braces - 1)
+        elif char == ";" and parens == 0 and braces == 0:
+            parts.append(dsn[start:index])
+            start = index + 1
+    parts.append(dsn[start:])
+
+    kwargs: dict[str, str] = {}
+    seen: set[str] = set()
+    for part in parts:
+        if not part.strip():
+            continue
+        key, separator, value = part.partition("=")
+        key = key.strip()
+        if not separator or not key:
+            raise ValueError("A SQL Anywhere DSN must contain semicolon-separated key=value parameters.")
+        folded = key.casefold()
+        if folded in seen:
+            raise ValueError(f"The SQL Anywhere DSN contains '{key}' more than once.")
+        seen.add(folded)
+        kwargs[key] = value.strip()
+    if not kwargs:
+        raise ValueError("The SQL Anywhere DSN must contain at least one connection parameter.")
+    return kwargs
+
+
 def _pg_escape_percent(text: str) -> str:
     return text.replace("%", "%%")
 
@@ -757,6 +908,7 @@ _DIALECTS: dict[str, type[DbDialect]] = {
     "oracle": OracleDialect,
     "sqlite": SqliteDialect,
     "mysql": MySqlDialect,
+    "sqlanywhere": SqlAnywhereDialect,
 }
 
 

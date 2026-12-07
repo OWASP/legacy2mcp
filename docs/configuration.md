@@ -122,7 +122,7 @@ through the exact SOAP service and port recorded during tool discovery.
 ## Point it at your own database
 
 ```bash
-pip install "legacy2mcp[db-postgres]"   # or db-mssql / db-oracle / db-mysql; sqlite needs no extra
+pip install "legacy2mcp[db-postgres]"   # or db-mssql / db-oracle / db-mysql / db-sqlanywhere
 ```
 
 ```yaml
@@ -131,7 +131,7 @@ adapters:
   - id: orders
     type: db
     config:
-      dialect: postgres             # postgres | mssql | oracle | sqlite | mysql
+      dialect: postgres             # postgres | mssql | oracle | sqlite | mysql | sqlanywhere
       dsn_env: "ORDERS_DB_DSN"      # connection string, read from the environment
       allow_write_operations: false # insert_<table> / write: true queries stay hidden
       tables:
@@ -179,6 +179,17 @@ would change data or schema. `discover --stored-procs` reads MySQL's procedures 
 functions, but `procedures:` is Postgres-only so far. `information_schema.ROUTINES` only
 lists the routines the user may run, so a user granted `SELECT` alone finds none: grant it
 `EXECUTE` on the database (or the global `SHOW_ROUTINE` on MySQL 8.0.20 and later) for discovery.
+
+`dialect: sqlanywhere` uses SAP SQL Anywhere's `sqlanydb` driver (`pip install
+"legacy2mcp[db-sqlanywhere]"`). `dsn_env` may hold either a configured data-source
+name or a SQL Anywhere connection string such as
+`UID=app;PWD=secret;Host=db.example:2638;DBN=legacy`. Its value remains in the
+environment and is never copied into generated config. The optional `schema`
+is the SQL Anywhere object owner and defaults to the current user. Table,
+column, primary-key, procedure, and function metadata comes from the `SYS`
+catalog; result, SQLSTATE, SQLCODE, and function-return pseudo-parameters are
+not exposed as routine inputs. A SQL Anywhere client installation providing
+the native DBCAPI library is required in addition to the Python package.
 
 Each entry under `procedures:` becomes a `proc_<name>` tool for that stored procedure or
 function. Only the name is configured: its parameters, their `IN`/`OUT`/`INOUT` modes and
@@ -480,8 +491,8 @@ against a live SAP system. Start from
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.dialect` | — | `postgres`, `mssql`, `oracle`, `sqlite`, or `mysql` (MySQL and MariaDB) |
-| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the path to the database file; for `mysql`, a `mysql://` URL) |
+| `adapters[].config.dialect` | — | `postgres`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), or `sqlanywhere` |
+| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database path; for `mysql`, a `mysql://` URL; for `sqlanywhere`, a data-source name or SQL Anywhere connection string) |
 | `adapters[].config.allow_write_operations` | `false` | expose `insert_<table>` and `write: true` queries |
 | `adapters[].config.timeout_seconds` | `15` | connection timeout |
 | `adapters[].config.tables[].name` / `.schema` | — | table (and optional schema/owner) to allowlist |
