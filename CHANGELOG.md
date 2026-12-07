@@ -134,6 +134,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **OpenAPI discovery resolves a `$ref` request body**: a `requestBody`
+  given as `$ref: '#/components/requestBodies/Order'` has no `content` of
+  its own, so the operation came out with no body fields and the generated
+  tool could not send any. Both `discover --openapi-file` and
+  `init --rest-url` now resolve the local ref before reading the JSON
+  schema.
 - **OpenAPI discovery resolves `$ref` parameters**: a parameter given as
   `$ref: '#/components/parameters/UserId'` has no `name` or `in` of its own,
   so it was skipped and a ref'd path param never reached the contract or
