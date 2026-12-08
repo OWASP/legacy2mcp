@@ -18,6 +18,7 @@ import logging
 import math
 import re
 from typing import Any
+from urllib.parse import quote
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
 from legacy2mcp.config import BasicAuthConfig, BearerAuthConfig, RestAdapterSettings, RestEndpointSettings
@@ -156,7 +157,8 @@ class RestAdapter(BaseAdapter):
 
         path = endpoint.path
         try:
-            path = path.format(**by_location["path"])
+            # Keep each value inside its own path segment (no extra "/", "?" or "#").
+            path = path.format(**{k: quote(str(v), safe="") for k, v in by_location["path"].items()})
         except KeyError as exc:
             raise AdapterError(f"Missing path parameter {exc} for tool '{tool_name}'.") from exc
 
