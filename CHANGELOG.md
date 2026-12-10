@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Apache Cassandra / ScyllaDB adapter** (#100): `type: cassandra` exposes one
+  `select_<table>` tool per allowlisted table, with its columns, partition key and
+  clustering columns read from `system_schema` at startup. Every partition-key column
+  is a required argument, the first clustering column takes an optional
+  `<column>_min` / `<column>_max` range, and results are capped by `max_rows`. The
+  statement text is assembled from introspected identifiers and executed as a
+  prepared statement only, so no CQL text ever comes from the model, and the adapter
+  generates no write tools at all. `cassandra-driver` is a lazy optional extra:
+  `pip install "legacy2mcp[cassandra]"`.
 - **NestJS controller route detection** (#193): the JavaScript/TypeScript
   analyzer now detects HTTP routes declared using `@Controller` and
   `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Head`, `@Options`,
