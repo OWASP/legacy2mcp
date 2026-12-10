@@ -24,6 +24,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
+from legacy2mcp.adapters.cassandra_adapter import CassandraAdapter
 from legacy2mcp.adapters.db_adapter import DbAdapter
 from legacy2mcp.adapters.graphql_adapter import GraphQLAdapter
 from legacy2mcp.adapters.queue_adapter import QueueAdapter
@@ -57,6 +58,8 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return GraphQLAdapter(adapter_config.id, adapter_config.graphql_settings())
     if adapter_config.type == "sap_rfc":
         return SapRfcAdapter(adapter_config.id, adapter_config.sap_rfc_settings())
+    if adapter_config.type == "cassandra":
+        return CassandraAdapter(adapter_config.id, adapter_config.cassandra_settings())
     raise ValueError(f"Unknown adapter type: '{adapter_config.type}'")
 
 
