@@ -527,6 +527,30 @@ def _express_path(raw: str) -> str:
     return path if path.startswith("/") else "/" + path
 
 
+def _controller_options_path(options) -> str | None:
+    """`path` of a NestJS `@Controller({ ... })` options object.
+
+    "" when there is no `path` key (no prefix, like `@Controller()`); None when
+    the prefix can't be read statically (a non-literal `path`, or a spread that
+    might carry one), so the controller is skipped rather than guessed.
+    """
+    path = ""
+    for child in options.named_children:
+        if child.type == "comment":
+            continue
+        if child.type != "pair":
+            if child.type == "shorthand_property_identifier" and _text(child) != "path":
+                continue
+            return None
+        key = child.child_by_field_name("key")
+        name = _string_value(key) if key is not None and key.type == "string" else _text(key)
+        if name == "path":
+            path = _string_value(child.child_by_field_name("value"))
+            if path is None:
+                return None
+    return path
+
+
 def next_route_path(rel: str) -> tuple[str, str] | None:
     """('pages'|'app', '/api/orders/{id}') for a Next.js route file, else None."""
     parts = rel.split("/")
@@ -901,7 +925,11 @@ class JavaScriptAnalyzer:
 
                 args = info[1]
 
-                if args:
+                if args and args[0].type == "object":
+                    controller_prefix = _controller_options_path(args[0])
+                    if controller_prefix is None:
+                        break
+                elif args:
                     controller_prefix = _string_value(args[0])
                     if controller_prefix is None:
                         break

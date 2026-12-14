@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   prefixes and method paths are combined, with Express-style route
   parameters normalized to `{param}`. Dynamic paths and decorators
   from unrelated packages are ignored.
+- **NestJS object-form controller paths** (#230): `@Controller({ path: "orders" })`
+  now gives the same routes as `@Controller("orders")`. Other option keys
+  (`host`, `version`, `scope`) are ignored, a missing `path` means no prefix,
+  and a non-literal `path` (or a spread) skips the controller rather than
+  guessing.
 
 - **`legacy2mcp analyze` reads Kotlin** via `tree-sitter-kotlin`. It detects Spring
   Boot (`@RestController`, `@Controller`, `@RequestMapping`, `@GetMapping`/…,
