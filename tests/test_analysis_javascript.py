@@ -287,6 +287,59 @@ def test_nestjs_controller_with_namespace_import():
 
     assert "nestjs" in result.frameworks
 
+
+def test_nestjs_global_prefix_detection():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+            app.setGlobalPrefix("api");
+        }
+    """)
+
+    assert result.nestjs_global_prefixes == ["api"]
+
+
+def test_nestjs_global_prefix_ignores_dynamic_values():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+            app.setGlobalPrefix(process.env.API_PREFIX);
+        }
+    """)
+
+    assert result.nestjs_global_prefixes == []
+
+
+def test_nestjs_global_prefix_with_namespace_import():
+    result = _analyze("src/main.ts", """
+        import * as nest from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await nest.NestFactory.create(AppModule);
+            app.setGlobalPrefix("/api");
+        }
+    """)
+
+    assert result.nestjs_global_prefixes == ["/api"]
+
+
+def test_nestjs_global_prefix_with_static_template_string():
+    result = _analyze("src/main.ts", """
+        import { NestFactory } from "@nestjs/core";
+
+        async function bootstrap() {
+            const app = await NestFactory.create(AppModule);
+            app.setGlobalPrefix(`api/v1`);
+        }
+    """)
+
+    assert result.nestjs_global_prefixes == ["api/v1"]
+
+
 def test_axios_instance_named_api_is_not_a_route():
     result = _analyze("client.js", """
         import axios from "axios";

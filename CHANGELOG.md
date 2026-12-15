@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+
+- **NestJS global route prefixes** (#235): the JavaScript/TypeScript
+  analyzer now detects static prefixes configured using
+  `app.setGlobalPrefix()` and applies them to NestJS controller routes
+  across files. Global prefixes and controller paths are combined,
+  with leading and trailing slashes normalized. Duplicate prefixes
+  are avoided, and dynamic prefixes that cannot be resolved statically
+  are ignored.
 - **NestJS controller route detection** (#193): the JavaScript/TypeScript
   analyzer now detects HTTP routes declared using `@Controller` and
   `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete`, `@Head`, `@Options`,
@@ -15,7 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   prefixes and method paths are combined, with Express-style route
   parameters normalized to `{param}`. Dynamic paths and decorators
   from unrelated packages are ignored.
-
 - **`legacy2mcp analyze` reads Kotlin** via `tree-sitter-kotlin`. It detects Spring
   Boot (`@RestController`, `@Controller`, `@RequestMapping`, `@GetMapping`/…,
   `@PreAuthorize`/`@Secured`) routes and `@Scheduled` jobs, resolves typed receiver
