@@ -673,7 +673,7 @@ against a live SAP system. Start from
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
 | `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ), `graphql`, or `cassandra` |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ), `sap_rfc`, or `cassandra` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ), `sap_rfc`, `cassandra`, or `edi` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -795,6 +795,20 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.functions[].name` | — | one explicitly allowlisted RFC-enabled function module or BAPI |
 | `adapters[].config.functions[].description` | empty | tool description shown to MCP clients |
 | `adapters[].config.functions[].write` | required | explicit safety classification; `true` entries are hidden in this read-only release |
+
+**EDI adapter config:**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `adapters[].config.allow_write_operations` | `false` | kept for consistency; v1 is strictly read-only (`list_documents`, `get_document`) |
+| `adapters[].config.max_file_bytes` | `1048576` | per-file size limit enforced before reading |
+| `adapters[].config.max_list_results` | `100` | maximum files returned by `list_documents` |
+| `adapters[].config.timeout_seconds` | `10` | adapter timeout budget |
+| `adapters[].config.folders[].name` | — | logical folder name shown in the tool schema `enum` |
+| `adapters[].config.folders[].path` | — | allowlisted inbound directory on disk; symlink and traversal escapes are rejected |
+| `adapters[].config.folders[].format` | `auto` | `auto`, `x12`, or `edifact` |
+| `adapters[].config.folders[].transaction_sets` | `[]` (all) | optional allowlist of X12 transaction sets (`850`, `810`, `856`) or EDIFACT messages (`ORDERS`, `INVOIC`) |
+| `adapters[].config.folders[].file_extensions` | `[".edi", ".x12", ".edifact", ".txt"]` | allowed file extensions inside the folder |
 
 **Security config:**
 

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Read-only `edi` adapter (`EdiAdapter`) supporting ANSI X12 and UN/EDIFACT document listing and JSON parsing from allowlisted inbound folders with path-traversal and transaction-set allowlist checks.
 - **Microsoft Access database dialect** (#93): `dialect: access` supports
   `.mdb` and `.accdb` table metadata and parameterized queries through optional
   pyodbc. It requests read-only access by default and does not treat saved
