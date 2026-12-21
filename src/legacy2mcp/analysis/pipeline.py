@@ -23,7 +23,7 @@ from legacy2mcp.analysis.orchestration import build_orchestration, find_multimod
 from legacy2mcp.analysis.roadmap import build_roadmap
 from legacy2mcp.analysis.tools import propose_tools
 from legacy2mcp.analysis.model import RISK_LEVELS, Analysis, EntryPoint, LanguageStats, Module, Param, ScanInfo, Summary
-from legacy2mcp.analysis.walk import walk
+from legacy2mcp.analysis.walk import read_source_text, walk
 
 _HTTP_VERBS = ("get", "post", "put", "patch", "delete")
 
@@ -45,7 +45,7 @@ def run_analysis(
     unparsed: dict[str, int] = {}
     for source in walked.files:
         try:
-            text = source.path.read_text(encoding="utf-8", errors="replace")
+            text = read_source_text(source.path, source.language)
         except OSError:  # permissions, or deleted since the walk: count it, don't abort
             walked.excluded["unreadable"] = walked.excluded.get("unreadable", 0) + 1
             continue
@@ -75,6 +75,10 @@ def run_analysis(
             for result in results
             for config in result.nestjs_global_prefixes
         ],
+    )
+    entry_points = _apply_cfml_application_guard(
+        entry_points,
+        [guard for result in results for guard in result.cfml_application_guard],
     )
     resolver = Resolver(modules)
     entry_points = _resolve_handlers(entry_points, resolver)
@@ -192,6 +196,40 @@ def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: 
                 path = path.rstrip("/")  # Express treats "/api/orders/" and "/api/orders" alike
             result.append(replace(ep, path=path, name=f"{ep.method} {path}"))
     return result
+
+
+def _apply_cfml_application_guard(entry_points: list[EntryPoint], guards: list[str]) -> list[EntryPoint]:
+    """Apply a login check in an `Application.cfc` prelude to the pages it covers.
+
+    ColdFusion picks the `Application.cfc` closest to the requested file up the
+    directory tree and runs its `onRequestStart` before it, so a check there
+    gates every page and remote component method in that application. `onRequest`
+    wraps a template only, so it gates pages. A guard is
+    `"<file>::<methods>"` for every prelude, empty when it does not check the
+    caller, and a page is covered by the prelude in the nearest ancestor
+    directory -- the one ColdFusion would actually run."""
+    if not guards:
+        return entry_points
+    by_dir: dict[str, list[str]] = {}
+    for guard in guards:
+        file, _, methods = guard.rpartition("::")
+        directory = file.rpartition("/")[0]
+        by_dir[directory] = [m for m in methods.split(",") if m]
+    for entry in entry_points:
+        if entry.framework not in ("cfml", "coldbox", "fw1"):
+            continue
+        covering = [d for d in by_dir if d == "" or entry.file.startswith(d + "/")]
+        if not covering:
+            continue
+        covered = max(covering, key=len)  # the closest Application.cfc wins
+        page = entry.file.lower().endswith(".cfm")
+        for method in by_dir[covered]:
+            if method == "onRequest" and not page:
+                continue  # onRequest wraps a template; onRequestStart runs for every request
+            marker = f"{covered + '/' if covered else ''}Application.cfc::{method}"
+            if marker not in entry.middleware:
+                entry.middleware = sorted([*entry.middleware, marker])
+    return entry_points
 
 
 def _apply_nestjs_global_prefixes(
@@ -326,6 +364,9 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
 _ROUTE_DECORATORS = {"route", "get", "post", "put", "patch", "delete", "head", "options", "api_view"}
 _JS_FRAMEWORKS = {"express", "nextjs", "fastify"}
 _RUBY_FRAMEWORKS = {"rails", "sinatra"}
+# Perl's `param` merges query and body values the same way, so its frameworks
+# take the same rule.
+_PERL_FRAMEWORKS = {"cgi", "mojolicious", "dancer", "catalyst"}
 _JS_PLUMBING = {"req", "res", "request", "response", "next", "ctx", "context"}
 
 _PRIMITIVES = {None, "str", "int", "float", "bool", "Optional[str]", "Optional[int]", "int | None", "str | None",
@@ -362,12 +403,13 @@ def _locate_params(ep: EntryPoint) -> EntryPoint:
             continue  # read by another method's branch of the same view
         if p.name in path_names:
             p = replace(p, location="path", required=True)
-        elif ep.framework == "phoenix":
-            # `params` combines path/query/body values without proving a location.
+        elif ep.framework in {"phoenix", "cfml", "coldbox", "fw1"}:
+            # `params` (and ColdBox's `event.getValue()`, FW/1's `rc`) combine
+            # path/query/body values without proving a location.
             params.append(p)
             continue
         elif p.location is None:
-            if ep.framework in _RUBY_FRAMEWORKS:
+            if ep.framework in _RUBY_FRAMEWORKS or ep.framework in _PERL_FRAMEWORKS:
                 # Ruby's `params` merges path, query and body values, so a bare
                 # `params[:x]` has no location of its own: the verb decides.
                 p = replace(p, location="query" if ep.method in {"GET", "HEAD", "DELETE", "OPTIONS"} else "body")

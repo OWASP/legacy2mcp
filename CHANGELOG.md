@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Perl analyzer** (#72): `legacy2mcp analyze` reads Perl codebases offline with
+  `tree-sitter-perl`. Entry points come from CGI scripts (one route at the
+  file's own path, `POST` when it reads form data), Mojolicious::Lite routes,
+  Mojolicious route tables including `$r->under('/admin')` bridges whose prefix
+  and auth check the routes under them inherit, Dancer/Dancer2 routes with
+  `prefix`, and Catalyst `:Path`/`:Local`/`:Global`/`:Chained` actions whose
+  chained path is built from their ancestors and whose captures are named after
+  the parameters they fill. Side effects cover DBI `do`/`prepare`/`execute` with
+  the table and verb taken from the SQL string (heredocs included), DBIx::Class
+  `create`/`update`/`delete` against the result class named in
+  `->model('DB::Order')`, LWP::UserAgent/HTTP::Tiny/Mojo::UserAgent/WWW::Mechanize,
+  Net::SMTP/Email::Sender/MIME::Lite and `open` pipes to `sendmail`, `open`
+  writes, `unlink`/`rename`, File::Path, File::Slurp, Path::Tiny, and
+  `authenticate`/`login`/password changes. A bridge counts as authentication
+  only when its target action is an auth check, and `:Action` alone is a
+  callable rather than a route. Nothing in the scanned repo is executed and no
+  Perl toolchain is needed.
+
 ## [0.10.0] - 2026-12-21
 
 ### Added
@@ -36,6 +55,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   keeps the existing `allow_write_operations` opt-in. Region and optional
   credential env var names come from config, otherwise the standard AWS chain
   is used; `boto3` is imported lazily from the new `queue-sqs` extra.
+- **ColdFusion (CFML) analyzer** (#73): `legacy2mcp analyze` reads `.cfm` pages and
+  `.cfc` components offline, with a built-in tag scanner and a separate scanner for
+  the script dialect, so there is no parser to install and nothing is compiled or
+  run. Entry points: every page at its own path (`index.cfm` is its directory,
+  `Application.cfm` is not a URL), `<cffunction access="remote">` at
+  `/path/File.cfc?method=name`, ColdBox handler actions at `/{handler}/{action}`
+  under the framework's default route, and FW/1 controller actions at
+  `/index.cfm?action={section}.{item}`. Side effects: `<cfquery>` and
+  `queryExecute()` with the SQL verb and table read from the literal text of the
+  statement, so a `#variables#` hole does not hide the read, and an
+  unparameterized hole is reported as the injection risk it is;
+  `<cfstoredproc>`, `<cfhttp>`, `<cfmail>`, `<cffile>`/`<cfdirectory>` and the
+  `file*()` functions, including their CFScript forms and `new http(...).send()`;
+  and `<cflogin>`/`<cfloginuser>`/`<cflogout>`/`getAuthUser()`. Inputs come from
+  `url.`/`form.` reads, `<cfparam>`, `<cfargument>`, ColdBox's `event.getValue()`
+  and FW/1's `rc`. `createObject`, `new`, `getInstance()`, `<cfobject>`,
+  `<cfinvoke>`, `<cfinclude>`, `<cfmodule>` and custom tags are followed, so a
+  refund behind a service object or a write in an included template or custom tag
+  still makes its page high-risk. A login check in the closest
+  `Application.cfc`'s `onRequestStart` counts as auth for the pages it covers,
+  and a file saved as Windows-1252 is decoded as such. A fixture app
+  (`cf_registrations`) and its golden file, 48 snippet tests, and the limits
+  written down in `docs/analyze.md`.
 - **Kafka topics in the queue adapter** (#9): `broker: kafka` gives each listed
   topic a `peek_<topic>` and, with `allow_write_operations: true`, a
   `publish_<topic>` tool. Peek returns the newest `max_messages` messages
