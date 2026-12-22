@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from legacy2mcp.analysis.analyzers import elixir, java, javascript, kotlin, perl, ruby, scala
+from legacy2mcp.analysis.analyzers import elixir, go, java, javascript, kotlin, perl, ruby, scala
 from legacy2mcp.analysis.analyzers.asp import AspAnalyzer
 from legacy2mcp.analysis.analyzers.base import Analyzer, FileResult, Mount
 from legacy2mcp.analysis.analyzers.cfml import CFMLAnalyzer
 from legacy2mcp.analysis.analyzers.elixir import ElixirAnalyzer
+from legacy2mcp.analysis.analyzers.go import GoAnalyzer
 from legacy2mcp.analysis.analyzers.java import JavaAnalyzer
 from legacy2mcp.analysis.analyzers.kotlin import KotlinAnalyzer
 from legacy2mcp.analysis.analyzers.perl import PerlAnalyzer
@@ -32,6 +33,8 @@ def default_analyzers() -> list[Analyzer]:
         analyzers.append(ruby.RubyAnalyzer())
     if perl.available():
         analyzers.append(perl.PerlAnalyzer())
+    if go.available():
+        analyzers.append(go.GoAnalyzer())
     return analyzers
 
 
@@ -41,6 +44,7 @@ __all__ = [
     "CFMLAnalyzer",
     "ElixirAnalyzer",
     "FileResult",
+    "GoAnalyzer",
     "JavaAnalyzer",
     "KotlinAnalyzer",
     "Mount",

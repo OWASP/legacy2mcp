@@ -595,3 +595,34 @@ side-effect rules are plain functions in each analyzer
 `analysis/risk/rules.py`.
 See [CONTRIBUTING.md](../CONTRIBUTING.md) and
 [good-first-issues.md](good-first-issues.md).
+
+### Go static analysis
+
+Install Go parsing support with `pip install "legacy2mcp[analyze]"`. Go files
+are parsed with Tree-sitter; the analyzer does not invoke the Go toolchain or
+compile or execute scanned code. Initial route support covers Gin (`Default`,
+`New`, nested `Group`, `Use`, and common HTTP verbs) and standard `net/http`
+`Handle`/`HandleFunc` registrations, including method-prefixed ServeMux patterns
+when the pattern is a literal. Gin `:name` segments are normalized to `{name}`.
+
+The analyzer records Go packages, imports, structs, functions, methods, calls,
+selected database, payment, and outbound HTTP effects, plus Cobra command
+support for statically visible `cobra.Command` composite literals, named
+`Run`/`RunE` functions, and method-value handlers whose local receiver type is
+known and whose method resolves unambiguously. Dynamic and ambiguous command
+handlers remain unresolved. Standard `net/http` registration is limited to literal
+patterns passed to `Handle` or `HandleFunc`; method-prefixed ServeMux patterns
+are split into method and path. Dynamic patterns are left unresolved. Method
+value handlers and handler interfaces are not resolved unless a local receiver
+type proves the method target.
+
+Gin support covers common HTTP verbs, nested `Group` prefixes, and handlers
+declared as functions or methods on a statically typed local receiver. Middleware
+is collected from statically visible `Use` calls on Gin routers and groups, plus
+route arguments; authentication is recognized by middleware names rather than
+by inspecting middleware behavior. Dynamic registration, interface dispatch,
+complex aliasing, and constructor return inference are not supported. Receiver
+methods resolve only when local declarations, parameters, or imports establish a
+type and the repository lookup is unambiguous. Echo and Chi are unsupported.
+Parsing uses Tree-sitter only: scanned Go code is never compiled or executed,
+and no Go toolchain command is invoked.
