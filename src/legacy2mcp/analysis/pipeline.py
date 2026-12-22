@@ -13,6 +13,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis import frameworks as fw_detect
 from legacy2mcp.analysis.analyzers import Analyzer, FileResult, Mount, default_analyzers
 from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
@@ -65,6 +66,15 @@ def run_analysis(
         for lang, count in sorted(unparsed.items())
     ]
     modules = [r.module for r in results]
+    # Analyzers record each outbound URL with whatever userinfo the source
+    # literal carries. Strip that userinfo here, once, before any graph,
+    # flow, risk reason or report text is derived from a detail. These are
+    # the same module objects the later stages read, so assigning `detail`
+    # in place is the intended mechanism.
+    for module in modules:
+        for function in module.functions:
+            for effect in function.side_effects:
+                effect.detail = strip_url_userinfo(effect.detail)
     mounts = [m for r in results for m in r.mounts]
     entry_points = [e for r in results for e in r.entry_points]
     entry_points = _apply_mounts(entry_points, mounts, modules)
