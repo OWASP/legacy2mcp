@@ -42,9 +42,11 @@ class CliGroups:
     # variable -> (parent variable or None for a program's top group, its own
     # name or None when unknown); None when the variable may hold another group
     groups: dict[str, tuple[str | None, str | None] | None] = field(default_factory=dict)
-    # module-level `parent.add_command(child, "name")` / `add_typer`: (child, parent, name);
-    # the name is None when none is given, so the child keeps its own
-    attached: list[tuple[str, str, str | None]] = field(default_factory=list)
+    # `parent.add_command(child, "name")` / `add_typer`: (child, parent, name). The name is
+    # None when none is given, so the child keeps its own; the parent is None when the call can't be read
+    attached: list[tuple[str, str | None, str | None]] = field(default_factory=list)
+    # module-level imports: local name -> qualified target
+    imports: dict[str, str] = field(default_factory=dict)
     # (entry point, group variable, command name) of each decorated command
     commands: list[tuple[EntryPoint, str, str]] = field(default_factory=list)
 

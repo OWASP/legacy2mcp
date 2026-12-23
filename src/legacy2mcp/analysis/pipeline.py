@@ -152,71 +152,79 @@ def _version() -> str:
 def _apply_cli_groups(results: list[FileResult]) -> None:
     """Name click/typer commands with the group path other files give them:
     `cli.add_command(apps, "x")` in main.py makes the commands on `apps`
-    `cli x ...`, whatever apps.py calls the group. A group attached under two
-    different paths, or one that can't be followed, keeps the name its own file gave."""
+    `cli x ...`, whatever apps.py calls the group. A group attached in two
+    places, or in a way that can't be followed, keeps the name its own file gave."""
     files = {r.module.path: r for r in results if r.module.language == "python"}
     if not any(r.cli.commands for r in files.values()):
         return
-    by_name: dict[str, set[str]] = {}  # module name -> files; a monorepo's `packages/a/src/pkg` is also `pkg`
-    for path, r in files.items():
-        for name in {r.module.name, r.module.name.rpartition(".src.")[2]}:
-            by_name.setdefault(name, set()).add(path)
+    modules = {path.removesuffix(".py").removesuffix("/__init__"): path for path in files}
+    src_dirs = {path[: path.rindex("src/") + 4] for path in files if "/src/" in f"/{path}"}
 
-    def locate(file: str, ref: str) -> tuple[str, str] | None:
+    def module_file(importer: str, module: str) -> str | None:
+        """The file `importer` gets for `import module`: from the closest folder above it that
+        isn't a package, as Python finds a script's neighbours, else from the only `src/` that has it."""
+        name = module.replace(".", "/")
+        folders = [importer[: i + 1] for i, char in enumerate(importer) if char == "/"][::-1] + [""]
+        near = [folder for folder in folders if folder + name in modules]
+        found = [folder for folder in near if f"{folder}__init__.py" not in files] or near
+        if not found and len(found := [folder for folder in src_dirs if folder + name in modules]) != 1:
+            return None
+        return modules[found[0] + name]
+
+    def locate(file: str, ref: str | None) -> tuple[str, str] | None:
         """(file, variable) of the group `ref` names in `file`, through imports and re-exports."""
         seen = set()
-        while (file, ref) not in seen:
+        while ref and (file, ref) not in seen:
             seen.add((file, ref))
             if ref in files[file].cli.groups:
                 return (file, ref) if files[file].cli.groups[ref] else None
             head, _, rest = ref.partition(".")
-            target = files[file].module.imports.get(head)
-            module, _, ref = (f"{target}.{rest}" if rest else target or "").rpartition(".")
-            found = by_name.get(module, set())
-            if len(found) != 1:
+            target = files[file].cli.imports.get(head, "")
+            module, _, ref = (f"{target}.{rest}" if rest else target).rpartition(".")
+            if not module or (found := module_file(file, module)) is None:
                 return None
-            file = next(iter(found))
+            file = found
         return None
 
-    # group -> (parent, name) of each place that attaches it
-    attached: dict[tuple[str, str], set[tuple[tuple[str, str], str | None]]] = {}
+    # group -> (parent, name) of each place that attaches it, or None for one that can't be followed
+    attached: dict[tuple[str, str], set[tuple[tuple[str, str], str] | None]] = {}
     # (parent, name) -> its children: click keeps only the last of two with one name
-    children: dict[tuple[tuple[str, str], str | None], set[object]] = {}
+    children: dict[tuple[tuple[str, str] | None, str | None], set[object]] = {}
     for file, r in files.items():
         for child, parent, name in r.cli.attached:
-            if (group := locate(file, child)) is not None:
-                place = (locate(file, parent) or (file, parent), name or files[group[0]].cli.groups[group[1]][1])
-                attached.setdefault(group, set()).add(place)
-                children.setdefault(place, set()).add(group)
+            # an example that mounts the program doesn't rename it
+            if (group := locate(file, child)) is None or {"examples", "docs"} & (set(file.split("/")) - set(group[0].split("/"))):
+                continue
+            declared, own_name = files[group[0]].cli.groups[group[1]]
+            up, name = locate(file, parent), name or own_name
+            if file == group[0] and declared:  # an alias next to its own `@cli.group("apps")`
+                up = None
+            attached.setdefault(group, set()).add((up, name) if up and name else None)
+            children.setdefault((up, name), set()).add(group)
         for var, link in r.cli.groups.items():
             if link and link[0]:
-                children.setdefault((locate(file, link[0]) or (file, link[0]), link[1]), set()).add((file, var))
+                children.setdefault((locate(file, link[0]), link[1]), set()).add((file, var))
         for ep, parent, name in r.cli.commands:
-            children.setdefault((locate(file, parent) or (file, parent), name), set()).add(ep.handler)
+            children.setdefault((locate(file, parent), name), set()).add(ep.handler)
 
     def path_of(group: tuple[str, str] | None) -> list[str] | None:
         path: list[str] = []
         seen = set()
         while group is not None and group not in seen:
             seen.add(group)
-            link = files[group[0]].cli.groups.get(group[1])
+            parent, name = files[group[0]].cli.groups[group[1]]
             if group in attached:
-                if len(attached[group]) > 1:
-                    return None
                 place = next(iter(attached[group]))
-                if place[1] is None or len(children[place]) > 1:
+                if place is None or len(attached[group]) > 1 or len(children[place]) > 1:
                     return None
-                path.insert(0, place[1])
-                group = place[0]
-                if group[1] not in files[group[0]].cli.groups:
-                    return path  # a parent not read at all: only the levels above it are missing
-            elif link is None or link[0] is None:
-                return None if link is None else path
-            elif link[1] is None:
-                return None
+                group, name = place
+            elif parent is None:
+                return path
             else:
-                path.insert(0, link[1])
-                group = locate(group[0], link[0])
+                group = locate(group[0], parent)
+            if name is None:
+                return None
+            path.insert(0, name)
         return None
 
     for file, r in files.items():

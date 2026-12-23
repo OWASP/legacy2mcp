@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import re
 from collections import Counter
+from collections.abc import Iterator
 
 from legacy2mcp.analysis.analyzers.base import CliGroups, FileResult, Mount
 from legacy2mcp.analysis.analyzers.common import sql_effect
@@ -177,6 +178,16 @@ def _module_level_nodes(tree: ast.Module) -> list[ast.AST]:
     return top
 
 
+def _module_level_imports(node: ast.AST) -> Iterator[ast.Import | ast.ImportFrom]:
+    """Imports run at module level, in order, also under `if`, `try` or `with`."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.Import, ast.ImportFrom)):
+            yield child
+        elif (isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
+              and not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))):
+            yield from _module_level_imports(child)
+
+
 def _bound_at_top(top: list[ast.AST]) -> Counter[str]:
     """How often each module-level name is bound."""
     bound: Counter[str] = Counter()
@@ -233,6 +244,22 @@ def _local_names(func: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> s
         elif not isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             stack.extend(ast.iter_child_nodes(node))
     return names
+
+
+def _click_programs(tree: ast.Module, imports: _Imports) -> set[str]:
+    """Module-level `@click.group()` functions that stay the program's top group:
+    bound once, or once more by a wrapper (`cli = wrap(cli)`), and whose
+    `.commands` this file doesn't touch."""
+    top = _module_level_nodes(tree)
+    bound = _bound_at_top(top)
+    for node in top:
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and node.value.args
+                and (name := dotted(node.targets[0])) and dotted(node.value.args[0]) == name):
+            bound[name] -= 1
+    touched = {dotted(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "commands"}
+    return {node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+            and any(imports.qualify(dotted(dec.func if isinstance(dec, ast.Call) else dec) or "") == "click.group"
+                    for dec in node.decorator_list)} - touched - _rebound_names(tree, bound)
 
 
 def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[int], groups: set[str],
@@ -757,7 +784,12 @@ class PythonAnalyzer:
 
         prefixes = self._router_prefixes(tree, imports)
         groups, result.cli.groups = self._cli_group_paths(tree, imports)
-        result.cli.attached = self._cli_attachments(tree)
+        if "add_command" in text or "add_typer" in text:
+            result.cli.attached = self._cli_attachments(tree, result.cli.groups)
+        top_imports = _Imports(name, imports.is_package)
+        for node in _module_level_imports(tree):
+            top_imports.add(node)
+        result.cli.imports = top_imports.map
         result.mounts.extend(self._include_router_mounts(tree, source.rel, imports, prefixes))
         redis_vars = self._client_vars(tree, imports, _REDIS_CLIENTS)
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
@@ -877,7 +909,7 @@ class PythonAnalyzer:
             return {}, {}
         group_classes = _group_classes_here(tree, imports)
         if group_classes is None:
-            return {}, {}
+            return {}, {name: (None, None) for name in _click_programs(tree, imports)}
         unknown = object()  # a parent or name we can't resolve
         parents: dict[str, list[tuple[object, object]]] = {}  # variable -> [(parent variable or None, name)]
         # parent variable -> [(owner, name or unknown)] per child: same-named children replace each other
@@ -950,7 +982,7 @@ class PythonAnalyzer:
                     and (node.args or any(k.arg == "name" for k in node.keywords))):
                 typers[node.func.value.id] = unknown
         aliases = _group_aliases(tree, set(parents) | set(typers))
-        # 3. Groups attached by a call: add_command isn't followed, add_typer is.
+        # 3. Groups attached by a call: add_typer is followed here, add_command by the pipeline.
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
                 continue
@@ -1000,11 +1032,13 @@ class PythonAnalyzer:
         made = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Call) and id(node) not in typer_values  # programs
                    and (dotted(node.func) in group_classes or (dotted(node.func) or "").rpartition(".")[2].endswith(
                        ("Group", "MultiCommand", "CommandCollection", "Typer"))))
-        ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made > 1)
-        table: dict[str, tuple[str | None, str | None] | None] = {name: None for name in ambiguous}
+        values = _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made > 1)
+        ambiguous |= values
+        unread = ambiguous - (_click_programs(tree, imports) - values)
+        table: dict[str, tuple[str | None, str | None] | None] = {name: None for name in unread}
         for var, found in parents.items():
             parent, name = found[0]
-            if var in ambiguous or len(set(found)) > 1 or parent is unknown or (parent is not None and name is unknown):
+            if var in unread or len(set(found)) > 1 or parent is unknown or (parent is not None and name is unknown):
                 table[var] = None
             else:
                 name = own.get(var, typers.get(var)) if parent is None else name
@@ -1037,27 +1071,30 @@ class PythonAnalyzer:
         return {var: path for var, path in paths.items() if path is not None}, table
 
     @staticmethod
-    def _cli_attachments(tree: ast.Module) -> list[tuple[str, str, str | None]]:
-        """Module-level `parent.add_command(child, "name")` and `parent.add_typer(child,
-        name="name")` as (child, parent, name). Skipped: a name from a variable or
-        `**kwargs`, a child bound twice, and a file whose own group class may
-        rename what is added to it."""
-        calls = [node for node in _module_level_nodes(tree) if isinstance(node, ast.Call)
+    def _cli_attachments(tree: ast.Module, groups: dict[str, object]) -> list[tuple[str, str | None, str | None]]:
+        """Each `parent.add_command(child, "name")` and `parent.add_typer(child, name="name")`
+        as (child, parent, name). The parent is None when the call can't be read: inside a
+        function, a name from a variable or `**kwargs`, a parent bound twice, or a file
+        whose own group class may rename what is added to it."""
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
                  and isinstance(node.func, ast.Attribute) and node.func.attr in {"add_command", "add_typer"}]
-        if not calls or any(isinstance(node, ast.FunctionDef) and node.name == "add_command"
-                            and not _plain_add_command(node) for node in ast.walk(tree)):
-            return []
-        rebound = _rebound_names(tree, _bound_at_top(_module_level_nodes(tree)))
-        attached: list[tuple[str, str, str | None]] = []
+        top = _module_level_nodes(tree)
+        top_ids = {id(node) for node in top}
+        rebound = _rebound_names(tree, _bound_at_top(top))
+        renames = any(isinstance(node, ast.FunctionDef) and node.name == "add_command" and not _plain_add_command(node)
+                      for node in ast.walk(tree))
+        attached: list[tuple[str, str | None, str | None]] = []
         for call in calls:
             kwargs = {kw.arg: kw.value for kw in call.keywords}
             typer = call.func.attr == "add_typer"
             args = [*call.args, *([kwargs[key]] if (key := "typer_instance" if typer else "cmd") in kwargs else [])]
-            named = kwargs.get("name") or (args[1] if len(args) > 1 and not typer else None)
             child, parent = dotted(args[0]) if args else None, dotted(call.func.value)
-            if (not child or not parent or None in kwargs or child.split(".")[0] in rebound
-                    or (named is not None and not _str_const(named))):
+            if not child or child.split(".")[0] in rebound:
                 continue
+            named = kwargs.get("name") or (args[1] if len(args) > 1 and not typer else None)
+            if (renames or id(call) not in top_ids or None in kwargs or (named is not None and not _str_const(named))
+                    or (parent and parent not in groups and parent.split(".")[0] in rebound)):
+                parent = None
             attached.append((child, parent, _str_const(named)))
         return attached
 

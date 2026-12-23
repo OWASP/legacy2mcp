@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   file attaches, as in `cli.add_command(apps_cli, name="apps")` or
   `app.add_typer(users.app, name="users")`, now gives its commands that path
   (`cli apps list`), and that name wins over the one in the group's own file. A
-  group attached under two names, or in a way that can't be read, keeps its name
-  from before. The flow ids of the renamed commands change with them.
+  group attached in two places, or in a way that can't be read, keeps its name
+  from before. Flow ids for the renamed commands change; re-export selections
+  after re-running `analyze`.
 
 ### Fixed
 - **A filterable column named `limit` is refused at startup** (#311): `limit` is

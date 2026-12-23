@@ -700,6 +700,11 @@ def _root(imports: str, attach: str) -> str:
                       app = typer.Typer()
                       app.add_typer(users.app, name="users")
                   """}, "cli users list", id="typer"),
+    pytest.param({"apps.py": _APPS_PY, "main.py": _root("from apps import apps_cli",
+                                                        'root.add_command(apps_cli, "apps")\nprint(apps_cli.commands)\nroot = wrap(root)')},
+                 "cli apps list", id="program_wrapped_once_in_a_file_that_reads_commands"),
+    pytest.param({"apps.py": _APPS_PY, "examples/host.py": _root("from apps import apps_cli", 'root.add_command(apps_cli, "x")')},
+                 "cli list", id="an_example_does_not_rename_the_program"),
     pytest.param({"cli.py": _APPS_PY + """
     @click.group()
     def cli():
@@ -720,6 +725,8 @@ def test_group_attached_in_another_file(tmp_path, files, expected):
     pytest.param('def setup():\n    root.add_command(apps_cli, "a")', id="inside_a_function"),
     pytest.param('root.add_command(apps_cli, "a")\nroot.add_command(other_cli, "a")', id="replaced_by_a_sibling"),
     pytest.param('apps_cli = make()\nroot.add_command(apps_cli, "a")', id="import_rebound"),
+    pytest.param('cloud = click.Group("cloud")\nroot.add_command(cloud)\ncloud.add_command(apps_cli, "a")', id="unread_parent"),
+    pytest.param('from one import tool\nfrom two import tool\ntool.add_command(apps_cli, "a")', id="parent_imported_twice"),
 ])
 def test_group_attached_in_a_way_we_cannot_follow_keeps_its_own_file_name(tmp_path, attach):
     nested = _APPS_PY.replace("@click.group()", '@click.group()\n    def cli():\n        pass\n\n    @cli.group("apps")')
@@ -727,6 +734,61 @@ def test_group_attached_in_a_way_we_cannot_follow_keeps_its_own_file_name(tmp_pa
                       "main.py": _root("from apps import apps_cli\nfrom other import other_cli", attach)})
     names = {ep.handler: ep.name for ep in run_analysis(tmp_path).entry_points}
     assert names["apps.py::list_apps"] == "cli apps list"
+
+
+_NESTED = """
+import click
+
+NAME = "hosting"
+
+@click.group()
+def cli():
+    pass
+
+{db}
+def db():
+    pass
+
+@db.group("schema")
+def schema():
+    pass
+
+@schema.command()
+def show():
+    pass
+
+{attach}
+"""
+
+
+@pytest.mark.parametrize("db, attach", [
+    pytest.param("@click.group()", "def main():\n    cli.add_command(db)", id="in_a_function"),
+    pytest.param("@click.group()", "cli.add_command(db, NAME)", id="name_from_a_variable"),
+    pytest.param("@click.group()", 'cli.add_command(db, "db")\ncli.add_command(db, NAME)', id="one_of_two_unread"),
+    pytest.param("@cli.group(NAME)", "", id="parent_without_a_literal_name"),
+    pytest.param('@cli.group("db")', 'cli.add_command(db, "alias")', id="decorated_and_attached"),
+])
+def test_no_partial_path_under_a_group_attached_in_an_unreadable_way(tmp_path, db, attach):
+    # `cli schema show` would skip the level we couldn't read.
+    _write(tmp_path, {"cli.py": _NESTED.format(db=db, attach=attach), "apps.py": _APPS_PY,
+                      "main.py": 'from cli import db\nfrom apps import apps_cli\ndb.add_command(apps_cli, "apps")\n'})
+    names = {ep.file: ep.name for ep in run_analysis(tmp_path).entry_points}
+    assert names == {"cli.py": "cli show", "apps.py": "cli list"}
+
+
+def test_import_finds_the_neighbouring_file_first(tmp_path):
+    _write(tmp_path, {"api/src/commands.py": _APPS_PY, "worker/commands.py": _APPS_PY.replace("list", "up"),
+                      "worker/main.py": _root("from commands import apps_cli", 'root.add_command(apps_cli, "jobs")')})
+    names = {ep.file: ep.name for ep in run_analysis(tmp_path).entry_points}
+    assert names == {"api/src/commands.py": "cli list", "worker/commands.py": "cli jobs up"}
+
+
+def test_import_inside_a_function_does_not_replace_the_module_level_one(tmp_path):
+    lazy = "\ndef lazy():\n    from other import other_cli as apps_cli\n"
+    _write(tmp_path, {"apps.py": _APPS_PY, "other.py": _APPS_PY.replace("apps_cli", "other_cli"),
+                      "main.py": _root("from apps import apps_cli", 'root.add_command(apps_cli, "apps")') + lazy})
+    names = {ep.file: ep.name for ep in run_analysis(tmp_path).entry_points}
+    assert names == {"apps.py": "cli apps list", "other.py": "cli list"}
 
 
 def test_groups_attached_to_each_other_across_files(tmp_path):
