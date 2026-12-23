@@ -1,0 +1,1865 @@
+{
+  "schema_version": "1",
+  "project": "vbnet_portal",
+  "summary": {
+    "files": 5,
+    "lines": 128,
+    "languages": {
+      "vbnet": {
+        "files": 5,
+        "lines": 128
+      }
+    },
+    "frameworks": [
+      "aspnet-mvc",
+      "aspnet-webforms",
+      "vbnet"
+    ],
+    "entry_points": 8,
+    "functions": 9,
+    "side_effects": {
+      "db": 8,
+      "email": 1,
+      "file": 1,
+      "http_out": 2,
+      "queue": 2
+    },
+    "flows": 8,
+    "risk": {
+      "read_only": 3,
+      "low_risk_write": 3,
+      "high_risk": 2
+    }
+  },
+  "scan": {
+    "included_files": 5,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "Controllers/OrdersController.vb",
+      "language": "vbnet",
+      "name": "Controllers/OrdersController",
+      "lines": 54,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "OrdersController.GetOrder",
+          "line": 15,
+          "end_line": 20,
+          "params": [
+            {
+              "name": "id",
+              "type": "Integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "<HttpGet(\"orders/{id:int}\")>"
+          ],
+          "calls": [
+            "SqlCommand.AddWithValue",
+            "SqlCommand.ExecuteReader",
+            "this.View"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cmd.ExecuteReader",
+              "line": 18,
+              "detail": "Orders",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [
+            "GET"
+          ],
+          "call_sites": {
+            "SqlCommand.AddWithValue": 17,
+            "SqlCommand.ExecuteReader": 18,
+            "this.View": 19
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.CreateOrder",
+          "line": 24,
+          "end_line": 31,
+          "params": [
+            {
+              "name": "order",
+              "type": "Order",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "<HttpPost>",
+            "<Route(\"orders\")>"
+          ],
+          "calls": [
+            "OrdersContext.Add",
+            "OrdersContext.SaveChanges",
+            "SqlCommand.AddWithValue",
+            "SqlCommand.ExecuteNonQuery",
+            "this.RedirectToAction"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "cmd.ExecuteNonQuery",
+              "line": 27,
+              "detail": "Orders",
+              "verb": "INSERT"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "_db.Orders.Add",
+              "line": 28,
+              "detail": "Orders",
+              "verb": "INSERT"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "_db.SaveChanges",
+              "line": 29,
+              "detail": "OrdersContext",
+              "verb": "SAVE"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [
+            "POST"
+          ],
+          "call_sites": {
+            "OrdersContext.Add": 28,
+            "OrdersContext.SaveChanges": 29,
+            "SqlCommand.AddWithValue": 26,
+            "SqlCommand.ExecuteNonQuery": 27,
+            "this.RedirectToAction": 30
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.RefundOrder",
+          "line": 35,
+          "end_line": 38,
+          "params": [
+            {
+              "name": "id",
+              "type": "Integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "<HttpPost>",
+            "<Route(\"orders/{id}/refund\")>"
+          ],
+          "calls": [
+            "PaymentGateway.Refund",
+            "this.View"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [
+            "POST"
+          ],
+          "call_sites": {
+            "PaymentGateway.Refund": 36,
+            "this.View": 37
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.ExportOrders",
+          "line": 42,
+          "end_line": 45,
+          "params": [],
+          "decorators": [
+            "<HttpGet>",
+            "<Route(\"orders/export\")>"
+          ],
+          "calls": [
+            "File.WriteAllText",
+            "this.View"
+          ],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "File.WriteAllText",
+              "line": 43,
+              "detail": "C:\\temp\\orders.csv",
+              "verb": "writealltext"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [
+            "GET"
+          ],
+          "call_sites": {
+            "File.WriteAllText": 43,
+            "this.View": 44
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersController.DownloadReport",
+          "line": 49,
+          "end_line": 53,
+          "params": [],
+          "decorators": [
+            "<HttpGet>",
+            "<Route(\"orders/report\")>"
+          ],
+          "calls": [
+            "WebClient.DownloadString",
+            "this.Content"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "read",
+              "call": "client.DownloadString",
+              "line": 51,
+              "detail": "https://reports.example.com/orders.csv",
+              "verb": "get"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [
+            "GET"
+          ],
+          "call_sites": {
+            "WebClient.DownloadString": 51,
+            "this.Content": 52
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrdersController",
+          "line": 8,
+          "bases": [
+            "Controller"
+          ],
+          "methods": [
+            "OrdersController.GetOrder",
+            "OrdersController.CreateOrder",
+            "OrdersController.RefundOrder",
+            "OrdersController.ExportOrders",
+            "OrdersController.DownloadReport"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "Data/OrdersContext.vb",
+      "language": "vbnet",
+      "name": "Data/OrdersContext",
+      "lines": 12,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [
+        {
+          "name": "OrdersContext",
+          "line": 3,
+          "bases": [
+            "DbContext"
+          ],
+          "methods": [],
+          "docstring": ""
+        },
+        {
+          "name": "Order",
+          "line": 9,
+          "bases": [],
+          "methods": [],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "Pages/Orders.aspx.vb",
+      "language": "vbnet",
+      "name": "Pages/Orders.aspx",
+      "lines": 29,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "Orders.Page_Load",
+          "line": 14,
+          "end_line": 18,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": "query"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Request.QueryString",
+            "SqlCommand.ExecuteReader"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "cmd.ExecuteReader",
+              "line": 16,
+              "detail": "Orders",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [
+            "GET"
+          ],
+          "call_sites": {
+            "Request.QueryString": 17,
+            "SqlCommand.ExecuteReader": 16
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Orders.btnSave_Click",
+          "line": 20,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "orderId",
+              "type": null,
+              "required": false,
+              "location": "form"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "MessageQueue.Send",
+            "OrdersTableAdapter.Update",
+            "Request.Form",
+            "SmtpClient.Send",
+            "SqlCommand.AddWithValue",
+            "SqlCommand.ExecuteNonQuery"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "cmd.ExecuteNonQuery",
+              "line": 24,
+              "detail": "Orders",
+              "verb": "UPDATE"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "_adapter.Update",
+              "line": 25,
+              "detail": "Orders",
+              "verb": "UPDATE"
+            },
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "_mail.Send",
+              "line": 26,
+              "detail": "",
+              "verb": "send"
+            },
+            {
+              "kind": "queue",
+              "op": "write",
+              "call": "_queue.Send",
+              "line": 27,
+              "detail": ".\\private$\\receipts",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [
+            "POST"
+          ],
+          "call_sites": {
+            "MessageQueue.Send": 27,
+            "OrdersTableAdapter.Update": 25,
+            "Request.Form": 21,
+            "SmtpClient.Send": 26,
+            "SqlCommand.AddWithValue": 23,
+            "SqlCommand.ExecuteNonQuery": 24
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Orders",
+          "line": 7,
+          "bases": [
+            "Page"
+          ],
+          "methods": [
+            "Orders.Page_Load",
+            "Orders.btnSave_Click"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "Public/CheckoutController.vb",
+      "language": "vbnet",
+      "name": "Public/CheckoutController",
+      "lines": 19,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "CheckoutController.Submit",
+          "line": 12,
+          "end_line": 18,
+          "params": [
+            {
+              "name": "order",
+              "type": "Order",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "<HttpPost>",
+            "<Route(\"checkout\")>"
+          ],
+          "calls": [
+            "MessageQueue.Send",
+            "SqlCommand.AddWithValue",
+            "SqlCommand.ExecuteNonQuery",
+            "this.View"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "cmd.ExecuteNonQuery",
+              "line": 15,
+              "detail": "Orders",
+              "verb": "INSERT"
+            },
+            {
+              "kind": "queue",
+              "op": "write",
+              "call": "_queue.Send",
+              "line": 16,
+              "detail": ".\\private$\\orders",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [
+            "POST"
+          ],
+          "call_sites": {
+            "MessageQueue.Send": 16,
+            "SqlCommand.AddWithValue": 14,
+            "SqlCommand.ExecuteNonQuery": 15,
+            "this.View": 17
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "CheckoutController",
+          "line": 5,
+          "bases": [
+            "Controller"
+          ],
+          "methods": [
+            "CheckoutController.Submit"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "Services/PaymentGateway.vb",
+      "language": "vbnet",
+      "name": "Services/PaymentGateway",
+      "lines": 14,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "PaymentGateway.Refund",
+          "line": 5,
+          "end_line": 13,
+          "params": [
+            {
+              "name": "orderId",
+              "type": "Integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "HttpWebRequest.GetRequestStream",
+            "HttpWebRequest.GetResponse",
+            "StreamWriter.Write",
+            "WebRequest.Create"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "req.GetResponse",
+              "line": 12,
+              "detail": "https://payments.example.com/v1/refunds",
+              "verb": "post"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "HttpWebRequest.GetRequestStream": 9,
+            "HttpWebRequest.GetResponse": 12,
+            "StreamWriter.Write": 10,
+            "WebRequest.Create": 6
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "PaymentGateway",
+          "line": 4,
+          "bases": [],
+          "methods": [
+            "PaymentGateway.Refund"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "aspnet-webforms",
+      "handler": "Pages/Orders.aspx.vb::Orders.Page_Load",
+      "file": "Pages/Orders.aspx.vb",
+      "line": 14,
+      "name": "GET /Pages/Orders.aspx",
+      "method": "GET",
+      "path": "/Pages/Orders.aspx",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": false,
+          "location": "query"
+        }
+      ],
+      "middleware": [
+        "Web.config::authorization"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "aspnet-webforms",
+      "handler": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+      "file": "Pages/Orders.aspx.vb",
+      "line": 20,
+      "name": "POST /Pages/Orders.aspx",
+      "method": "POST",
+      "path": "/Pages/Orders.aspx",
+      "params": [
+        {
+          "name": "orderId",
+          "type": null,
+          "required": false,
+          "location": "form"
+        }
+      ],
+      "middleware": [
+        "Web.config::authorization"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "aspnet-mvc",
+      "handler": "Controllers/OrdersController.vb::OrdersController.CreateOrder",
+      "file": "Controllers/OrdersController.vb",
+      "line": 24,
+      "name": "POST /api/Orders/orders",
+      "method": "POST",
+      "path": "/api/Orders/orders",
+      "params": [
+        {
+          "name": "order",
+          "type": "Order",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "<Authorize>",
+        "<HttpPost>",
+        "<Route(\"orders\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "aspnet-mvc",
+      "handler": "Controllers/OrdersController.vb::OrdersController.ExportOrders",
+      "file": "Controllers/OrdersController.vb",
+      "line": 42,
+      "name": "GET /api/Orders/orders/export",
+      "method": "GET",
+      "path": "/api/Orders/orders/export",
+      "params": [],
+      "middleware": [
+        "<Authorize>",
+        "<HttpGet>",
+        "<Route(\"orders/export\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "aspnet-mvc",
+      "handler": "Controllers/OrdersController.vb::OrdersController.DownloadReport",
+      "file": "Controllers/OrdersController.vb",
+      "line": 49,
+      "name": "GET /api/Orders/orders/report",
+      "method": "GET",
+      "path": "/api/Orders/orders/report",
+      "params": [],
+      "middleware": [
+        "<Authorize>",
+        "<HttpGet>",
+        "<Route(\"orders/report\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "aspnet-mvc",
+      "handler": "Controllers/OrdersController.vb::OrdersController.GetOrder",
+      "file": "Controllers/OrdersController.vb",
+      "line": 15,
+      "name": "GET /api/Orders/orders/{id}",
+      "method": "GET",
+      "path": "/api/Orders/orders/{id}",
+      "params": [
+        {
+          "name": "id",
+          "type": "Integer",
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "<Authorize>",
+        "<HttpGet(\"orders/{id:int}\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "aspnet-mvc",
+      "handler": "Controllers/OrdersController.vb::OrdersController.RefundOrder",
+      "file": "Controllers/OrdersController.vb",
+      "line": 35,
+      "name": "POST /api/Orders/orders/{id}/refund",
+      "method": "POST",
+      "path": "/api/Orders/orders/{id}/refund",
+      "params": [
+        {
+          "name": "id",
+          "type": "Integer",
+          "required": true,
+          "location": "path"
+        }
+      ],
+      "middleware": [
+        "<Authorize>",
+        "<HttpPost>",
+        "<Route(\"orders/{id}/refund\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "aspnet-mvc",
+      "handler": "Public/CheckoutController.vb::CheckoutController.Submit",
+      "file": "Public/CheckoutController.vb",
+      "line": 12,
+      "name": "POST /checkout",
+      "method": "POST",
+      "path": "/checkout",
+      "params": [
+        {
+          "name": "order",
+          "type": "Order",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "<HttpPost>",
+        "<Route(\"checkout\")>"
+      ]
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "Controllers/OrdersController.vb::OrdersController.RefundOrder",
+        "target": "Services/PaymentGateway.vb::PaymentGateway.Refund",
+        "kind": "call",
+        "line": 36
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:Orders",
+        "kind": "db",
+        "label": "Orders"
+      },
+      {
+        "id": "db:OrdersContext",
+        "kind": "db",
+        "label": "OrdersContext"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "file:C:\\temp\\orders.csv",
+        "kind": "file",
+        "label": "C:\\temp\\orders.csv"
+      },
+      {
+        "id": "http:payments.example.com",
+        "kind": "http_out",
+        "label": "payments.example.com"
+      },
+      {
+        "id": "http:reports.example.com",
+        "kind": "http_out",
+        "label": "reports.example.com"
+      },
+      {
+        "id": "queue:.\\private$\\orders",
+        "kind": "queue",
+        "label": ".\\private$\\orders"
+      },
+      {
+        "id": "queue:.\\private$\\receipts",
+        "kind": "queue",
+        "label": ".\\private$\\receipts"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "Controllers/OrdersController.vb::OrdersController.CreateOrder",
+        "resource": "db:Orders",
+        "op": "write"
+      },
+      {
+        "function": "Controllers/OrdersController.vb::OrdersController.CreateOrder",
+        "resource": "db:OrdersContext",
+        "op": "write"
+      },
+      {
+        "function": "Controllers/OrdersController.vb::OrdersController.DownloadReport",
+        "resource": "http:reports.example.com",
+        "op": "read"
+      },
+      {
+        "function": "Controllers/OrdersController.vb::OrdersController.ExportOrders",
+        "resource": "file:C:\\temp\\orders.csv",
+        "op": "write"
+      },
+      {
+        "function": "Controllers/OrdersController.vb::OrdersController.GetOrder",
+        "resource": "db:Orders",
+        "op": "read"
+      },
+      {
+        "function": "Pages/Orders.aspx.vb::Orders.Page_Load",
+        "resource": "db:Orders",
+        "op": "read"
+      },
+      {
+        "function": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+        "resource": "db:Orders",
+        "op": "write"
+      },
+      {
+        "function": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+        "resource": "queue:.\\private$\\receipts",
+        "op": "write"
+      },
+      {
+        "function": "Public/CheckoutController.vb::CheckoutController.Submit",
+        "resource": "db:Orders",
+        "op": "write"
+      },
+      {
+        "function": "Public/CheckoutController.vb::CheckoutController.Submit",
+        "resource": "queue:.\\private$\\orders",
+        "op": "write"
+      },
+      {
+        "function": "Services/PaymentGateway.vb::PaymentGateway.Refund",
+        "resource": "http:payments.example.com",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 1,
+      "unresolved_calls": 29,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "get-pages-orders-aspx",
+      "name": "GET /Pages/Orders.aspx",
+      "entry_kind": "http_route",
+      "entry_name": "GET /Pages/Orders.aspx",
+      "handler": "Pages/Orders.aspx.vb::Orders.Page_Load",
+      "framework": "aspnet-webforms",
+      "method": "GET",
+      "path": "/Pages/Orders.aspx",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "Pages/Orders.aspx.vb::Orders.Page_Load",
+          "line": 14,
+          "label": "GET /Pages/Orders.aspx -> Orders.Page_Load",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Pages/Orders.aspx.vb::Orders.Page_Load",
+          "line": 16,
+          "label": "reads Orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Orders",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "Pages/Orders.aspx.vb::Orders.Page_Load"
+      ],
+      "resources": [
+        {
+          "resource": "db:Orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "Web.config::authorization"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-pages-orders-aspx",
+      "name": "POST /Pages/Orders.aspx",
+      "entry_kind": "http_route",
+      "entry_name": "POST /Pages/Orders.aspx",
+      "handler": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+      "framework": "aspnet-webforms",
+      "method": "POST",
+      "path": "/Pages/Orders.aspx",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+          "line": 20,
+          "label": "POST /Pages/Orders.aspx -> Orders.btnSave_Click",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+          "line": 24,
+          "label": "writes Orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Orders",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+          "line": 25,
+          "label": "writes Orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Orders",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+          "line": 26,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        },
+        {
+          "order": 5,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Pages/Orders.aspx.vb::Orders.btnSave_Click",
+          "line": 27,
+          "label": "enqueues to .\\private$\\receipts",
+          "effect_kind": "queue",
+          "op": "write",
+          "resource": "queue:.\\private$\\receipts",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "Pages/Orders.aspx.vb::Orders.btnSave_Click"
+      ],
+      "resources": [
+        {
+          "resource": "db:Orders",
+          "op": "write"
+        },
+        {
+          "resource": "email",
+          "op": "write"
+        },
+        {
+          "resource": "queue:.\\private$\\receipts",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes Orders",
+          "where": "Pages/Orders.aspx.vb:24"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "Pages/Orders.aspx.vb:26"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "enqueues background work (.\\private$\\receipts)",
+          "where": "Pages/Orders.aspx.vb:27"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "Web.config::authorization"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-orders-orders",
+      "name": "POST /api/Orders/orders",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/Orders/orders",
+      "handler": "Controllers/OrdersController.vb::OrdersController.CreateOrder",
+      "framework": "aspnet-mvc",
+      "method": "POST",
+      "path": "/api/Orders/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "Controllers/OrdersController.vb::OrdersController.CreateOrder",
+          "line": 24,
+          "label": "POST /api/Orders/orders -> OrdersController.CreateOrder",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Controllers/OrdersController.vb::OrdersController.CreateOrder",
+          "line": 27,
+          "label": "writes Orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Orders",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Controllers/OrdersController.vb::OrdersController.CreateOrder",
+          "line": 28,
+          "label": "writes Orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Orders",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Controllers/OrdersController.vb::OrdersController.CreateOrder",
+          "line": 29,
+          "label": "writes OrdersContext",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:OrdersContext",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "Controllers/OrdersController.vb::OrdersController.CreateOrder"
+      ],
+      "resources": [
+        {
+          "resource": "db:Orders",
+          "op": "write"
+        },
+        {
+          "resource": "db:OrdersContext",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes Orders",
+          "where": "Controllers/OrdersController.vb:27"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes OrdersContext",
+          "where": "Controllers/OrdersController.vb:29"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "<Authorize>",
+        "<HttpPost>",
+        "<Route(\"orders\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-orders-orders-export",
+      "name": "GET /api/Orders/orders/export",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/Orders/orders/export",
+      "handler": "Controllers/OrdersController.vb::OrdersController.ExportOrders",
+      "framework": "aspnet-mvc",
+      "method": "GET",
+      "path": "/api/Orders/orders/export",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "Controllers/OrdersController.vb::OrdersController.ExportOrders",
+          "line": 42,
+          "label": "GET /api/Orders/orders/export -> OrdersController.ExportOrders",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Controllers/OrdersController.vb::OrdersController.ExportOrders",
+          "line": 43,
+          "label": "writes C:\\temp\\orders.csv",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:C:\\temp\\orders.csv",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "Controllers/OrdersController.vb::OrdersController.ExportOrders"
+      ],
+      "resources": [
+        {
+          "resource": "file:C:\\temp\\orders.csv",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes files (C:\\temp\\orders.csv)",
+          "where": "Controllers/OrdersController.vb:43"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "<Authorize>",
+        "<HttpGet>",
+        "<Route(\"orders/export\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-orders-orders-report",
+      "name": "GET /api/Orders/orders/report",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/Orders/orders/report",
+      "handler": "Controllers/OrdersController.vb::OrdersController.DownloadReport",
+      "framework": "aspnet-mvc",
+      "method": "GET",
+      "path": "/api/Orders/orders/report",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "Controllers/OrdersController.vb::OrdersController.DownloadReport",
+          "line": 49,
+          "label": "GET /api/Orders/orders/report -> OrdersController.DownloadReport",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Controllers/OrdersController.vb::OrdersController.DownloadReport",
+          "line": 51,
+          "label": "fetches from reports.example.com",
+          "effect_kind": "http_out",
+          "op": "read",
+          "resource": "http:reports.example.com",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "Controllers/OrdersController.vb::OrdersController.DownloadReport"
+      ],
+      "resources": [
+        {
+          "resource": "http:reports.example.com",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "<Authorize>",
+        "<HttpGet>",
+        "<Route(\"orders/report\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-api-orders-orders-id",
+      "name": "GET /api/Orders/orders/{id}",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/Orders/orders/{id}",
+      "handler": "Controllers/OrdersController.vb::OrdersController.GetOrder",
+      "framework": "aspnet-mvc",
+      "method": "GET",
+      "path": "/api/Orders/orders/{id}",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "Controllers/OrdersController.vb::OrdersController.GetOrder",
+          "line": 15,
+          "label": "GET /api/Orders/orders/{id} -> OrdersController.GetOrder",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Controllers/OrdersController.vb::OrdersController.GetOrder",
+          "line": 18,
+          "label": "reads Orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Orders",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "Controllers/OrdersController.vb::OrdersController.GetOrder"
+      ],
+      "resources": [
+        {
+          "resource": "db:Orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "<Authorize>",
+        "<HttpGet(\"orders/{id:int}\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-orders-orders-id-refund",
+      "name": "POST /api/Orders/orders/{id}/refund",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/Orders/orders/{id}/refund",
+      "handler": "Controllers/OrdersController.vb::OrdersController.RefundOrder",
+      "framework": "aspnet-mvc",
+      "method": "POST",
+      "path": "/api/Orders/orders/{id}/refund",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "Controllers/OrdersController.vb::OrdersController.RefundOrder",
+          "line": 35,
+          "label": "POST /api/Orders/orders/{id}/refund -> OrdersController.RefundOrder",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "Services/PaymentGateway.vb::PaymentGateway.Refund",
+          "line": 36,
+          "label": "calls PaymentGateway.Refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "Services/PaymentGateway.vb::PaymentGateway.Refund",
+          "line": 12,
+          "label": "sends to payments.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:payments.example.com",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "Controllers/OrdersController.vb::OrdersController.RefundOrder",
+        "Services/PaymentGateway.vb::PaymentGateway.Refund"
+      ],
+      "resources": [
+        {
+          "resource": "http:payments.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (payments.example.com)",
+          "where": "Services/PaymentGateway.vb:12"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "<Authorize>",
+        "<HttpPost>",
+        "<Route(\"orders/{id}/refund\")>",
+        "<RoutePrefix(\"api/[controller]\")>",
+        "Web.config::authorization"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-checkout",
+      "name": "POST /checkout",
+      "entry_kind": "http_route",
+      "entry_name": "POST /checkout",
+      "handler": "Public/CheckoutController.vb::CheckoutController.Submit",
+      "framework": "aspnet-mvc",
+      "method": "POST",
+      "path": "/checkout",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "Public/CheckoutController.vb::CheckoutController.Submit",
+          "line": 12,
+          "label": "POST /checkout -> CheckoutController.Submit",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Public/CheckoutController.vb::CheckoutController.Submit",
+          "line": 15,
+          "label": "writes Orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Orders",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "Public/CheckoutController.vb::CheckoutController.Submit",
+          "line": 16,
+          "label": "enqueues to .\\private$\\orders",
+          "effect_kind": "queue",
+          "op": "write",
+          "resource": "queue:.\\private$\\orders",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "Public/CheckoutController.vb::CheckoutController.Submit"
+      ],
+      "resources": [
+        {
+          "resource": "db:Orders",
+          "op": "write"
+        },
+        {
+          "resource": "queue:.\\private$\\orders",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes Orders",
+          "where": "Public/CheckoutController.vb:15"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "enqueues background work (.\\private$\\orders)",
+          "where": "Public/CheckoutController.vb:16"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "Public/CheckoutController.vb:12"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [
+        "<HttpPost>",
+        "<Route(\"checkout\")>"
+      ],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "get_pages_orders_aspx",
+      "flow_id": "get-pages-orders-aspx",
+      "description": "GET /Pages/Orders.aspx. Reads Orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/Pages/Orders.aspx",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "orders_aspx_pages",
+      "flow_id": "post-pages-orders-aspx",
+      "description": "POST /Pages/Orders.aspx. Changes .\\private$\\receipts, Orders, email.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/Pages/Orders.aspx",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "description": "form field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_orders_orders",
+      "flow_id": "post-api-orders-orders",
+      "description": "POST /api/Orders/orders. Changes Orders, OrdersContext.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/Orders/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "object",
+            "description": "Order (structure not inferred -- review); request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_orders_orders_export",
+      "flow_id": "get-api-orders-orders-export",
+      "description": "GET /api/Orders/orders/export. Changes C:\\temp\\orders.csv.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/Orders/orders/export",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_orders_orders_report",
+      "flow_id": "get-api-orders-orders-report",
+      "description": "GET /api/Orders/orders/report. Reads reports.example.com.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/Orders/orders/report",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_orders_orders_by_id",
+      "flow_id": "get-api-orders-orders-id",
+      "description": "GET /api/Orders/orders/{id}. Reads Orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/Orders/orders/{id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "refund_orders_orders_by_id",
+      "flow_id": "post-api-orders-orders-id-refund",
+      "description": "POST /api/Orders/orders/{id}/refund. Changes payments.example.com.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/Orders/orders/{id}/refund",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "URL path parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "checkout",
+      "flow_id": "post-checkout",
+      "description": "POST /checkout. Changes .\\private$\\orders, Orders.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/checkout",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "object",
+            "description": "Order (structure not inferred -- review); request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 5 tools; 3 change data and need approval.",
+        "domain": "orders",
+        "flows": [
+          "get-api-orders-orders-export",
+          "get-api-orders-orders-id",
+          "get-api-orders-orders-report",
+          "post-api-orders-orders",
+          "post-api-orders-orders-id-refund"
+        ],
+        "tool_flows": [
+          "get-api-orders-orders-export",
+          "get-api-orders-orders-id",
+          "get-api-orders-orders-report",
+          "post-api-orders-orders",
+          "post-api-orders-orders-id-refund"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "pages-agent",
+        "name": "Pages agent",
+        "role": "specialist",
+        "description": "Handles pages requests with 2 tools; 1 changes data and needs approval.",
+        "domain": "pages",
+        "flows": [
+          "get-pages-orders-aspx",
+          "post-pages-orders-aspx"
+        ],
+        "tool_flows": [
+          "get-pages-orders-aspx",
+          "post-pages-orders-aspx"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "checkout-agent",
+        "name": "Checkout agent",
+        "role": "specialist",
+        "description": "Handles checkout requests with 1 tool; 1 changes data and needs approval.",
+        "domain": "checkout",
+        "flows": [
+          "post-checkout"
+        ],
+        "tool_flows": [
+          "post-checkout"
+        ],
+        "risk": "low_risk_write"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "get-api-orders-orders-export",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes files (C:\\temp\\orders.csv)"
+      },
+      {
+        "flow_id": "post-api-orders-orders",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes Orders"
+      },
+      {
+        "flow_id": "post-api-orders-orders-id-refund",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "sends data to an external service (payments.example.com)"
+      },
+      {
+        "flow_id": "post-pages-orders-aspx",
+        "agent": "pages-agent",
+        "level": "human",
+        "reason": "sends email outside the system"
+      },
+      {
+        "flow_id": "post-checkout",
+        "agent": "checkout-agent",
+        "level": "policy",
+        "reason": "writes Orders"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "post-pages-orders-aspx",
+        "get-api-orders-orders-export",
+        "get-api-orders-orders-report"
+      ],
+      "evidence": [
+        "POST /Pages/Orders.aspx: receipt",
+        "GET /api/Orders/orders/export: file",
+        "GET /api/Orders/orders/report: report"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-pages-orders-aspx",
+        "get-api-orders-orders-report",
+        "get-api-orders-orders-id"
+      ],
+      "evidence": [
+        "GET /Pages/Orders.aspx: order",
+        "GET /api/Orders/orders/report: order",
+        "GET /api/Orders/orders/{id}: order"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 3 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-pages-orders-aspx",
+          "get-api-orders-orders-report",
+          "get-api-orders-orders-id"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 3 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 5,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-api-orders-orders",
+          "get-api-orders-orders-export",
+          "post-checkout"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 1 write flow(s) that showed none",
+          "Write explicit body schemas for 2 tool(s) whose fields weren't inferred"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 3 specialist agent(s); add 2 high-risk tool(s) (sends data to an external service; sends email outside the system) behind human approval on every call, and 2 multimodal intake path(s).",
+        "effort": "L",
+        "effort_days": 17,
+        "risk": "high_risk",
+        "tool_flows": [
+          "post-pages-orders-aspx",
+          "post-api-orders-orders-id-refund"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

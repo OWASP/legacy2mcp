@@ -16,7 +16,7 @@ to the policy, claims and payment systems they already run. It is read-only by d
 every call is audit-logged, and nothing writes until you allow it.**
 
 **Understand any codebase, then turn the flows you approve into a safe MCP server.**<br/>
-Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion and Oracle PL/SQL.
+Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion, VB.NET and Oracle PL/SQL.
 Offline, no API key, nothing executed or uploaded.
 
 <p>
@@ -59,13 +59,13 @@ Offline, no API key, nothing executed or uploaded.
 
 **Make your existing app AI-ready in seconds. No rewrite, no risk.**
 
-legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion or Oracle PL/SQL codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
+legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion, VB.NET or Oracle PL/SQL codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
 
 ### How it works
 
 ```mermaid
 flowchart LR
-  A["Your codebase<br/>Python · JS/TS · Java · Kotlin · Scala · Elixir · Ruby · Perl · CFML · PL/SQL"] --> B["analyze<br/>entry points, flows,<br/>side effects"]
+  A["Your codebase<br/>Python · JS/TS · Java · Kotlin · Scala · Elixir · Ruby · Perl · CFML · VB.NET · PL/SQL"] --> B["analyze<br/>entry points, flows,<br/>side effects"]
   B --> C{"Risk per flow"}
   C -->|read-only| D["report.html<br/>you tick the tools"]
   C -->|low-risk write| D
@@ -94,7 +94,7 @@ flowchart LR
 
 | You have | Run |
 |---|---|
-| A codebase on your computer (Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, Perl, CFML, PL/SQL) | `legacy2mcp analyze ./my-app` |
+| A codebase on your computer (Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, Perl, CFML, VB.NET, PL/SQL) | `legacy2mcp analyze ./my-app` |
 | A SOAP service (WSDL URL) | `legacy2mcp init --wsdl-url <url>` |
 | A REST API | `legacy2mcp init --rest-url <url>` |
 | A website or web app | `legacy2mcp init --webpage-url <url>` |
@@ -104,7 +104,7 @@ flowchart LR
 No install? `uvx legacy2mcp start` runs it without installing anything.
 
 You need Python 3.10+ and a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby,
-Perl, ColdFusion or Oracle PL/SQL project.
+Perl, ColdFusion, VB.NET or Oracle PL/SQL project.
 No API key. Nothing in your project is run or uploaded.
 
 **1. Install**
@@ -231,7 +231,13 @@ See a [sample report from a real open-source app](docs/sample-report/).
   `<cffile>` and the `file*()` functions, and `<cflogin>` auth. Read with a
   built-in tag scanner plus a separate script scanner, so there is no parser
   to install.
-
+- **VB.NET:** ASP.NET MVC / Web API controllers (`<HttpGet>`, `<HttpPost>`,
+  `<Route>`, `<RoutePrefix>`, `<Authorize>`, `<AllowAnonymous>`), WebForms
+  code-behind (`Page_Load` and `Handles btnSave.Click` event handlers at the
+  `.aspx` path), `Web.config` `<authorization>` rules, ADO.NET commands,
+  Entity Framework, typed DataSet `TableAdapter`s, `HttpWebRequest`/`WebClient`/
+  `HttpClient`, `SmtpClient`, `File` calls and MSMQ `MessageQueue`. Read with a
+  built-in scanner, so there is no parser to install.
 - **Oracle PL/SQL:** Package procedures and functions, ORDS REST
   handlers, Oracle Scheduler and legacy `DBMS_JOB` jobs.
 

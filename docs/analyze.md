@@ -1,6 +1,6 @@
 # `legacy2mcp analyze`, `report` and `generate`
 
-Point legacy2mcp at a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion or Oracle PL/SQL codebase and it
+Point legacy2mcp at a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion, VB.NET or Oracle PL/SQL codebase and it
 tells you what the code does, which business flows exist, how risky each one
 is, which MCP tools to build and in what order. It can then generate the MCP
 server for the flows you approve.
@@ -19,12 +19,12 @@ A sample report generated from a public open-source app is in
 
 ## What it finds
 
-|  | Python (stdlib `ast`) | JavaScript / TypeScript (tree-sitter) | Java (tree-sitter) | Kotlin (tree-sitter) | Scala (tree-sitter) | Elixir (tree-sitter) | Ruby (tree-sitter) | Perl (tree-sitter) | ColdFusion (tag scanner) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| HTTP routes | Flask (incl. blueprints), FastAPI (incl. `APIRouter` and `include_router()` prefixes), Django URLconfs (`include()`, class-based views) | Express (`app.get`, `router.route().get()`, `app.use()` mounts), Fastify (`fastify.get`, `fastify.route({…})`, `fastify.register(…, { prefix })` mounts), Next.js pages router and app router, Next.js server actions (`"use server"` files, one `POST` entry point per exported async function) | Spring Boot (`@RestController`, `@RequestMapping`, `@GetMapping`/..., `@PreAuthorize`/`@Secured`), Java Servlets (`@WebServlet`, `WEB-INF/web.xml`), JAX-RS (`@Path`, `@GET`/`@POST`/...) | Spring Boot (`@RestController`, `@Controller`, `@RequestMapping`, `@GetMapping`/…, `@PreAuthorize`/`@Secured`), Ktor (`routing { }`, nesting through `route(…)`, `method(…)` and `authenticate { }`, the `get`/`post`/… verbs, same-file `fun Route.x()` route groups) | Phoenix router `scope`, `pipe_through`, `get`/`post`/`put`/`patch`/`delete` and `resources` | Rails `config/routes.rb` (`get`/`post`/…, `match`, `root`, `resources`/`resource` with `only:`/`except:`, `namespace`/`scope` prefixes, nested resources, `member`/`collection`, and routes inside `if`/`case`), Sinatra `get "/x" do … end` at the top level or in a `Sinatra::Base` subclass | CGI scripts (one route at the file's own path, `POST` when it reads form data), Mojolicious::Lite `get '/x' => sub {}`, Mojolicious route tables (`$r->get('/x')->to('orders#create')`, `$r->under('/admin')` bridges, `->route(...)->via(...)`), Dancer/Dancer2 routes with `prefix`, Catalyst `:Path`/`:Local`/`:Global`/`:Chained` with `:Args`/`:CaptureArgs` | Every `.cfm` page at its own path (`index.cfm` is its directory, `Application.cfm` is not a URL); `<cffunction access="remote">` at `/path/File.cfc?method=name`; ColdBox handler actions at `/{handler}/{action}` (the default `:handler/:action?` route, `index` at `/{handler}`); FW/1 controller actions at `/index.cfm?action={section}.{item}` |
-| Other entry points | click / typer commands, argparse sub-commands, Django management commands, Celery tasks, APScheduler and `schedule` jobs, pika consumers | commander commands, node-cron / node-schedule jobs, BullMQ workers, amqplib and kafkajs consumers | `@Async` Spring background methods | `@Scheduled` Spring jobs | None yet: routes are the only entry points a Scala file contributes | Oban worker `perform/1`; Broadway `handle_message/3` and `handle_batch/4`; literal Quantum `config ..., Scheduler, jobs: [{cron, {Module, :function, args}}]` entries. Dynamic job lists and callback closures are skipped. | ActiveJob and Sidekiq `perform`, Rake `task` blocks, `whenever` `every … do runner "Class.method" end` schedules | — no job or CLI convention is detected: a cron-driven script is analyzed for its side effects only | None yet: a scheduled task is configured in the ColdFusion administrator, not in source |
-| Side effects | SQLAlchemy, Django ORM, raw SQL (table names), PyMongo, `requests`/`httpx`/`aiohttp`, Stripe/Braintree, `smtplib`/Django mail/SendGrid, Celery/RQ queues, file writes, auth (`login_user`, `set_password`, JWT) | Prisma, Mongoose/Sequelize/TypeORM, raw SQL, `fetch`/axios, Stripe, nodemailer/Resend/SendGrid, BullMQ/amqplib/SQS, `fs` writes, jwt/bcrypt | Spring Data JPA, `JdbcTemplate`, `EntityManager`, raw SQL, `RestTemplate`/`WebClient`/`HttpClient`, Stripe/PayPal, `JavaMailSender`, `KafkaTemplate`/`JmsTemplate`/`RabbitTemplate`, `Files` writes, `PasswordEncoder` | Spring Data JPA (incl. repository interfaces declared in the same file), `JdbcTemplate`, raw SQL, Exposed (`insert`/`update`/`deleteWhere` vs `select`), `RestTemplate`/`WebClient`, Stripe, `JavaMailSender`, `KafkaTemplate`/`RabbitTemplate`, Ktor `HttpClient` (`get`, `post`/`put`/`patch`/`delete`, `submitForm`, `send`/`exchange`) | Ecto `Repo.all`/`get`/`one` and writes/transactions, raw SQL queries, HTTPoison/Req/Tesla, Swoosh/Bamboo, Stripe, `File` mutations, Oban inserts | ActiveRecord (`create`/`save`/`update`/`destroy`/`delete_all`/`update_all` vs `find`/`where`/`pluck`), raw SQL through `execute`/`find_by_sql`, `Net::HTTP`/Faraday/HTTParty/RestClient, Stripe/Braintree, ActionMailer `deliver_now`/`deliver_later`, `perform_later`/`perform_async`/Bunny `publish`, `File`/`FileUtils` writes, ActiveStorage `attach`, Devise `sign_in` and password changes | DBI `do`/`prepare`/`execute` with the table and verb taken from the SQL (heredocs included), DBIx::Class `create`/`update`/`delete` against the result class named in `->model('DB::Order')`, LWP::UserAgent/HTTP::Tiny/Mojo::UserAgent/WWW::Mechanize, Net::SMTP/Email::Sender/MIME::Lite and `open` pipes to `sendmail`, `open` writes/`unlink`/`rename`/File::Path/File::Slurp/Path::Tiny, `authenticate`/`login`/password changes | `<cfquery>` and `queryExecute()` (verb and first table), `<cfstoredproc>`, `<cfhttp>`, `<cfmail>`, `<cffile>`/`<cfdirectory>` and `fileWrite()`/`fileDelete()`, `<cflogin>`/`<cfloginuser>`/`<cflogout>`/`getAuthUser()` |
-| Inputs | signature params, `request.args`/`request.form`/`request.GET`/`request.POST`, argparse `add_argument()` | `req.body`/`req.query`/`req.params`, destructuring, `await request.json()`, `searchParams.get()` | `@PathVariable`/`@PathParam`, `@RequestParam`/`@QueryParam`, `@RequestBody`, `@FormParam`, `req.getParameter()` | `@PathVariable`, `@RequestParam` (incl. `required = false` and nullable types), `@RequestBody`, `@RequestHeader`, `@CookieValue`, `@RequestPart` | Phoenix `:id` route parameters are marked as path inputs. Other function parameters, including `params`, keep an unclassified location unless they match a route parameter; underscore-prefixed unused params and `conn` are omitted. | `params[:x]`, `params.require(:x).permit(…)`, `:id` route segments; Devise `before_action`/`skip_before_action` decide the route's `authenticated` flag | `$q->param`, `$c->param`, `route_parameters`/`body_parameters`/`query_parameters`, `$c->req->params->{x}`, `:id` route segments, and Catalyst `:Args(n)`/`:CaptureArgs(n)` captures named after the parameters they fill when the sub names them | `url.x` and `form.x` reads (including inside `<cfqueryparam>`), `<cfparam name="url.x">`, `<cfargument>`, ColdBox `event.getValue()`, FW/1 `rc.x`; a write to one of those scopes is not an input |
+|  | Python (stdlib `ast`) | JavaScript / TypeScript (tree-sitter) | Java (tree-sitter) | Kotlin (tree-sitter) | Scala (tree-sitter) | Elixir (tree-sitter) | Ruby (tree-sitter) | Perl (tree-sitter) | ColdFusion (tag scanner) | VB.NET (scanner) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| HTTP routes | Flask (incl. blueprints), FastAPI (incl. `APIRouter` and `include_router()` prefixes), Django URLconfs (`include()`, class-based views) | Express (`app.get`, `router.route().get()`, `app.use()` mounts), Fastify (`fastify.get`, `fastify.route({…})`, `fastify.register(…, { prefix })` mounts), Next.js pages router and app router, Next.js server actions (`"use server"` files, one `POST` entry point per exported async function) | Spring Boot (`@RestController`, `@RequestMapping`, `@GetMapping`/..., `@PreAuthorize`/`@Secured`), Java Servlets (`@WebServlet`, `WEB-INF/web.xml`), JAX-RS (`@Path`, `@GET`/`@POST`/...) | Spring Boot (`@RestController`, `@Controller`, `@RequestMapping`, `@GetMapping`/…, `@PreAuthorize`/`@Secured`), Ktor (`routing { }`, nesting through `route(…)`, `method(…)` and `authenticate { }`, the `get`/`post`/… verbs, same-file `fun Route.x()` route groups) | Play `conf/routes` tables (verbs, `:id`/`*file`/`$id<regex>` parameters, `->` route includes) and Akka HTTP / Pekko directive DSL (`path`/`pathPrefix`/`pathEnd`, verbs, `&`/`~`/`concat`, auth directives) | Phoenix router `scope`, `pipe_through`, `get`/`post`/`put`/`patch`/`delete` and `resources` | Rails `config/routes.rb` (`get`/`post`/…, `match`, `root`, `resources`/`resource` with `only:`/`except:`, `namespace`/`scope` prefixes, nested resources, `member`/`collection`, and routes inside `if`/`case`), Sinatra `get "/x" do … end` at the top level or in a `Sinatra::Base` subclass | CGI scripts (one route at the file's own path, `POST` when it reads form data), Mojolicious::Lite `get '/x' => sub {}`, Mojolicious route tables (`$r->get('/x')->to('orders#create')`, `$r->under('/admin')` bridges, `->route(...)->via(...)`), Dancer/Dancer2 routes with `prefix`, Catalyst `:Path`/`:Local`/`:Global`/`:Chained` with `:Args`/`:CaptureArgs` | Every `.cfm` page at its own path (`index.cfm` is its directory, `Application.cfm` is not a URL); `<cffunction access="remote">` at `/path/File.cfc?method=name`; ColdBox handler actions at `/{handler}/{action}` (the default `:handler/:action?` route, `index` at `/{handler}`); FW/1 controller actions at `/index.cfm?action={section}.{item}` | ASP.NET MVC / Web API actions from `<HttpGet>`/`<HttpPost>`/…, `<AcceptVerbs>`, `<Route>` and `<RoutePrefix>` (including `[controller]`/`[action]`, route constraints and optional/catch-all segments normalized), plus WebForms code-behind `Page_Load` and `Handles ... .Click` event handlers at the `.aspx` path |
+| Other entry points | click / typer commands, argparse sub-commands, Django management commands, Celery tasks, APScheduler and `schedule` jobs, pika consumers | commander commands, node-cron / node-schedule jobs, BullMQ workers, amqplib and kafkajs consumers | `@Async` Spring background methods | `@Scheduled` Spring jobs | None yet: routes are the only entry points a Scala file contributes | Oban worker `perform/1`; Broadway `handle_message/3` and `handle_batch/4`; literal Quantum `config ..., Scheduler, jobs: [{cron, {Module, :function, args}}]` entries. Dynamic job lists and callback closures are skipped. | ActiveJob and Sidekiq `perform`, Rake `task` blocks, `whenever` `every … do runner "Class.method" end` schedules | — no job or CLI convention is detected: a cron-driven script is analyzed for its side effects only | None yet: a scheduled task is configured in the ColdFusion administrator, not in source | None yet: MVC actions and WebForms pages are the only HTTP entry points; scheduled jobs and console entry points are analyzed for effects only |
+| Side effects | SQLAlchemy, Django ORM, raw SQL (table names), PyMongo, `requests`/`httpx`/`aiohttp`, Stripe/Braintree, `smtplib`/Django mail/SendGrid, Celery/RQ queues, file writes, auth (`login_user`, `set_password`, JWT) | Prisma, Mongoose/Sequelize/TypeORM, raw SQL, `fetch`/axios, Stripe, nodemailer/Resend/SendGrid, BullMQ/amqplib/SQS, `fs` writes, jwt/bcrypt | Spring Data JPA, `JdbcTemplate`, `EntityManager`, raw SQL, `RestTemplate`/`WebClient`/`HttpClient`, Stripe/PayPal, `JavaMailSender`, `KafkaTemplate`/`JmsTemplate`/`RabbitTemplate`, `Files` writes, `PasswordEncoder` | Spring Data JPA (incl. repository interfaces declared in the same file), `JdbcTemplate`, raw SQL, Exposed (`insert`/`update`/`deleteWhere` vs `select`), `RestTemplate`/`WebClient`, Stripe, `JavaMailSender`, `KafkaTemplate`/`RabbitTemplate`, Ktor `HttpClient` (`get`, `post`/`put`/`patch`/`delete`, `submitForm`, `send`/`exchange`) | Slick (`TableQuery`), Anorm/Doobie/Slick literal SQL, Quill queries, Play WS/sttp/`Http().singleRequest`, payment SDKs, Kafka producer `send` and mailer `send` | Ecto `Repo.all`/`get`/`one` and writes/transactions, raw SQL queries, HTTPoison/Req/Tesla, Swoosh/Bamboo, Stripe, `File` mutations, Oban inserts | ActiveRecord (`create`/`save`/`update`/`destroy`/`delete_all`/`update_all` vs `find`/`where`/`pluck`), raw SQL through `execute`/`find_by_sql`, `Net::HTTP`/Faraday/HTTParty/RestClient, Stripe/Braintree, ActionMailer `deliver_now`/`deliver_later`, `perform_later`/`perform_async`/Bunny `publish`, `File`/`FileUtils` writes, ActiveStorage `attach`, Devise `sign_in` and password changes | DBI `do`/`prepare`/`execute` with the table and verb taken from the SQL (heredocs included), DBIx::Class `create`/`update`/`delete` against the result class named in `->model('DB::Order')`, LWP::UserAgent/HTTP::Tiny/Mojo::UserAgent/WWW::Mechanize, Net::SMTP/Email::Sender/MIME::Lite and `open` pipes to `sendmail`, `open` writes/`unlink`/`rename`/File::Path/File::Slurp/Path::Tiny, `authenticate`/`login`/password changes | `<cfquery>` and `queryExecute()` (verb and first table), `<cfstoredproc>`, `<cfhttp>`, `<cfmail>`, `<cffile>`/`<cfdirectory>` and `fileWrite()`/`fileDelete()`, `<cflogin>`/`<cfloginuser>`/`<cflogout>`/`getAuthUser()` | ADO.NET `SqlCommand` (`ExecuteNonQuery` vs `ExecuteReader`/`ExecuteScalar`, SQL text tracked through `CommandText`/string variables), Entity Framework (`SaveChanges`, `ExecuteSql*`/`SqlQuery`, `DbSet` operations), `TableAdapter`/`DataAdapter`, `HttpWebRequest`/`WebClient`/`HttpClient`, `SmtpClient`, `File` calls and MSMQ `MessageQueue` |
+| Inputs | signature params, `request.args`/`request.form`/`request.GET`/`request.POST`, argparse `add_argument()` | `req.body`/`req.query`/`req.params`, destructuring, `await request.json()`, `searchParams.get()` | `@PathVariable`/`@PathParam`, `@RequestParam`/`@QueryParam`, `@RequestBody`, `@FormParam`, `req.getParameter()` | `@PathVariable`, `@RequestParam` (incl. `required = false` and nullable types), `@RequestBody`, `@RequestHeader`, `@CookieValue`, `@RequestPart` | Play route parameters (typed, route defaults excluded), Akka `parameters`/`entity`/`headerValueByName`/`cookie`/path matchers | Phoenix `:id` route parameters are marked as path inputs. Other function parameters, including `params`, keep an unclassified location unless they match a route parameter; underscore-prefixed unused params and `conn` are omitted. | `params[:x]`, `params.require(:x).permit(…)`, `:id` route segments; Devise `before_action`/`skip_before_action` decide the route's `authenticated` flag | `$q->param`, `$c->param`, `route_parameters`/`body_parameters`/`query_parameters`, `$c->req->params->{x}`, `:id` route segments, and Catalyst `:Args(n)`/`:CaptureArgs(n)` captures named after the parameters they fill when the sub names them | `url.x` and `form.x` reads (including inside `<cfqueryparam>`), `<cfparam name="url.x">`, `<cfargument>`, ColdBox `event.getValue()`, FW/1 `rc.x`; a write to one of those scopes is not an input | Signature parameters (MVC route parameters become path inputs), `Request.QueryString`/`Form`/`Cookies`/`Headers` reads |
 
 **Oracle PL/SQL** uses a lightweight, dependency-free parser:
 
@@ -200,8 +200,8 @@ never contains an absolute local path. Top-level sections: `summary`, `scan`,
 This is static analysis. Calls through dynamic dispatch, dependency
 injection containers, reflection, or variables whose type isn't visible
 locally aren't followed, so "read-only" means "no write was found". Treat
-the report as a map to review, not a proof. Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, ColdFusion
-and PL/SQL are currently supported;
+the report as a map to review, not a proof. Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, ColdFusion,
+VB.NET and PL/SQL are currently supported;
 other languages are on the [roadmap](roadmap.md).
 
 PL/SQL analysis is deliberately limited to common static patterns.
@@ -567,6 +567,71 @@ test files under `t/` are analyzed like any other Perl, because the walker only
 knows the `tests`/`test`/`spec` directory names; pass `--exclude 't/**'` on a
 CPAN-style repository. As everywhere else, "read-only" means no write was
 found.
+
+VB.NET is read with a built-in scanner rather than a full compiler, so it has
+limits of its own.
+
+**Routes.** MVC and Web API actions are reported only where an HTTP method
+attribute (`<HttpGet>`, `<HttpPost>`, `<HttpPut>`, `<HttpDelete>`,
+`<HttpPatch>`, `<HttpHead>`, `<HttpOptions>`, `<AcceptVerbs>`) or
+`<Route>`/`<RoutePrefix>` names them. Conventional route tables
+(`RouteConfig.RegisterRoutes`, `MapRoute`) are not read, so an action that
+relies only on a conventional `{controller}/{action}` mapping produces no
+entry point. Class and method route templates can use `[controller]` and
+`[action]`; route constraints and optional/catch-all markers (`{id:int}`,
+`{id?}`, `{*path}`) are normalized to `{id}`/`{path}`. Areas, custom route
+constraints, route names and endpoint routing in `Program.vb`/`Startup.vb` are
+not expanded beyond the attributes. WebForms routes come only from
+`.aspx.vb` code-behind files containing `Page_Load` or a `Handles` event
+handler; inline `.aspx` markup, master pages, handlers wired by naming
+convention without `Handles`, and pages whose code-behind lives elsewhere are
+not matched. A `Page_Load`/page-lifecycle handler is reported at the `.aspx`
+path as `GET`, and another `Handles` handler is reported there as `POST`.
+
+**Auth.** `<Authorize>` on a class or method and `<AllowAnonymous>` on a method
+are recognized; a method-level `<AllowAnonymous>` suppresses class/method
+`<Authorize>` markers. The scanner looks for the nearest `Web.config` with an
+explicit `<system.web><authorization>` rule for anonymous users (`users="?"`
+or `users="*"` in a `deny`/`allow` element); the first matching rule decides,
+and a closer config with an explicit rule overrides one farther up, mirroring
+ASP.NET's config precedence. `<location path="...">` wrappers, role/user
+specific rules (`roles`, `users` other than `?`/`*`), `<authentication>`
+forms login redirects and custom authorization filters are not modeled, so a
+route reported without a marker may still be gated by one of those. User
+identity checks such as `User.Identity.IsAuthenticated` are recorded as an auth
+read in the flow.
+
+**Effects.** Receiver types are tracked from class fields, method-local `Dim`
+declarations, `New Type(...)` initializers and method parameters, including
+across files when exactly one VB.NET class declares the called method. Calls
+on untyped receivers, interfaces, late-bound `Object` values, dependency
+injection containers or reflection are recorded but not classified as effects.
+ADO.NET SQL is read from a constructor/`CommandText` literal or a string
+variable assigned a literal in the same method; SQL built by runtime string
+concatenation or stored-procedure `CommandType` is classified by the execution
+method alone (or from the literal fragments that are visible), not executed or
+inspected. Entity Framework effects are recognized by method name (`SaveChanges`,
+`ExecuteSql*`, `SqlQuery`/`FromSql*`, `DbSet` `Add`/`Update`/`Remove`/query
+terminals), so a custom non-EF class with the same method name can be
+over-reported. Typed `TableAdapter.Update`/`Fill` and `DataAdapter.Fill`/
+`Update` similarly depend on conventional method and type names.
+`HttpWebRequest` methods and URLs come from literal assignments to
+`Method`/`RequestUri` (and `WebRequest.Create` literals); values built at
+runtime are left as unknown or the default `GET`. `WebClient` and
+`HttpClient` effects are recognized by method name, `SmtpClient.Send` is an
+email effect, `File.*`/`My.Computer.FileSystem.*` calls are file effects, and
+`MessageQueue.Send`/`Receive` are queue effects. Constructor field
+initializers that perform I/O are not scanned as method effects.
+
+**Parsing.** The scanner reads comments, strings (including doubled quotes and
+interpolated strings), line continuations, attributes, class/module blocks,
+methods, local declarations and common control flow. It is not a complete
+VB.NET compiler: XML literals, `#If` conditional compilation beyond skipping
+the directive line, complex generics, iterator/lambda bodies, properties with
+accessors and partial-class merging are not analyzed in full. A file with an
+unterminated string or missing `End Sub`/`End Class` is marked with
+`parse_error` while the functions already read are kept. VB.NET files that are
+not valid UTF-8 are decoded as Windows-1252, like CFML.
 
 ## Extending it
 
