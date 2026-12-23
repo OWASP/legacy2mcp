@@ -513,9 +513,14 @@ subscriptions.
    Error messages name that variable and the driver's error type, never
    the URI or the driver's message, which can carry credentials.
 
+7. **`init` sampling stores names and types only.** `legacy2mcp init
+   --mongo-dsn-env` samples a small number of documents to infer field
+   names and types. The sampled values are never written to the config,
+   the report, or an error. Fields with mixed types are marked
+   `needs_review`, and secret-looking or nested fields are left out.
+
 What it does *not* do yet: writes, nested (dotted) fields, `$in` / list
-filters, sorting, and drafting the field list from sampled documents at
-`init`.
+filters, and sorting.
 
 ## gRPC adapter
 

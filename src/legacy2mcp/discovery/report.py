@@ -202,11 +202,44 @@ def _queue_section(adapter_cfg: dict) -> str:
     return intro + table
 
 
+def _mongodb_section(adapter_cfg: dict) -> str:
+    collections = adapter_cfg.get("collections", [])
+    intro = (
+        f"<p>This server reads the MongoDB database <strong>{_esc(adapter_cfg.get('database', ''))}</strong>. "
+        f"It exposes <strong>{len(collections)}</strong> collection(s) as read-only find tools.</p>"
+        "<p class=\"note\">Field names and types were inferred from a small sample of documents. "
+        "No sampled values were stored. Review the fields before trusting them.</p>"
+    )
+    if not collections:
+        return intro + "<p><em>No collections were detected.</em></p>"
+    rows = []
+    for c in collections:
+        fields = ", ".join(
+            f"{_esc(f['name'])} ({_esc(f.get('type', 'string'))}"
+            + (", needs review" if f.get("needs_review") else "")
+            + ")"
+            for f in c.get("fields", [])
+        )
+        rows.append(
+            "<tr>"
+            f"<td><code>{_esc(c['name'])}</code></td>"
+            f"<td>Lets an agent find documents in <code>{_esc(c['name'])}</code>.</td>"
+            f"<td>{fields}</td>"
+            "</tr>"
+        )
+    return intro + (
+        "<table><thead><tr><th>Collection</th><th>What it does</th><th>Fields</th></tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table>"
+    )
+
+
 _SECTION_BUILDERS = {
     "rest": _rest_section,
     "db": _db_section,
     "soap": _soap_section,
     "queue": _queue_section,
+    "mongodb": _mongodb_section,
 }
 
 
@@ -273,6 +306,7 @@ _OVERVIEW_BY_TYPE = {
     "db": "It was generated from a scan of {source} and talks directly to a database.",
     "soap": "It was generated from a scan of {source} and wraps a SOAP web service.",
     "queue": "It was generated from {source} and talks to a message broker.",
+    "mongodb": "It was generated from {source} and reads a MongoDB database.",
 }
 
 

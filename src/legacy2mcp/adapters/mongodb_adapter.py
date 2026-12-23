@@ -159,6 +159,11 @@ class MongoAdapter(BaseAdapter):
                 "mongo_operation": "find",
                 "write": False,
                 "side_effect": "read",
+                **(
+                    {"needs_review": review}
+                    if (review := [f.name for f in collection.fields if f.needs_review])
+                    else {}
+                ),
             },
         )
 

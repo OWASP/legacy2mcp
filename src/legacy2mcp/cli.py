@@ -18,6 +18,7 @@ from legacy2mcp.discovery import (
     fhir,
     generate,
     har,
+    mongodb,
     openapi,
     postman,
     queue_contract,
@@ -531,6 +532,8 @@ def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, s
         return "html_file", args.html_file
     if args.db_dialect:
         return "db", args.db_dialect
+    if getattr(args, "mongo_dsn_env", None):
+        return "mongodb", args.mongo_dsn_env
     if args.github_url:
         return "github_url", args.github_url
     if args.local_path:
@@ -540,8 +543,8 @@ def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, s
 
     if not interactive:
         print(
-            "Pass one of --wsdl-url, --rest-url, --webpage-url, --html-file, --db-dialect, --github-url, "
-            "--local-path, or --from-contract.",
+            "Pass one of --wsdl-url, --rest-url, --webpage-url, --html-file, --db-dialect, --mongo-dsn-env, "
+            "--github-url, --local-path, or --from-contract.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -674,6 +677,11 @@ def _cmd_init(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     kind, value = _resolve_source(args, interactive)
+    if kind != "mongodb" and (
+        getattr(args, "mongo_database", None) or getattr(args, "mongo_collections", None)
+    ):
+        print("error: --mongo-database and --mongo-collections need --mongo-dsn-env.", file=sys.stderr)
+        sys.exit(1)
 
     auth_file_path = None
     if getattr(args, "auth", None):
@@ -768,6 +776,20 @@ def _cmd_init(args: argparse.Namespace) -> None:
             source_label = f"{value} database" + (f" (schema {args.db_schema})" if args.db_schema else "")
             config, todos = classify.build_config(ScanResult(db=finding))
 
+        elif kind == "mongodb":
+            if not os.environ.get(value, "").strip():
+                print(f"Environment variable '{value}' is not set.", file=sys.stderr)
+                sys.exit(1)
+            finding = mongodb.discover_mongodb(
+                value,
+                database=getattr(args, "mongo_database", None),
+                collections=_split_names(getattr(args, "mongo_collections", None)),
+                max_collections=getattr(args, "mongo_max_collections", mongodb.DEFAULT_MAX_COLLECTIONS),
+                sample_size=getattr(args, "mongo_sample_size", mongodb.DEFAULT_SAMPLE_SIZE),
+            )
+            source_label = f"MongoDB database {finding.database}"
+            config, todos = mongodb.build_config(finding)
+
         elif kind == "from_contract":
             source_label = value
             contract = load_contract(value)
@@ -829,6 +851,8 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["tables"])
     elif adapter_type == "queue":
         tool_count = len(adapter_settings["queues"])
+    elif adapter_type == "mongodb":
+        tool_count = len(adapter_settings["collections"])
     else:
         tool_count = 1
 
@@ -859,7 +883,7 @@ def _config_is_runnable(config: dict) -> bool:
         return not str(settings.get("base_url", "")).startswith("REPLACE_ME")
     if adapter_type == "soap":
         return not str(settings.get("wsdl_url", "")).startswith("REPLACE_ME")
-    if adapter_type == "db":
+    if adapter_type in ("db", "mongodb"):
         dsn_env = settings.get("dsn_env")
         return bool(dsn_env and os.environ.get(dsn_env))
     if adapter_type == "queue":
@@ -1221,6 +1245,14 @@ def main(argv: list[str] | None = None) -> None:
             "--db-dsn-env; nothing is selected from any table."
         ),
     )
+    source_group.add_argument(
+        "--mongo-dsn-env",
+        help=(
+            "A live MongoDB database: the env var holding its connection string. Samples a few "
+            "documents per collection and writes a read-only `type: mongodb` config of field "
+            "names and types only. Only the variable's name is written."
+        ),
+    )
     source_group.add_argument("--github-url", help="Repo to clone and statically scan for a SOAP client / DB model / routes.")
     source_group.add_argument("--local-path", help="Already-checked-out repo to scan (skips cloning).")
     source_group.add_argument(
@@ -1255,6 +1287,32 @@ def main(argv: list[str] | None = None) -> None:
         help=(
             "Without --db-tables, refuse a schema with more base tables than this "
             f"(default: {dbtables.DEFAULT_MAX_TABLES})."
+        ),
+    )
+    init_parser.add_argument(
+        "--mongo-database",
+        help="Database to sample (--mongo-dsn-env only; default: the database named in the connection string).",
+    )
+    init_parser.add_argument(
+        "--mongo-collections",
+        help="Comma-separated collections to include (--mongo-dsn-env only); default: every collection.",
+    )
+    init_parser.add_argument(
+        "--mongo-max-collections",
+        type=int,
+        default=mongodb.DEFAULT_MAX_COLLECTIONS,
+        help=(
+            "Without --mongo-collections, refuse a database with more collections than this "
+            f"(default: {mongodb.DEFAULT_MAX_COLLECTIONS})."
+        ),
+    )
+    init_parser.add_argument(
+        "--mongo-sample-size",
+        type=int,
+        default=mongodb.DEFAULT_SAMPLE_SIZE,
+        help=(
+            "Documents sampled per collection to infer field names and types "
+            f"(--mongo-dsn-env only; default: {mongodb.DEFAULT_SAMPLE_SIZE})."
         ),
     )
     init_parser.add_argument(

@@ -1305,6 +1305,9 @@ class MongoFieldSettings(BaseModel):
     type: Literal["string", "integer", "number", "boolean", "objectid", "datetime"] = "string"
     filter: Literal["none", "equality", "range"] = "none"
     description: str = ""
+    # Set by `init --mongo-dsn-env` when sampled documents disagreed on this
+    # field's type (or never showed a usable value). Review and clear it.
+    needs_review: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> MongoFieldSettings:

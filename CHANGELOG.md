@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **MongoDB `init` sampling** (#97): `legacy2mcp init --mongo-dsn-env VAR`
+  samples up to 100 documents per collection and writes a read-only
+  `type: mongodb` config of field names and inferred types. Sampled values are
+  never written. Fields seen with mixed types are marked `needs_review: true`,
+  and secret-looking or nested fields are left out for review.
+
 ### Fixed
 - **A filterable column named `limit` is refused at startup** (#311): `limit` is
   also the row-limit argument of `select_<table>`, so the filter was ignored and

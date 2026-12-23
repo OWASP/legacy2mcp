@@ -996,6 +996,20 @@ This first release is read-only: there are no insert or update tools yet, and
 lives at [`examples/mongodb/config.template.yaml`](../examples/mongodb/config.template.yaml);
 see [security.md](security.md#mongodb-adapter) for how queries are bounded.
 
+`legacy2mcp init` can draft that config for you:
+
+```bash
+export SHOP_MONGO_DSN='mongodb://readonly_user:password@mongo.internal:27017/shop'
+legacy2mcp init --mongo-dsn-env SHOP_MONGO_DSN --mongo-database shop --out config.yaml
+```
+
+It samples up to `--mongo-sample-size` documents (default 100) from each collection and writes
+only the field names and inferred types. Sampled values are never written. A field seen with
+mixed types, or only ever null, is marked `needs_review: true` and gets no filter. Fields whose
+names look like secrets, and nested objects or arrays, are left out and listed in the TODOs.
+`--mongo-collections` picks the collections; without it, a database with more than
+`--mongo-max-collections` (default 25) collections is refused.
+
 ## Point it at MQTT telemetry
 
 ```bash
@@ -1670,6 +1684,7 @@ to use `auth` and environment variables, independently of this media type.
 | `adapters[].config.collections[].fields[].type` | `string` | `string`, `integer`, `number`, `boolean`, `objectid`, or `datetime` |
 | `adapters[].config.collections[].fields[].filter` | `none` | `none`, `equality` (one argument), or `range` (`<name>_gte` / `<name>_lte`; `integer`, `number` and `datetime` only) |
 | `adapters[].config.collections[].fields[].description` | empty | shown on the filter arguments |
+| `adapters[].config.collections[].fields[].needs_review` | `false` | set by `init --mongo-dsn-env` when sampled documents disagreed on the field's type |
 
 **gRPC adapter config:**
 
