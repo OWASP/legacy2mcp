@@ -794,10 +794,9 @@ class PythonAnalyzer:
             if isinstance(node, ast.ImportFrom) and node.names[0].name == "*":
                 result.cli.stars.append(top_imports.source(node))
         result.cli.imports = top_imports.map
-        attaches = "add_command" in text or "add_typer" in text
-        if attaches:
+        if "add_command" in text or "add_typer" in text:
             result.cli.attached = self._cli_attachments(tree, result.cli.groups)
-        result.cli.unread = self._cli_unread(tree, imports, top_imports.map, attaches or "commands" in text)
+        result.cli.unread = self._cli_unread(tree, imports, top_imports.map)
         result.mounts.extend(self._include_router_mounts(tree, source.rel, imports, prefixes))
         redis_vars = self._client_vars(tree, imports, _REDIS_CLIENTS)
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
@@ -1108,45 +1107,49 @@ class PythonAnalyzer:
         return attached
 
     @staticmethod
-    def _cli_unread(tree: ast.Module, imports: _Imports, top_imports: dict[str, str], attaches: bool) -> set[str]:
-        """Imported names this file may attach in a way `_cli_attachments` doesn't read:
-        kept in a list, tuple, set or dict, given another name, wrapped in a call, or
-        imported twice or inside a function. Without `attaches`, only a module-level
-        list or dict counts, which another file may loop over."""
-        displays = (ast.List, ast.Tuple, ast.Set, ast.Dict)
-        used: list[ast.AST | None] = []
-        if not attaches:
-            used = [node.value for node in tree.body
-                    if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, displays)]
-        else:
-            rebound = _rebound_names(tree, _bound_at_top(_module_level_nodes(tree)))
-            children: set[str] = set()
-            merged: set[int] = set()  # `CommandCollection(sources=[cli])` adds no level
-            nodes = list(ast.walk(tree))
-            for node in nodes:
-                if not isinstance(node, ast.Call):
-                    continue
-                args = [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg in {"cmd", "typer_instance", "sources"})]
-                func = dotted(node.func) or ""
-                if func.endswith("CommandCollection"):
-                    merged.update(id(arg) for arg in args)
-                elif func.endswith((".add_command", ".add_typer")) and args:
-                    child = dotted(args[0]) or "()"
-                    children.add(head := child.split(".")[0])
-                    if "(" in child or head in rebound or head not in top_imports:
-                        used.append(args[0])
-            for node in nodes:
-                if isinstance(node, displays) and id(node) not in merged:
-                    used.append(node)
-                elif (isinstance(node, (ast.Assign, ast.AnnAssign)) and dotted(node.value) is not None
-                      and children & {dotted(t) for t in (node.targets if isinstance(node, ast.Assign) else [node.target])}):
-                    used.append(node.value)
-        names = {name for node in used if node is not None for part in ast.walk(node)
-                 if isinstance(part, (ast.Name, ast.Attribute)) and (name := dotted(part)) and name.split(".")[0] in imports.map}
+    def _cli_unread(tree: ast.Module, imports: _Imports, top_imports: dict[str, str]) -> set[str]:
+        """Imported names this file passes on as a value, so that a group among them may
+        be attached in a way `_cli_attachments` doesn't read. Fine are calling one, reading
+        its attributes, attaching it, another name inside a function (`a = cli`) that isn't
+        passed on itself, and the two uses that never attach it: `runner.invoke(cli)` and
+        `CommandCollection(sources=[cli])`, which adds no level."""
+        nodes = list(ast.walk(tree))
+        rebound: set[str] | None = None
+        fine: set[int] = set()
+        renamed: list[tuple[str, ast.AST]] = []
+        for node in nodes:
+            if (isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, (ast.Name, ast.Attribute))
+                    and node not in tree.body):  # another file may import a module-level one
+                target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+                if isinstance(target, ast.Name):
+                    renamed.append((target.id, node.value))
+            elif isinstance(node, ast.Attribute):
+                fine.add(id(node.value))
+            elif isinstance(node, ast.Call):
+                fine.add(id(node.func))
+                func = (dotted(node.func) or "").rpartition(".")[2]
+                if func in {"add_command", "add_typer"}:
+                    if rebound is None:
+                        rebound = _rebound_names(tree, _bound_at_top(_module_level_nodes(tree)))
+                    for child in [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg in {"cmd", "typer_instance"})]:
+                        head = (dotted(child) or "").split(".")[0]
+                        if head in top_imports and head not in rebound:
+                            fine.add(id(child))
+                elif func == "invoke":
+                    fine.update(id(arg) for arg in node.args[:1])
+                elif func == "CommandCollection":
+                    fine.update(id(cli) for arg in [*node.args, *(kw.value for kw in node.keywords)]
+                                if isinstance(arg, (ast.List, ast.Tuple)) for cli in arg.elts)
+        passed = [node for node in nodes if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load)
+                  and id(node) not in fine]
+        own = {node.id for node in passed if isinstance(node, ast.Name)}
+        unused = {id(value) for name, value in renamed if name not in own}
+        names = {name for node in passed if id(node) not in unused
+                 and (name := dotted(node)) and name.split(".")[0] in imports.map}
         if not names:
             return set()
         targets: dict[str, set[str]] = {}  # a name may be imported from two places
-        for node in ast.walk(tree):
+        for node in nodes:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 one = _Imports(imports.module_name, imports.is_package)
                 one.add(node)

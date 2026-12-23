@@ -48,8 +48,8 @@ class CliGroups:
     # `parent.add_command(child, "name")` / `add_typer`: (child, parent, name). The name is
     # None when none is given, so the child keeps its own; the parent is None when the call can't be read
     attached: list[tuple[str, str | None, str | None]] = field(default_factory=list)
-    # imported names used where they may be attached in a way not read here
-    # (a list, a loop, an alias, an import inside a function): qualified targets
+    # qualified names of imports passed on as a value (in a list, to a helper, under
+    # another name), so a group among them may be attached in a way not read here
     unread: set[str] = field(default_factory=set)
     # module-level imports: local name -> qualified target, and star-imported modules
     imports: dict[str, str] = field(default_factory=dict)

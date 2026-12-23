@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   gives its commands that path (`cli apps list`). That name wins over the one in
   the group's own file. When a group is attached in two places, or in a way that
   can't be read, its commands and those of the groups below it keep their names
-  from before. A file in a demo folder (`examples/`, `docs/`, `demo/`) doesn't
-  rename the program it mounts. Flow ids for the renamed commands change;
+  from before. A file in a demo folder (`examples/`, `docs/`, `demo/`) that isn't a
+  package doesn't rename the program it mounts. Flow ids for the renamed commands change;
   re-export selections after re-running `analyze`.
 
 ### Fixed

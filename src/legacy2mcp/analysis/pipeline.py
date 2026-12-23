@@ -162,9 +162,6 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
     if not any(r.cli.commands for r in files.values()):
         return
     modules = {path.removesuffix(".py").removesuffix("/__init__"): path for path in files}
-    by_name: dict[str, list[str]] = {}  # last part of a module's path -> such modules
-    for module in modules:
-        by_name.setdefault(module.rpartition("/")[2], []).append(module)
     src_dirs = {path[: path.rindex("src/") + 4] for path in files if "/src/" in f"/{path}"}
 
     def module_file(importer: str, module: str) -> str | None:
@@ -193,9 +190,27 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
             file = found
         return None
 
+    # files a group can be reached from by following imports; the rest needn't be searched
+    importers: dict[str, set[str]] = {}
+    for file, r in files.items():
+        for target in {*r.cli.imports.values(), *(f"{star}.*" for star in r.cli.stars)}:
+            for module in (target, target.rpartition(".")[0]):
+                if module and (found := module_file(file, module)):
+                    importers.setdefault(found, set()).add(file)
+    todo = [file for file, r in files.items() if r.cli.groups]
+    reach = set(todo)
+    while todo:
+        new = importers.get(todo.pop(), set()) - reach
+        reach |= new
+        todo.extend(new)
+    by_name: dict[str, list[str]] = {}  # last part of a module's path -> such modules
+    for module, file in modules.items():
+        if file in reach:
+            by_name.setdefault(module.rpartition("/")[2], []).append(module)
+
     def maybe(file: str, ref: str, seen: set[tuple[str, str]]) -> set[tuple[str, str]]:
         """Every group `ref` could name in `file`, also through a star import."""
-        if (file, ref) in seen:
+        if file not in reach or (file, ref) in seen:
             return set()
         seen.add((file, ref))
         if ref in files[file].cli.groups:
@@ -206,22 +221,30 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
         return {group for star in files[file].cli.stars for group in maybe_imported(file, f"{star}.{ref}", seen)}
 
     def maybe_imported(file: str, target: str, seen: set[tuple[str, str]]) -> set[tuple[str, str]]:
-        """Like `maybe` for a qualified name; a module we can't find is any file whose path ends like it."""
+        """Like `maybe` for a qualified name. A module stands for all its groups, and one
+        we can't find is any file whose path ends like it."""
         module, _, ref = target.rpartition(".")
         if found := module_file(file, module) if module else None:
-            return maybe(found, ref, seen)
-        path = module.replace(".", "/")
-        return {group for other in by_name.get(path.rpartition("/")[2], ()) if f"/{other}".endswith(f"/{path}")
-                for group in maybe(modules[other], ref, seen)}
+            groups = maybe(found, ref, seen)
+        else:
+            path = module.replace(".", "/")
+            groups = {group for other in by_name.get(path.rpartition("/")[2], ()) if f"/{other}".endswith(f"/{path}")
+                      for group in maybe(modules[other], ref, seen)}
+        if not groups and (found := module_file(file, target)):
+            groups = {(found, var) for var in files[found].cli.groups}
+        return groups
 
     def is_demo(file: str, group: tuple[str, str]) -> bool:
-        """An example that mounts the program doesn't rename it."""
-        return bool(_DEMO_DIRS & (set(file.split("/")[:-1]) - set(group[0].split("/"))))
+        """An example that mounts the program doesn't rename it. A package named `docs` is no example."""
+        folders = file.split("/")[:-1]
+        return any(folder in _DEMO_DIRS and folder not in group[0].split("/")
+                   and "/".join([*folders[: i + 1], "__init__.py"]) not in files for i, folder in enumerate(folders))
 
     # group -> (parent, name) of each place that attaches it, or None for one that can't be followed
     attached: dict[tuple[str, str], set[tuple[tuple[str, str], str] | None]] = {}
     # (parent, name) -> its children: click keeps only the last of two with one name
     children: dict[tuple[tuple[str, str] | None, str | None], set[object]] = {}
+    unread: dict[tuple[str, str], set[tuple[str, str]]] = {}  # (folder, target) -> its groups
     for file, r in files.items():
         for child, parent, name in r.cli.attached:
             if (group := locate(file, child)) is None:
@@ -239,7 +262,10 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
             attached.setdefault(group, set()).add((up, name) if up and name else None)
             children.setdefault((up, name), set()).add(group)
         for target in r.cli.unread:
-            for group in maybe_imported(file, target, set()):
+            key = (file.rpartition("/")[0], target)
+            if key not in unread:
+                unread[key] = maybe_imported(file, target, set())
+            for group in unread[key]:
                 if not is_demo(file, group):
                     attached.setdefault(group, set()).add(None)
         for var, parent, name in r.cli.declared:
