@@ -13,10 +13,11 @@ from legacy2mcp.analysis.analyzers.plsql import PLSQLAnalyzer
 from legacy2mcp.analysis.analyzers.python import PythonAnalyzer
 from legacy2mcp.analysis.analyzers.ruby import RubyAnalyzer
 from legacy2mcp.analysis.analyzers.scala import ScalaAnalyzer
+from legacy2mcp.analysis.analyzers.vbnet import VBnetAnalyzer
 
 
 def default_analyzers() -> list[Analyzer]:
-    analyzers: list[Analyzer] = [PythonAnalyzer(), PLSQLAnalyzer(), CFMLAnalyzer()]
+    analyzers: list[Analyzer] = [PythonAnalyzer(), PLSQLAnalyzer(), CFMLAnalyzer(), VBnetAnalyzer()]
     if javascript.available():
         analyzers.append(javascript.JavaScriptAnalyzer())
     if java.available():
@@ -47,5 +48,6 @@ __all__ = [
     "PythonAnalyzer",
     "RubyAnalyzer",
     "ScalaAnalyzer",
+    "VBnetAnalyzer",
     "default_analyzers",
 ]

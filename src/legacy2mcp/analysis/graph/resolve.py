@@ -25,6 +25,10 @@ class Resolver:
         # a call is qualified by the type the receiver was declared with and
         # resolved here instead.
         self.scala_by_type: dict[str, list[str]] = {}
+        # VB.NET: `PaymentGateway.Refund` -> every file::qualname declaring it.
+        # VB projects have no imports in the file header, so calls are resolved
+        # through the type read off the receiver (field/parameter) instead.
+        self.vbnet_by_type: dict[str, list[str]] = {}
         self.by_name: dict[str, Module] = {}
         self.functions: dict[str, tuple[Module, Function]] = {}
         self.classes: dict[str, tuple[Module, Class]] = {}
@@ -52,6 +56,17 @@ class Resolver:
                         self.scala_by_type.setdefault(f"{c.name}.{method}", []).append(
                             f"{m.path}::{c.name}.{method}"
                         )
+            if m.language == "vbnet":
+                for f in m.functions:
+                    key = f"{m.path}::{f.qualname}"
+                    full = f.qualname.lower()
+                    self.vbnet_by_type.setdefault(full, []).append(key)
+                    if "." in f.qualname:
+                        cls, _, method = f.qualname.rpartition(".")
+                        short_cls = cls.rsplit(".", 1)[-1]
+                        short = f"{short_cls}.{method}".lower()
+                        if short != full:
+                            self.vbnet_by_type.setdefault(short, []).append(key)
 
     @staticmethod
     def _aliases(m: Module) -> list[str]:
@@ -184,6 +199,23 @@ class Resolver:
                 # `OrderRepository.insert`: resolved by the type the analyzer
                 # read off the receiver, when exactly one Scala type declares it.
                 matches = self.scala_by_type.get(name, [])
+                return matches[0] if len(matches) == 1 else None
+            if caller_module is not None and caller_module.language == "vbnet":
+                if name.startswith("this.") and "." in caller_qualname:
+                    cls = caller_qualname.rpartition(".")[0]
+                    method_name = name[5:]
+                    local_key = f"{caller_module.path}::{cls}.{method_name}"
+                    if local_key in self.functions:
+                        return local_key
+                    short_cls = cls.rsplit(".", 1)[-1]
+                    matches = [
+                        key
+                        for key in self.vbnet_by_type.get(f"{short_cls}.{method_name}".lower(), [])
+                        if key.startswith(f"{caller_module.path}::")
+                    ]
+                    if len(matches) == 1:
+                        return matches[0]
+                matches = self.vbnet_by_type.get(name.lower(), [])
                 return matches[0] if len(matches) == 1 else None
             # A local class used qualified by its own module path is the only other case.
             return None

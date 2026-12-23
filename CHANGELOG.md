@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **VB.NET analyzer** (#69): `legacy2mcp analyze` now reads `.vb` source and
+  reports ASP.NET MVC / Web API actions from `<HttpGet>`/`<HttpPost>`/`<Route>`
+  and related attributes (including `<RoutePrefix>`, `[controller]`/`[action]`
+  tokens, route constraints and `<Authorize>`/`<AllowAnonymous>`), WebForms
+  code-behind `Page_Load` and `Handles ... .Click` handlers at their `.aspx`
+  path, and `Web.config` `<authorization>` rules that deny anonymous users.
+  Side effects cover ADO.NET `SqlCommand` (`ExecuteNonQuery` vs
+  `ExecuteReader`/`ExecuteScalar`), Entity Framework, typed DataSet
+  `TableAdapter`s and `DataAdapter`s, `HttpWebRequest`/`WebClient`/`HttpClient`,
+  `SmtpClient`, `File` calls and MSMQ `MessageQueue`, with cross-file helper
+  resolution through field and parameter types. Implemented as a built-in
+  scanner, so no parser package is required.
+
 ### Fixed
 - **A filterable column named `limit` is refused at startup** (#311): `limit` is
   also the row-limit argument of `select_<table>`, so the filter was ignored and

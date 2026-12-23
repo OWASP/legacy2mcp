@@ -49,6 +49,7 @@ LANGUAGE_BY_EXT = {
     ".cgi": "perl",
     ".cfm": "cfml",
     ".cfc": "cfml",
+    ".vb": "vbnet",
 }
 
 # Files with no extension that are still source: Play's route table lives at
@@ -72,7 +73,7 @@ MAX_FILE_BYTES = 1_000_000
 # UTF-8: a ColdFusion page or component authored on a Windows box is usually
 # Windows-1252, and read as UTF-8 its accented text comes out as replacement
 # characters, which hides the path or table it was written in.
-WINDOWS_1252_LANGUAGES = {"cfml"}
+WINDOWS_1252_LANGUAGES = {"cfml", "vbnet"}
 
 
 def read_source_text(path: Path, language: str) -> str:
