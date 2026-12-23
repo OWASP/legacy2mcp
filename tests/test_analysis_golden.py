@@ -21,7 +21,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "analyze"
 GOLDEN = Path(__file__).parent / "golden" / "analyze"
 # Integration fixtures without a checked-in snapshot are exercised by their
 # dedicated tests; this suite only compares intentional, existing goldens.
-PROJECTS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir() and p.name != "go_service")
+PROJECTS = sorted(p.name for p in FIXTURES.iterdir() if p.is_dir())
 
 
 def _stable(analysis: Analysis) -> dict:

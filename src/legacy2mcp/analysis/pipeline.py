@@ -24,16 +24,7 @@ from legacy2mcp.analysis.graph import Resolver, build_graph
 from legacy2mcp.analysis.orchestration import build_orchestration, find_multimodal
 from legacy2mcp.analysis.roadmap import build_roadmap
 from legacy2mcp.analysis.tools import propose_tools
-from legacy2mcp.analysis.model import (
-    RISK_LEVELS,
-    Analysis,
-    EntryPoint,
-    LanguageStats,
-    Module,
-    Param,
-    ScanInfo,
-    Summary,
-)
+from legacy2mcp.analysis.model import RISK_LEVELS, Analysis, EntryPoint, LanguageStats, Module, Param, ScanInfo, Summary
 from legacy2mcp.analysis.walk import read_source_text, walk
 
 _HTTP_VERBS = ("get", "post", "put", "patch", "delete")
@@ -66,22 +57,14 @@ def run_analysis(
             # Counted in the summary (size, languages) but not parsed.
             unparsed[source.language] = unparsed.get(source.language, 0) + 1
             lines = text.count("\n") + (0 if text.endswith("\n") or not text else 1)
-            results.append(
-                FileResult(
-                    module=Module(
-                        path=source.rel,
-                        language=source.language,
-                        name=source.rel.rsplit(".", 1)[0],
-                        lines=lines,
-                    )
-                )
-            )
+            results.append(FileResult(module=Module(path=source.rel, language=source.language,
+                                                    name=source.rel.rsplit(".", 1)[0], lines=lines)))
             continue
         results.append(analyzer.analyze(source, text))
 
     notes = [
         f"{count} {lang} file(s) counted but not parsed: install the analyze extra "
-        f'(pip install "legacy2mcp[analyze]") for tree-sitter support.'
+        f"(pip install \"legacy2mcp[analyze]\") for tree-sitter support."
         for lang, count in sorted(unparsed.items())
     ]
     modules = [r.module for r in results]
@@ -101,7 +84,11 @@ def run_analysis(
     entry_points = _apply_mounts(entry_points, mounts, modules)
     entry_points = _apply_nestjs_global_prefixes(
         entry_points,
-        [config for result in results for config in result.nestjs_global_prefixes],
+        [
+            config
+            for result in results
+            for config in result.nestjs_global_prefixes
+        ],
     )
     entry_points = _apply_cfml_application_guard(
         entry_points,
@@ -459,13 +446,9 @@ def _apply_mounts(
         if mount.framework == "fastapi" and mount.target not in path_of:
             # `invoices.router` names a router inside the module `invoices`
             target_file = path_of.get(mount.target.rpartition(".")[0], target_file)
-        parents.setdefault((target_file, mount.router), []).append(
-            (mount.prefix, mount.file, mount.via)
-        )
+        parents.setdefault((target_file, mount.router), []).append((mount.prefix, mount.file, mount.via))
 
-    def prefixes_for(
-        key: tuple[str, str | None], seen: frozenset[tuple[str, str | None]] = frozenset()
-    ) -> list[str]:
+    def prefixes_for(key: tuple[str, str | None], seen: frozenset[tuple[str, str | None]] = frozenset()) -> list[str]:
         if key not in parents or key in seen:
             return [""]
         out = []
@@ -480,9 +463,7 @@ def _apply_mounts(
         for name in found[1].decorators if found else []:
             head, _, verb = name.rpartition(".")
             router = head.rpartition(".")[2]
-            if (
-                verb in _ROUTE_DECORATORS and (ep.file, router) in parents
-            ):  # skips e.g. @cache.get("key")
+            if verb in _ROUTE_DECORATORS and (ep.file, router) in parents:  # skips e.g. @cache.get("key")
                 return router
         return None
 
@@ -500,9 +481,7 @@ def _apply_mounts(
     return result
 
 
-def _apply_cfml_application_guard(
-    entry_points: list[EntryPoint], guards: list[str]
-) -> list[EntryPoint]:
+def _apply_cfml_application_guard(entry_points: list[EntryPoint], guards: list[str]) -> list[EntryPoint]:
     """Apply a login check in an `Application.cfc` prelude to the pages it covers.
 
     ColdFusion picks the `Application.cfc` closest to the requested file up the
@@ -586,7 +565,11 @@ def _apply_nestjs_global_prefixes(
     result: list[EntryPoint] = []
 
     for ep in entry_points:
-        if ep.framework != "nestjs" or ep.kind != "http_route" or ep.path is None:
+        if (
+            ep.framework != "nestjs"
+            or ep.kind != "http_route"
+            or ep.path is None
+        ):
             result.append(ep)
             continue
 
@@ -610,7 +593,11 @@ def _apply_nestjs_global_prefixes(
 
         # NestJS applies the global prefix unconditionally.
         # Do not skip routes that already contain the prefix.
-        path = prefix if original_path == "/" else join_route(prefix, original_path)
+        path = (
+            prefix
+            if original_path == "/"
+            else join_route(prefix, original_path)
+        )
 
         result.append(
             replace(
@@ -628,39 +615,21 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
     into one entry point per HTTP method, and narrow method "ANY" using what
     the view function visibly handles."""
     out: list[EntryPoint] = []
+    modules_by_path = {module.path: module for module in resolver.modules}
     for ep in entry_points:
         found_cls = resolver.cls(ep.handler) if ep.kind == "http_route" else None
         if found_cls is not None:
             mod, cls = found_cls
-            verbs = (
-                [v for v in _HTTP_VERBS if v in cls.methods]
-                if ep.method == "ANY"
-                else [ep.method.lower()]
-            )
+            verbs = [v for v in _HTTP_VERBS if v in cls.methods] if ep.method == "ANY" else [ep.method.lower()]
             for verb in verbs or ["get"]:
                 method = verb.upper() if ep.method == "ANY" else ep.method
                 key = f"{mod.path}::{cls.name}.{verb}"
                 func = resolver.functions.get(key)
-                out.append(
-                    replace(
-                        ep,
-                        handler=key if func else f"{mod.path}::{cls.name}",
-                        method=method,
-                        name=f"{method} {ep.path}",
-                        params=list(func[1].params) if func else ep.params,
-                    )
-                )
+                out.append(replace(ep, handler=key if func else f"{mod.path}::{cls.name}", method=method,
+                                   name=f"{method} {ep.path}", params=list(func[1].params) if func else ep.params))
             continue
-        caller_module = (
-            next((m for m in resolver.modules if m.path == ep.file), None)
-            if ep.framework == "cobra"
-            else None
-        )
-        key = (
-            resolver.function(ep.handler, caller_module)
-            if caller_module is not None
-            else resolver.function(ep.handler)
-        )
+        caller_module = modules_by_path.get(ep.file) if ep.framework == "cobra" else None
+        key = resolver.function(ep.handler, caller_module) if caller_module is not None else resolver.function(ep.handler)
         if key is not None:
             _, func = resolver.functions[key]
             # The function's params include request-derived inputs
@@ -674,12 +643,7 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
                 params = list(func.params)
             ep = replace(ep, handler=key, params=params)
             if ep.kind == "http_route" and not ep.middleware:
-                ep = replace(
-                    ep,
-                    middleware=[
-                        d for d in func.decorators if d.split(".")[-1] not in _ROUTE_DECORATORS
-                    ],
-                )
+                ep = replace(ep, middleware=[d for d in func.decorators if d.split(".")[-1] not in _ROUTE_DECORATORS])
             if ep.method == "ANY" and func.http_methods:
                 for method in func.http_methods:
                     out.append(replace(ep, method=method, name=f"{method} {ep.path}"))
@@ -688,17 +652,7 @@ def _resolve_handlers(entry_points: list[EntryPoint], resolver: Resolver) -> lis
     return out
 
 
-_ROUTE_DECORATORS = {
-    "route",
-    "get",
-    "post",
-    "put",
-    "patch",
-    "delete",
-    "head",
-    "options",
-    "api_view",
-}
+_ROUTE_DECORATORS = {"route", "get", "post", "put", "patch", "delete", "head", "options", "api_view"}
 _JS_FRAMEWORKS = {"express", "nextjs", "fastify"}
 _RUBY_FRAMEWORKS = {"rails", "sinatra"}
 # Perl's `param` merges query and body values the same way, so its frameworks
@@ -706,21 +660,8 @@ _RUBY_FRAMEWORKS = {"rails", "sinatra"}
 _PERL_FRAMEWORKS = {"cgi", "mojolicious", "dancer", "catalyst"}
 _JS_PLUMBING = {"req", "res", "request", "response", "next", "ctx", "context"}
 
-_PRIMITIVES = {
-    None,
-    "str",
-    "int",
-    "float",
-    "bool",
-    "Optional[str]",
-    "Optional[int]",
-    "int | None",
-    "str | None",
-    "float | None",
-    "bool | None",
-    "list[str]",
-    "list[int]",
-}
+_PRIMITIVES = {None, "str", "int", "float", "bool", "Optional[str]", "Optional[int]", "int | None", "str | None",
+               "float | None", "bool | None", "list[str]", "list[int]"}
 _PATH_PARAM_RE = re.compile(r"\{(\w+)\}")
 
 
@@ -766,26 +707,15 @@ def _locate_params(ep: EntryPoint) -> EntryPoint:
             if ep.framework in _RUBY_FRAMEWORKS or ep.framework in _PERL_FRAMEWORKS:
                 # Ruby's `params` merges path, query and body values, so a bare
                 # `params[:x]` has no location of its own: the verb decides.
-                p = replace(
-                    p,
-                    location="query"
-                    if ep.method in {"GET", "HEAD", "DELETE", "OPTIONS"}
-                    else "body",
-                )
+                p = replace(p, location="query" if ep.method in {"GET", "HEAD", "DELETE", "OPTIONS"} else "body")
             else:
                 primitive = p.type in _PRIMITIVES
-                p = replace(
-                    p,
-                    location="query"
-                    if primitive or ep.method in {"GET", "DELETE", "HEAD"}
-                    else "body",
-                )
+                p = replace(p, location="query" if primitive or ep.method in {"GET", "DELETE", "HEAD"} else "body")
         params.append(p)
     known = {p.name for p in params}
-    params = [
-        Param(name=n, required=True, location="path") for n in path_names if n not in known
-    ] + params
-    params = _merge_params([], params)
+    params = [Param(name=n, required=True, location="path") for n in path_names if n not in known] + params
+    if ep.framework == "gin":
+        params = _merge_params([], params)
     return replace(ep, params=params)
 
 

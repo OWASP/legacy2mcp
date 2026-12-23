@@ -701,6 +701,37 @@ def test_non_gin_get_filters_body_and_form_params_in_shared_pipeline():
     assert [(param.name, param.location) for param in located.params] == [("page", "query")]
 
 
+def test_locate_params_keeps_duplicate_non_gin_inputs():
+    entry = EntryPoint(
+        "http_route", "flask", "handlers.py::get_items", "handlers.py", 1,
+        "GET /items", "GET", "/items",
+        [Param("page", type="int", location="query"), Param("page", location="query")],
+    )
+
+    located = _locate_params(entry)
+
+    assert [(param.name, param.type) for param in located.params] == [("page", "int"), ("page", None)]
+
+
+def test_gin_locate_params_merges_duplicates_and_keeps_path_required():
+    entry = EntryPoint(
+        "http_route", "gin", "handlers.go::GetItem", "handlers.go", 1,
+        "GET /items/{id}", "GET", "/items/{id}",
+        [
+            Param("id", type="string", required=False),
+            Param("page", type="int", required=False, location="query"),
+            Param("page", location="query"),
+        ],
+    )
+
+    located = _locate_params(entry)
+
+    assert [(param.name, param.type, param.required, param.location) for param in located.params] == [
+        ("id", "string", True, "path"),
+        ("page", "int", True, "query"),
+    ]
+
+
 @pytest.mark.skipif(not available(), reason="tree-sitter-go extra is not installed")
 def test_gin_get_keeps_handler_extracted_body_and_form_params(tmp_path):
     (tmp_path / "go.mod").write_text("module shop\n\ngo 1.22\n")
