@@ -780,7 +780,8 @@ class PythonAnalyzer:
             return result
 
         imports = _Imports(name, source.rel.endswith("__init__.py"))
-        for node in ast.walk(tree):
+        nodes = list(ast.walk(tree))
+        for node in nodes:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 imports.add(node)
         module.imports = dict(sorted(imports.map.items()))
@@ -796,7 +797,7 @@ class PythonAnalyzer:
         result.cli.imports = top_imports.map
         if "add_command" in text or "add_typer" in text:
             result.cli.attached = self._cli_attachments(tree, result.cli.groups)
-        result.cli.unread = self._cli_unread(tree, imports, top_imports.map)
+        result.cli.unread = self._cli_unread(tree, nodes, imports, top_imports.map)
         result.mounts.extend(self._include_router_mounts(tree, source.rel, imports, prefixes))
         redis_vars = self._client_vars(tree, imports, _REDIS_CLIENTS)
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
@@ -1107,27 +1108,30 @@ class PythonAnalyzer:
         return attached
 
     @staticmethod
-    def _cli_unread(tree: ast.Module, imports: _Imports, top_imports: dict[str, str]) -> set[str]:
+    def _cli_unread(tree: ast.Module, nodes: list[ast.AST], imports: _Imports, top_imports: dict[str, str]) -> set[str]:
         """Imported names this file passes on as a value, so that a group among them may
         be attached in a way `_cli_attachments` doesn't read. Fine are calling one, reading
         its attributes, attaching it, another name inside a function (`a = cli`) that isn't
         passed on itself, and the two uses that never attach it: `runner.invoke(cli)` and
         `CommandCollection(sources=[cli])`, which adds no level."""
-        nodes = list(ast.walk(tree))
         rebound: set[str] | None = None
         fine: set[int] = set()
         renamed: list[tuple[str, ast.AST]] = []
+        values: list[ast.Name | ast.Attribute] = []
         for node in nodes:
-            if (isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, (ast.Name, ast.Attribute))
+            if isinstance(node, ast.Name):
+                values.append(node)
+            elif isinstance(node, ast.Attribute):
+                values.append(node)
+                fine.add(id(node.value))
+            elif (isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, (ast.Name, ast.Attribute))
                     and node not in tree.body):  # another file may import a module-level one
                 target = node.targets[0] if isinstance(node, ast.Assign) else node.target
                 if isinstance(target, ast.Name):
                     renamed.append((target.id, node.value))
-            elif isinstance(node, ast.Attribute):
-                fine.add(id(node.value))
             elif isinstance(node, ast.Call):
                 fine.add(id(node.func))
-                func = (dotted(node.func) or "").rpartition(".")[2]
+                func = getattr(node.func, "attr", getattr(node.func, "id", ""))
                 if func in {"add_command", "add_typer"}:
                     if rebound is None:
                         rebound = _rebound_names(tree, _bound_at_top(_module_level_nodes(tree)))
@@ -1140,8 +1144,7 @@ class PythonAnalyzer:
                 elif func == "CommandCollection":
                     fine.update(id(cli) for arg in [*node.args, *(kw.value for kw in node.keywords)]
                                 if isinstance(arg, (ast.List, ast.Tuple)) for cli in arg.elts)
-        passed = [node for node in nodes if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load)
-                  and id(node) not in fine]
+        passed = [node for node in values if id(node) not in fine and isinstance(node.ctx, ast.Load)]
         own = {node.id for node in passed if isinstance(node, ast.Name)}
         unused = {id(value) for name, value in renamed if name not in own}
         names = {name for node in passed if id(node) not in unused
