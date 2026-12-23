@@ -244,7 +244,7 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
         """An example that mounts the program doesn't rename it. `docs` inside a package is no example."""
         folders = file.split("/")[:-1]
         return any(folder in _DEMO_DIRS and folder not in group[0].split("/")
-                   and not (i and all(f"{'/'.join(folders[:end])}/__init__.py" in files for end in (i, i + 1)))
+                   and not all(f"{'/'.join(folders[:end])}/__init__.py" in files for end in (i, i + 1))
                    for i, folder in enumerate(folders))
 
     # group -> (parent, name) of each place that attaches it, or None for one that can't be followed
