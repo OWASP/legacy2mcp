@@ -451,6 +451,10 @@ class _Imports:
             return f"{base}.{module}" if base else module
         return base
 
+    def source(self, node: ast.ImportFrom) -> str:
+        """The module a `from ... import` reads."""
+        return self._resolve_relative(node.level, node.module) if node.level else (node.module or "")
+
     def add(self, node: ast.Import | ast.ImportFrom) -> None:
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -460,7 +464,7 @@ class _Imports:
                     head = alias.name.split(".")[0]
                     self.map[head] = head
             return
-        source = self._resolve_relative(node.level, node.module) if node.level else (node.module or "")
+        source = self.source(node)
         for alias in node.names:
             if alias.name == "*":
                 continue
@@ -783,13 +787,17 @@ class PythonAnalyzer:
         result.frameworks |= self._frameworks(imports)
 
         prefixes = self._router_prefixes(tree, imports)
-        groups, result.cli.groups = self._cli_group_paths(tree, imports)
-        if "add_command" in text or "add_typer" in text:
-            result.cli.attached = self._cli_attachments(tree, result.cli.groups)
+        groups, result.cli = self._cli_group_paths(tree, imports)
         top_imports = _Imports(name, imports.is_package)
         for node in _module_level_imports(tree):
             top_imports.add(node)
+            if isinstance(node, ast.ImportFrom) and node.names[0].name == "*":
+                result.cli.stars.append(top_imports.source(node))
         result.cli.imports = top_imports.map
+        attaches = "add_command" in text or "add_typer" in text
+        if attaches:
+            result.cli.attached = self._cli_attachments(tree, result.cli.groups)
+        result.cli.unread = self._cli_unread(tree, imports, top_imports.map, attaches or "commands" in text)
         result.mounts.extend(self._include_router_mounts(tree, source.rel, imports, prefixes))
         redis_vars = self._client_vars(tree, imports, _REDIS_CLIENTS)
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
@@ -890,7 +898,7 @@ class PythonAnalyzer:
     @staticmethod
     def _cli_group_paths(
         tree: ast.Module, imports: _Imports
-    ) -> tuple[dict[str, list[str]], dict[str, tuple[str | None, str | None] | None]]:
+    ) -> tuple[dict[str, list[str]], CliGroups]:
         """Command path of each click group / typer app defined in this file, and
         each one's (parent, name) for the pipeline to join across files:
         `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
@@ -902,14 +910,14 @@ class PythonAnalyzer:
         name bound twice, a group attached by hand (`add_command`, a loop,
         `commands=[...]`), a same-named sibling, a non-click decorator under a
         group named from its function, or a name click/typer versions spell
-        differently; a file `_group_classes_here` flags gets no paths. A group
-        another file attaches (`root.add_command(apps, "x")`) gets that name in
-        the pipeline instead (`_apply_cli_groups`)."""
+        differently; a file `_group_classes_here` flags gets no paths. The
+        pipeline then follows `add_command`, here and in other files, and
+        `add_typer` in other files (`_apply_cli_groups`)."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
-            return {}, {}
+            return {}, CliGroups()
         group_classes = _group_classes_here(tree, imports)
         if group_classes is None:
-            return {}, {name: (None, None) for name in _click_programs(tree, imports)}
+            return {}, CliGroups({name: (None, None) for name in _click_programs(tree, imports)})
         unknown = object()  # a parent or name we can't resolve
         parents: dict[str, list[tuple[object, object]]] = {}  # variable -> [(parent variable or None, name)]
         # parent variable -> [(owner, name or unknown)] per child: same-named children replace each other
@@ -1068,7 +1076,9 @@ class PythonAnalyzer:
             for child in reversed(chain):
                 base = None if base is None else [*base, parents[child][0][1]]
                 paths[child] = base
-        return {var: path for var, path in paths.items() if path is not None}, table
+        declared = [(var, parent, name) for var, links in parents.items() for parent, name in links
+                    if isinstance(parent, str) and isinstance(name, str)]
+        return {var: path for var, path in paths.items() if path is not None}, CliGroups(table, declared)
 
     @staticmethod
     def _cli_attachments(tree: ast.Module, groups: dict[str, object]) -> list[tuple[str, str | None, str | None]]:
@@ -1086,17 +1096,63 @@ class PythonAnalyzer:
         attached: list[tuple[str, str | None, str | None]] = []
         for call in calls:
             kwargs = {kw.arg: kw.value for kw in call.keywords}
-            typer = call.func.attr == "add_typer"
-            args = [*call.args, *([kwargs[key]] if (key := "typer_instance" if typer else "cmd") in kwargs else [])]
+            args = [*call.args, *(kwargs[key] for key in ("cmd", "typer_instance") if key in kwargs)]
             child, parent = dotted(args[0]) if args else None, dotted(call.func.value)
-            if not child or child.split(".")[0] in rebound:
+            if not child:
                 continue
-            named = kwargs.get("name") or (args[1] if len(args) > 1 and not typer else None)
+            named = kwargs.get("name") or (args[1] if len(args) > 1 else None)
             if (renames or id(call) not in top_ids or None in kwargs or (named is not None and not _str_const(named))
                     or (parent and parent not in groups and parent.split(".")[0] in rebound)):
                 parent = None
             attached.append((child, parent, _str_const(named)))
         return attached
+
+    @staticmethod
+    def _cli_unread(tree: ast.Module, imports: _Imports, top_imports: dict[str, str], attaches: bool) -> set[str]:
+        """Imported names this file may attach in a way `_cli_attachments` doesn't read:
+        kept in a list, tuple, set or dict, given another name, wrapped in a call, or
+        imported twice or inside a function. Without `attaches`, only a module-level
+        list or dict counts, which another file may loop over."""
+        displays = (ast.List, ast.Tuple, ast.Set, ast.Dict)
+        used: list[ast.AST | None] = []
+        if not attaches:
+            used = [node.value for node in tree.body
+                    if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, displays)]
+        else:
+            rebound = _rebound_names(tree, _bound_at_top(_module_level_nodes(tree)))
+            children: set[str] = set()
+            merged: set[int] = set()  # `CommandCollection(sources=[cli])` adds no level
+            nodes = list(ast.walk(tree))
+            for node in nodes:
+                if not isinstance(node, ast.Call):
+                    continue
+                args = [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg in {"cmd", "typer_instance", "sources"})]
+                func = dotted(node.func) or ""
+                if func.endswith("CommandCollection"):
+                    merged.update(id(arg) for arg in args)
+                elif func.endswith((".add_command", ".add_typer")) and args:
+                    child = dotted(args[0]) or "()"
+                    children.add(head := child.split(".")[0])
+                    if "(" in child or head in rebound or head not in top_imports:
+                        used.append(args[0])
+            for node in nodes:
+                if isinstance(node, displays) and id(node) not in merged:
+                    used.append(node)
+                elif (isinstance(node, (ast.Assign, ast.AnnAssign)) and dotted(node.value) is not None
+                      and children & {dotted(t) for t in (node.targets if isinstance(node, ast.Assign) else [node.target])}):
+                    used.append(node.value)
+        names = {name for node in used if node is not None for part in ast.walk(node)
+                 if isinstance(part, (ast.Name, ast.Attribute)) and (name := dotted(part)) and name.split(".")[0] in imports.map}
+        if not names:
+            return set()
+        targets: dict[str, set[str]] = {}  # a name may be imported from two places
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                one = _Imports(imports.module_name, imports.is_package)
+                one.add(node)
+                for local, target in one.map.items():
+                    targets.setdefault(local, set()).add(target)
+        return {target + name[len(head):] for name in names for head in [name.split(".")[0]] for target in targets.get(head, ())}
 
     @staticmethod
     def _client_vars(tree: ast.Module, imports: _Imports, client_ctors: set[str]) -> frozenset[str]:

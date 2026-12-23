@@ -8,13 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
-- **`analyze` follows click and typer groups across files** (#184): a group another
-  file attaches, as in `cli.add_command(apps_cli, name="apps")` or
-  `app.add_typer(users.app, name="users")`, now gives its commands that path
-  (`cli apps list`), and that name wins over the one in the group's own file. A
-  group attached in two places, or in a way that can't be read, keeps its name
-  from before. Flow ids for the renamed commands change; re-export selections
-  after re-running `analyze`.
+- **`analyze` follows click and typer groups across files** (#184): a group
+  attached with `cli.add_command(apps_cli, name="apps")`, in its own file or
+  another, or with `app.add_typer(users.app, name="users")` in another file, now
+  gives its commands that path (`cli apps list`). That name wins over the one in
+  the group's own file. When a group is attached in two places, or in a way that
+  can't be read, its commands and those of the groups below it keep their names
+  from before. A file in a demo folder (`examples/`, `docs/`, `demo/`) doesn't
+  rename the program it mounts. Flow ids for the renamed commands change;
+  re-export selections after re-running `analyze`.
 
 ### Fixed
 - **A filterable column named `limit` is refused at startup** (#311): `limit` is
