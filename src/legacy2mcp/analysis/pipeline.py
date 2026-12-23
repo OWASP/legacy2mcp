@@ -66,6 +66,7 @@ def run_analysis(
     ]
     modules = [r.module for r in results]
     mounts = [m for r in results for m in r.mounts]
+    _apply_cli_groups(results)
     entry_points = [e for r in results for e in r.entry_points]
     entry_points = _apply_mounts(entry_points, mounts, modules)
     entry_points = _apply_nestjs_global_prefixes(
@@ -146,6 +147,83 @@ def _version() -> str:
         return importlib.metadata.version("legacy2mcp")
     except importlib.metadata.PackageNotFoundError:  # pragma: no cover
         return "unknown"
+
+
+def _apply_cli_groups(results: list[FileResult]) -> None:
+    """Name click/typer commands with the group path other files give them:
+    `cli.add_command(apps, "x")` in main.py makes the commands on `apps`
+    `cli x ...`, whatever apps.py calls the group. A group attached under two
+    different paths, or one that can't be followed, keeps the name its own file gave."""
+    files = {r.module.path: r for r in results if r.module.language == "python"}
+    if not any(r.cli.commands for r in files.values()):
+        return
+    by_name: dict[str, set[str]] = {}  # module name -> files; a monorepo's `packages/a/src/pkg` is also `pkg`
+    for path, r in files.items():
+        for name in {r.module.name, r.module.name.rpartition(".src.")[2]}:
+            by_name.setdefault(name, set()).add(path)
+
+    def locate(file: str, ref: str) -> tuple[str, str] | None:
+        """(file, variable) of the group `ref` names in `file`, through imports and re-exports."""
+        seen = set()
+        while (file, ref) not in seen:
+            seen.add((file, ref))
+            if ref in files[file].cli.groups:
+                return (file, ref) if files[file].cli.groups[ref] else None
+            head, _, rest = ref.partition(".")
+            target = files[file].module.imports.get(head)
+            module, _, ref = (f"{target}.{rest}" if rest else target or "").rpartition(".")
+            found = by_name.get(module, set())
+            if len(found) != 1:
+                return None
+            file = next(iter(found))
+        return None
+
+    # group -> (parent, name) of each place that attaches it
+    attached: dict[tuple[str, str], set[tuple[tuple[str, str], str | None]]] = {}
+    # (parent, name) -> its children: click keeps only the last of two with one name
+    children: dict[tuple[tuple[str, str], str | None], set[object]] = {}
+    for file, r in files.items():
+        for child, parent, name in r.cli.attached:
+            if (group := locate(file, child)) is not None:
+                place = (locate(file, parent) or (file, parent), name or files[group[0]].cli.groups[group[1]][1])
+                attached.setdefault(group, set()).add(place)
+                children.setdefault(place, set()).add(group)
+        for var, link in r.cli.groups.items():
+            if link and link[0]:
+                children.setdefault((locate(file, link[0]) or (file, link[0]), link[1]), set()).add((file, var))
+        for ep, parent, name in r.cli.commands:
+            children.setdefault((locate(file, parent) or (file, parent), name), set()).add(ep.handler)
+
+    def path_of(group: tuple[str, str] | None) -> list[str] | None:
+        path: list[str] = []
+        seen = set()
+        while group is not None and group not in seen:
+            seen.add(group)
+            link = files[group[0]].cli.groups.get(group[1])
+            if group in attached:
+                if len(attached[group]) > 1:
+                    return None
+                place = next(iter(attached[group]))
+                if place[1] is None or len(children[place]) > 1:
+                    return None
+                path.insert(0, place[1])
+                group = place[0]
+                if group[1] not in files[group[0]].cli.groups:
+                    return path  # a parent not read at all: only the levels above it are missing
+            elif link is None or link[0] is None:
+                return None if link is None else path
+            elif link[1] is None:
+                return None
+            else:
+                path.insert(0, link[1])
+                group = locate(group[0], link[0])
+        return None
+
+    for file, r in files.items():
+        for ep, group, command in r.cli.commands:
+            path = path_of(locate(file, group)) if group else None
+            if path is not None:
+                ep.name = " ".join(["cli", *path, command])
 
 
 def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: list[Module]) -> list[EntryPoint]:

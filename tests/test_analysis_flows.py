@@ -594,9 +594,7 @@ def test_commands_on_different_groups_get_their_own_flow_ids(tmp_path):
     ]
 
 
-def test_group_renamed_in_another_file_keeps_its_same_file_name(tmp_path):
-    # Only same-file groups are read for now (#184): the add_command in
-    # main.py is not followed yet. The cross-file PR decides what this becomes.
+def test_group_renamed_in_another_file_gets_that_name(tmp_path):
     (tmp_path / "cli.py").write_text(textwrap.dedent("""
         import click
 
@@ -623,7 +621,119 @@ def test_group_renamed_in_another_file_keeps_its_same_file_name(tmp_path):
         root.add_command(apps_cli, "x")
     """))
     a = run_analysis(tmp_path)
-    assert [(f.id, f.name) for f in a.flows] == [("cli-apps-list", "cli apps list")]
+    assert [(f.id, f.name) for f in a.flows] == [("cli-x-list", "cli x list")]
+
+
+_APPS_PY = """
+    import click
+
+    @click.group()
+    def apps_cli():
+        pass
+
+    @apps_cli.command(name="list")
+    def list_apps():
+        pass
+"""
+_ROOT = """
+    import click
+    {imports}
+
+    @click.group()
+    def root():
+        pass
+
+    {attach}
+"""
+
+
+def _root(imports: str, attach: str) -> str:
+    return textwrap.dedent(_ROOT).format(imports=imports, attach=textwrap.dedent(attach).strip())
+
+
+@pytest.mark.parametrize("files, expected", [
+    pytest.param({"apps.py": _APPS_PY, "main.py": _root("from apps import apps_cli", 'root.add_command(apps_cli, name="apps")')},
+                 "cli apps list", id="name_keyword"),
+    pytest.param({"apps.py": _APPS_PY, "main.py": _root("import apps", 'root.add_command(cmd=apps.apps_cli, name="apps")')},
+                 "cli apps list", id="module_attribute_and_cmd_keyword"),
+    pytest.param({"apps.py": _APPS_PY.replace("click.group()", 'click.group("fleet")'),
+                  "main.py": _root("from apps import apps_cli", "root.add_command(apps_cli)")},
+                 "cli fleet list", id="no_name_uses_the_groups_own"),
+    pytest.param({"pkg/apps.py": _APPS_PY, "pkg/__init__.py": "from .apps import apps_cli as fleet\n",
+                  "main.py": _root("from pkg import fleet", 'root.add_command(fleet, "apps")')},
+                 "cli apps list", id="re_exported_under_another_name"),
+    pytest.param({"packages/tool/src/pkg/apps.py": _APPS_PY,
+                  "packages/tool/src/pkg/main.py": _root("from pkg.apps import apps_cli", 'root.add_command(apps_cli, "apps")')},
+                 "cli apps list", id="src_layout_inside_a_monorepo"),
+    pytest.param({"apps.py": _APPS_PY, "root.py": _root("", ""),
+                  "wire.py": 'from apps import apps_cli\nfrom root import root\nroot.add_command(apps_cli, "apps")\n'},
+                 "cli apps list", id="both_groups_imported"),
+    pytest.param({"apps.py": _APPS_PY,
+                  "cloud.py": _root("from apps import apps_cli", 'root.add_command(apps_cli, "apps")'),
+                  "main.py": _root("from cloud import root as cloud", 'root.add_command(cloud, "cloud")')},
+                 "cli cloud apps list", id="two_levels_in_two_files"),
+    pytest.param({"root.py": _root("", ""), "apps.py": """
+                      import click
+                      from root import root
+
+                      @root.group("apps")
+                      def apps_cli():
+                          pass
+
+                      @apps_cli.command(name="list")
+                      def list_apps():
+                          pass
+                  """, "main.py": _root("from root import root as tool", 'root.add_command(tool, "tool")')},
+                 "cli tool apps list", id="decorated_with_an_imported_group"),
+    pytest.param({"users.py": """
+                      import typer
+
+                      app = typer.Typer()
+
+                      @app.command("list")
+                      def list_users():
+                          pass
+                  """, "main.py": """
+                      import typer
+                      import users
+
+                      app = typer.Typer()
+                      app.add_typer(users.app, name="users")
+                  """}, "cli users list", id="typer"),
+    pytest.param({"cli.py": _APPS_PY + """
+    @click.group()
+    def cli():
+        pass
+
+    cli.add_command(apps_cli, name="apps")
+"""}, "cli apps list", id="same_file_add_command"),
+])
+def test_group_attached_in_another_file(tmp_path, files, expected):
+    _write(tmp_path, files)
+    assert [ep.name for ep in run_analysis(tmp_path).entry_points] == [expected]
+
+
+@pytest.mark.parametrize("attach", [
+    pytest.param('root.add_command(apps_cli, "a")\nroot.add_command(apps_cli, "b")', id="two_names"),
+    pytest.param("NAME = 'a'\nroot.add_command(apps_cli, NAME)", id="name_from_a_variable"),
+    pytest.param("OPTS = {}\nroot.add_command(apps_cli, **OPTS)", id="splat"),
+    pytest.param('def setup():\n    root.add_command(apps_cli, "a")', id="inside_a_function"),
+    pytest.param('root.add_command(apps_cli, "a")\nroot.add_command(other_cli, "a")', id="replaced_by_a_sibling"),
+    pytest.param('apps_cli = make()\nroot.add_command(apps_cli, "a")', id="import_rebound"),
+])
+def test_group_attached_in_a_way_we_cannot_follow_keeps_its_own_file_name(tmp_path, attach):
+    nested = _APPS_PY.replace("@click.group()", '@click.group()\n    def cli():\n        pass\n\n    @cli.group("apps")')
+    _write(tmp_path, {"apps.py": nested, "other.py": _APPS_PY.replace("apps_cli", "other_cli").replace("list_apps", "other"),
+                      "main.py": _root("from apps import apps_cli\nfrom other import other_cli", attach)})
+    names = {ep.handler: ep.name for ep in run_analysis(tmp_path).entry_points}
+    assert names["apps.py::list_apps"] == "cli apps list"
+
+
+def test_groups_attached_to_each_other_across_files(tmp_path):
+    a = "import click\nimport b\n@click.group()\ndef one(): pass\n@one.command()\ndef go(): pass\none.add_command(b.two, 'two')\n"
+    _write(tmp_path, {"a.py": a, "b.py": a.replace("import b", "import a").replace("one", "2").replace("b.two", "a.one")
+                      .replace("two", "one").replace("2", "two")})
+    assert {ep.name for ep in run_analysis(tmp_path).entry_points} == {"cli go"}
 
 
 def _nest_project(tmp_path, exclude: str):

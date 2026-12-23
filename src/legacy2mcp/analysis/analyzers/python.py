@@ -20,7 +20,7 @@ import ast
 import re
 from collections import Counter
 
-from legacy2mcp.analysis.analyzers.base import FileResult, Mount
+from legacy2mcp.analysis.analyzers.base import CliGroups, FileResult, Mount
 from legacy2mcp.analysis.analyzers.common import sql_effect
 from legacy2mcp.analysis.model import Class, EntryPoint, Function, MethodBranch, Module, Param, SideEffect
 from legacy2mcp.analysis.walk import SourceFile
@@ -280,7 +280,8 @@ def _attached_as_values(tree: ast.Module, up: dict[int, ast.AST], top_ids: set[i
             outer = up.get(id(direct))
             renamed = isinstance(direct.ctx, ast.Store) or (isinstance(outer, ast.Attribute)
                                                             and isinstance(outer.ctx, ast.Store))
-        if attached or merged or renamed or (node.id in roots and many_roots and not called_or_read):
+        by_hand = isinstance(direct, ast.Call) and (dotted(direct.func) or "").endswith(".add_command")  # read apart
+        if attached or merged or renamed or (node.id in roots and many_roots and not called_or_read and not by_hand):
             found.add(node.id)
     return found
 
@@ -755,7 +756,8 @@ class PythonAnalyzer:
         result.frameworks |= self._frameworks(imports)
 
         prefixes = self._router_prefixes(tree, imports)
-        groups = self._cli_group_paths(tree, imports)
+        groups, result.cli.groups = self._cli_group_paths(tree, imports)
+        result.cli.attached = self._cli_attachments(tree)
         result.mounts.extend(self._include_router_mounts(tree, source.rel, imports, prefixes))
         redis_vars = self._client_vars(tree, imports, _REDIS_CLIENTS)
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
@@ -785,7 +787,8 @@ class PythonAnalyzer:
                     method_branches=sorted(visitor.branches, key=lambda b: (b.start, b.method)),
                 )
             )
-            result.entry_points.extend(self._decorator_entry_points(node, qualname, source.rel, imports, prefixes, groups))
+            result.entry_points.extend(self._decorator_entry_points(node, qualname, source.rel, imports, prefixes, groups,
+                                                                    result.cli))
 
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -853,8 +856,11 @@ class PythonAnalyzer:
         return prefixes
 
     @staticmethod
-    def _cli_group_paths(tree: ast.Module, imports: _Imports) -> dict[str, list[str]]:
-        """Command path of each click group / typer app defined in this file:
+    def _cli_group_paths(
+        tree: ast.Module, imports: _Imports
+    ) -> tuple[dict[str, list[str]], dict[str, tuple[str | None, str | None] | None]]:
+        """Command path of each click group / typer app defined in this file, and
+        each one's (parent, name) for the pipeline to join across files:
         `@cli.group("apps")` and `app.add_typer(sub, name="apps")` nest under
         their parent, while `@click.group()` and an un-added `typer.Typer()`
         are the program itself.
@@ -864,14 +870,14 @@ class PythonAnalyzer:
         name bound twice, a group attached by hand (`add_command`, a loop,
         `commands=[...]`), a same-named sibling, a non-click decorator under a
         group named from its function, or a name click/typer versions spell
-        differently; a file `_group_classes_here` flags gets no paths. Cross-file
-        renames aren't seen yet: a group another file re-attaches or renames
-        (`root.add_command(apps, "x")`) keeps the name declared here for now."""
+        differently; a file `_group_classes_here` flags gets no paths. A group
+        another file attaches (`root.add_command(apps, "x")`) gets that name in
+        the pipeline instead (`_apply_cli_groups`)."""
         if not any(t.startswith(("click", "typer")) for t in imports.map.values()):
-            return {}
+            return {}, {}
         group_classes = _group_classes_here(tree, imports)
         if group_classes is None:
-            return {}
+            return {}, {}
         unknown = object()  # a parent or name we can't resolve
         parents: dict[str, list[tuple[object, object]]] = {}  # variable -> [(parent variable or None, name)]
         # parent variable -> [(owner, name or unknown)] per child: same-named children replace each other
@@ -880,6 +886,8 @@ class PythonAnalyzer:
         def claim(parent: str, owner: object, names: object) -> None:
             for name in names if isinstance(names, set) else {names}:
                 claims.setdefault(parent, []).append((owner, name))
+        own: dict[str, object] = {}  # top click group -> the name it gives itself
+        by_hand: set[str] = set()  # groups passed to add_command here
         typers: dict[str, object] = {}  # module-level typer.Typer() variable -> its literal name, None, or unknown
         top = _module_level_nodes(tree)
         top_ids = {id(node) for node in top}
@@ -916,15 +924,18 @@ class PythonAnalyzer:
                     if (imports.qualify(receiver) == "click" if receiver
                             else imports.qualify(raw).startswith("click.")):
                         parents.setdefault(node.name, []).append((None, None))
-                        continue
+                        receiver = ""  # a program's top group; its own name is used if another file attaches it
+                    claimed = name
                     if name is None:  # named from the function, unless a wrapper below may change __name__
                         wrapped = not all(imports.qualify(dotted(below.func if isinstance(below, ast.Call) else below)
                                                           or "").startswith("click.")
                                           for below in node.decorator_list[index + 1:])
                         name = unknown if wrapped else _click_default_name(node.name) or unknown
-                        claim(receiver, node.name, _possible_names(node.name))
-                    else:
-                        claim(receiver, node.name, name)
+                        claimed = _possible_names(node.name)
+                    if not receiver:
+                        own[node.name] = name
+                        continue
+                    claim(receiver, node.name, claimed)
                     parents.setdefault(node.name, []).append((receiver, name))
             elif (id(node) in top_ids and isinstance(node, (ast.Assign, ast.AnnAssign))
                   and isinstance(target := node.targets[0] if isinstance(node, ast.Assign) else node.target, ast.Name)
@@ -946,21 +957,23 @@ class PythonAnalyzer:
             if node.func.attr == "add_command":
                 cmd = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "cmd"), None)
                 if isinstance(cmd, ast.Name):
-                    ambiguous.add(cmd.id)
+                    by_hand.add(cmd.id)
                 given = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords
                                                                       if k.arg == "name"), None)
                 name = literal(given)
                 if name is None:  # its own name: an import's is usually its variable's, anything else is unknown
-                    imported = isinstance(cmd, ast.Name) and cmd.id in imports.map and given is None and not any(
+                    ref = dotted(cmd) or "" if cmd is not None else ""  # `users`, or `users.cli` after `import users`
+                    imported = ref.split(".")[0] in imports.map and "(" not in ref and given is None and not any(
                         k.arg is None for k in node.keywords)
-                    name = _possible_names(cmd.id) if imported else unknown
+                    name = _possible_names(ref.rpartition(".")[2]) if imported else unknown
                 if receiver := dotted(node.func.value):
                     claim(receiver, id(node), name)
             elif node.func.attr == "add_typer":
                 var = node.args[0].id if node.args and isinstance(node.args[0], ast.Name) else None
                 if var not in typers or id(node) not in top_ids:  # a sub-app not read here, or in a function
-                    if receiver := dotted(node.func.value):
-                        claim(receiver, id(node), unknown)  # it may take any sibling's name
+                    if receiver := dotted(node.func.value):  # without a literal name it may take any sibling's
+                        claim(receiver, id(node), _str_const(next((k.value for k in node.keywords if k.arg == "name"),
+                                                                  None)) or unknown)
                     if var in typers:
                         parents.setdefault(var, []).append((unknown, unknown))
                     continue
@@ -988,6 +1001,15 @@ class PythonAnalyzer:
                    and (dotted(node.func) in group_classes or (dotted(node.func) or "").rpartition(".")[2].endswith(
                        ("Group", "MultiCommand", "CommandCollection", "Typer"))))
         ambiguous |= _attached_as_values(tree, up, top_ids, set(parents), roots, len(roots) + made > 1)
+        table: dict[str, tuple[str | None, str | None] | None] = {name: None for name in ambiguous}
+        for var, found in parents.items():
+            parent, name = found[0]
+            if var in ambiguous or len(set(found)) > 1 or parent is unknown or (parent is not None and name is unknown):
+                table[var] = None
+            else:
+                name = own.get(var, typers.get(var)) if parent is None else name
+                table[var] = (parent, name if isinstance(name, str) else None)
+        ambiguous |= by_hand  # attached under a second name here, which the pipeline follows
 
         # 4. Walk each chain child-first, without recursion: chains can be deep.
         paths: dict[str, list[str] | None] = {}
@@ -1012,7 +1034,32 @@ class PythonAnalyzer:
             for child in reversed(chain):
                 base = None if base is None else [*base, parents[child][0][1]]
                 paths[child] = base
-        return {var: path for var, path in paths.items() if path is not None}
+        return {var: path for var, path in paths.items() if path is not None}, table
+
+    @staticmethod
+    def _cli_attachments(tree: ast.Module) -> list[tuple[str, str, str | None]]:
+        """Module-level `parent.add_command(child, "name")` and `parent.add_typer(child,
+        name="name")` as (child, parent, name). Skipped: a name from a variable or
+        `**kwargs`, a child bound twice, and a file whose own group class may
+        rename what is added to it."""
+        calls = [node for node in _module_level_nodes(tree) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Attribute) and node.func.attr in {"add_command", "add_typer"}]
+        if not calls or any(isinstance(node, ast.FunctionDef) and node.name == "add_command"
+                            and not _plain_add_command(node) for node in ast.walk(tree)):
+            return []
+        rebound = _rebound_names(tree, _bound_at_top(_module_level_nodes(tree)))
+        attached: list[tuple[str, str, str | None]] = []
+        for call in calls:
+            kwargs = {kw.arg: kw.value for kw in call.keywords}
+            typer = call.func.attr == "add_typer"
+            args = [*call.args, *([kwargs[key]] if (key := "typer_instance" if typer else "cmd") in kwargs else [])]
+            named = kwargs.get("name") or (args[1] if len(args) > 1 and not typer else None)
+            child, parent = dotted(args[0]) if args else None, dotted(call.func.value)
+            if (not child or not parent or None in kwargs or child.split(".")[0] in rebound
+                    or (named is not None and not _str_const(named))):
+                continue
+            attached.append((child, parent, _str_const(named)))
+        return attached
 
     @staticmethod
     def _client_vars(tree: ast.Module, imports: _Imports, client_ctors: set[str]) -> frozenset[str]:
@@ -1076,7 +1123,7 @@ class PythonAnalyzer:
                 return [m.upper() for m in (_str_const(e) for e in kw.value.elts) if m] or [default]
         return [default]
 
-    def _decorator_entry_points(self, func, qualname, rel, imports, prefixes, groups) -> list[EntryPoint]:
+    def _decorator_entry_points(self, func, qualname, rel, imports, prefixes, groups, cli: CliGroups) -> list[EntryPoint]:
         eps: list[EntryPoint] = []
         handler = f"{rel}::{qualname}"
         params = _params(func)
@@ -1122,6 +1169,7 @@ class PythonAnalyzer:
                     EntryPoint(kind="cli_command", framework=fw, handler=handler, file=rel, line=func.lineno,
                                name=" ".join(["cli", *groups.get(receiver, []), cmd]), params=params)
                 )
+                cli.commands.append((eps[-1], receiver, cmd))
                 continue
 
             # Celery tasks are consumed from a broker queue -> message handlers.
