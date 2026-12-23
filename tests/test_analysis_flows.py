@@ -1044,3 +1044,13 @@ def test_nestjs_global_prefix_with_a_wildcard_exclusion_is_left_unapplied(tmp_pa
     # Wildcard and regex excludes aren't matched, so no route is prefixed rather than guessed.
     paths = _nest_project(tmp_path, '"users/(.*)"')
     assert paths == ["GET /users", "GET /users/{id}"]
+
+
+def test_many_packages_importing_each_other(tmp_path):
+    files = {f"p{i}/__init__.py": f"import p{i + 1}\n" for i in range(1100)}
+    files |= {"p1100/__init__.py": "from apps import apps_cli\n", "apps.py": textwrap.dedent(_APPS_PY),
+              "main.py": _root("from apps import apps_cli", 'root.add_command(apps_cli, "apps")'), "report.py": "import p0\nprint(p0)\n"}
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    assert [e.name for e in run_analysis(tmp_path).entry_points] == ["cli list"]

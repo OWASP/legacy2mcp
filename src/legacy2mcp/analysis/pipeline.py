@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -157,8 +158,9 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
     give them: `cli.add_command(apps, "x")` in main.py makes the commands on `apps`
     `cli x ...`, whatever apps.py calls the group. When a group is attached in two
     places, or another file uses it in a way that isn't followed, its commands and
-    those of the groups below it keep the names their own file gave. A group that
-    its own file hands out (`def get(): return apps`) isn't noticed."""
+    those of the groups below it keep the names their own file gave. Not noticed: a
+    group its own file hands out (`def get(): return apps`), and a loop over modules
+    that only import their group."""
     files = {r.module.path: r for r in results if r.module.language == "python"}
     if not any(r.cli.commands for r in files.values()):
         return
@@ -209,7 +211,7 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
         if file in reach:
             by_name.setdefault(module.rpartition("/")[2], []).append(module)
 
-    def maybe(file: str, ref: str, seen: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    def maybe(file: str, ref: str, seen: set[tuple[str, str]], whole: list[str]) -> set[tuple[str, str]]:
         """Every group `ref` could name in `file`, also through a star import."""
         if file not in reach or (file, ref) in seen:
             return set()
@@ -218,26 +220,39 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
             return {(file, ref)}
         head, _, rest = ref.partition(".")
         if target := files[file].cli.imports.get(head):
-            return maybe_imported(file, f"{target}.{rest}" if rest else target, seen)
-        return {group for star in files[file].cli.stars for group in maybe_imported(file, f"{star}.{ref}", seen)}
+            return maybe_imported(file, f"{target}.{rest}" if rest else target, seen, whole)
+        return {group for star in files[file].cli.stars for group in maybe_imported(file, f"{star}.{ref}", seen, whole)}
 
-    def maybe_imported(file: str, target: str, seen: set[tuple[str, str]]) -> set[tuple[str, str]]:
-        """Like `maybe` for a qualified name. A module stands for all its groups, and one
-        we can't find is any file whose path ends like it."""
+    def maybe_imported(file: str, target: str, seen: set[tuple[str, str]], whole: list[str]) -> set[tuple[str, str]]:
+        """Like `maybe` for a qualified name; one we can't find is any file whose path ends
+        like it. If the name is a module instead, that is added to `whole`."""
         module, _, ref = target.rpartition(".")
         if found := module_file(file, module) if module else None:
-            groups = maybe(found, ref, seen)
+            groups = maybe(found, ref, seen, whole)
         else:
             path = module.replace(".", "/")
             groups = {group for other in by_name.get(path.rpartition("/")[2], ()) if f"/{other}".endswith(f"/{path}")
-                      for group in maybe(modules[other], ref, seen)}
-        if not groups and (found := module_file(file, target)) and (found, "") not in seen:
-            seen.add((found, ""))
+                      for group in maybe(modules[other], ref, seen, whole)}
+        if not groups and (found := module_file(file, target)):
+            whole.append(found)
+        return groups
+
+    def all_groups(lookup: Callable[..., set[tuple[str, str]]], file: str, name: str) -> set[tuple[str, str]]:
+        """Every group a name could stand for, looked up with one of the two above. A module
+        stands for all its groups, and a package also for those it imports."""
+        seen: set[tuple[str, str]] = set()
+        whole: list[str] = []
+        done: set[str] = set()
+        groups = lookup(file, name, seen, whole)
+        while whole:
+            if (found := whole.pop()) in done:
+                continue
+            done.add(found)
             cli = files[found].cli
-            package = found.endswith("__init__.py")  # its imports are what it offers
-            groups = {group for ref in (*cli.groups, *(cli.imports if package else ())) for group in maybe(found, ref, seen)}
+            for ref in (*cli.groups, *(cli.imports if found.endswith("__init__.py") else ())):
+                groups |= maybe(found, ref, seen, whole)
             for star in cli.stars:
-                groups |= maybe_imported(found, star, seen)
+                groups |= maybe_imported(found, star, seen, whole)
         return groups
 
     def is_demo(file: str, group: tuple[str, str]) -> bool:
@@ -255,7 +270,7 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
     for file, r in files.items():
         for child, parent, name in r.cli.attached:
             if (group := locate(file, child)) is None:
-                for group in maybe(file, child, set()):
+                for group in all_groups(maybe, file, child):
                     if not is_demo(file, group):
                         attached.setdefault(group, set()).add(None)
                 continue
@@ -271,7 +286,7 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
         for target in r.cli.unread:
             key = (file.rpartition("/")[0], target)
             if key not in unread:
-                unread[key] = maybe_imported(file, target, set())
+                unread[key] = all_groups(maybe_imported, file, target)
             for group in unread[key]:
                 if not is_demo(file, group):
                     attached.setdefault(group, set()).add(None)
