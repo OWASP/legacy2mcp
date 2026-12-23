@@ -178,14 +178,13 @@ def _module_level_nodes(tree: ast.Module) -> list[ast.AST]:
     return top
 
 
-def _module_level_imports(node: ast.AST) -> Iterator[ast.Import | ast.ImportFrom]:
-    """Imports run at module level, in order, also under `if`, `try` or `with`."""
+def _module_level_statements(node: ast.AST) -> Iterator[ast.AST]:
+    """Statements run at module level, in order, also under `if`, `try` or `with`."""
     for child in ast.iter_child_nodes(node):
-        if isinstance(child, (ast.Import, ast.ImportFrom)):
+        if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)):
             yield child
-        elif (isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
-              and not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))):
-            yield from _module_level_imports(child)
+            if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                yield from _module_level_statements(child)
 
 
 def _bound_at_top(top: list[ast.AST]) -> Counter[str]:
@@ -790,7 +789,9 @@ class PythonAnalyzer:
         prefixes = self._router_prefixes(tree, imports)
         groups, result.cli = self._cli_group_paths(tree, imports)
         top_imports = _Imports(name, imports.is_package)
-        for node in _module_level_imports(tree):
+        for node in _module_level_statements(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
             top_imports.add(node)
             if isinstance(node, ast.ImportFrom) and node.names[0].name == "*":
                 result.cli.stars.append(top_imports.source(node))
@@ -1112,11 +1113,12 @@ class PythonAnalyzer:
         """Imported names this file passes on as a value, so that a group among them may
         be attached in a way `_cli_attachments` doesn't read. Fine are calling one, reading
         its attributes, attaching it, another name inside a function (`a = cli`) that isn't
-        passed on itself, and the two uses that never attach it: `runner.invoke(cli)` and
-        `CommandCollection(sources=[cli])`, which adds no level."""
+        passed on itself, and uses that never attach it: `runner.invoke(cli)`, `Context(cli)`,
+        `isinstance(cli, ...)` and `CommandCollection(sources=[cli])`, which adds no level."""
         rebound: set[str] | None = None
         fine: set[int] = set()
         renamed: list[tuple[str, ast.AST]] = []
+        top = {id(node) for node in _module_level_statements(tree)}
         values: list[ast.Name | ast.Attribute] = []
         for node in nodes:
             if isinstance(node, ast.Name):
@@ -1125,7 +1127,7 @@ class PythonAnalyzer:
                 values.append(node)
                 fine.add(id(node.value))
             elif (isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, (ast.Name, ast.Attribute))
-                    and node not in tree.body):  # another file may import a module-level one
+                    and id(node) not in top):  # another file may import a module-level one
                 target = node.targets[0] if isinstance(node, ast.Assign) else node.target
                 if isinstance(target, ast.Name):
                     renamed.append((target.id, node.value))
@@ -1139,7 +1141,7 @@ class PythonAnalyzer:
                         head = (dotted(child) or "").split(".")[0]
                         if head in top_imports and head not in rebound:
                             fine.add(id(child))
-                elif func == "invoke":
+                elif func in {"invoke", "Context", "isinstance"}:
                     fine.update(id(arg) for arg in node.args[:1])
                 elif func == "CommandCollection":
                     fine.update(id(cli) for arg in [*node.args, *(kw.value for kw in node.keywords)]

@@ -155,9 +155,10 @@ _DEMO_DIRS = {"demo", "demos", "doc", "docs", "docs_src", "example", "examples",
 def _apply_cli_groups(results: list[FileResult]) -> None:
     """Name click/typer commands with the group path `add_command` and other files
     give them: `cli.add_command(apps, "x")` in main.py makes the commands on `apps`
-    `cli x ...`, whatever apps.py calls the group. The commands of a group attached in
-    two places, or in a way that can't be followed, and of the groups below it, keep
-    the names their own file gave."""
+    `cli x ...`, whatever apps.py calls the group. When a group is attached in two
+    places, or another file uses it in a way that isn't followed, its commands and
+    those of the groups below it keep the names their own file gave. A group that
+    its own file hands out (`def get(): return apps`) isn't noticed."""
     files = {r.module.path: r for r in results if r.module.language == "python"}
     if not any(r.cli.commands for r in files.values()):
         return
@@ -230,15 +231,21 @@ def _apply_cli_groups(results: list[FileResult]) -> None:
             path = module.replace(".", "/")
             groups = {group for other in by_name.get(path.rpartition("/")[2], ()) if f"/{other}".endswith(f"/{path}")
                       for group in maybe(modules[other], ref, seen)}
-        if not groups and (found := module_file(file, target)):
-            groups = {(found, var) for var in files[found].cli.groups}
+        if not groups and (found := module_file(file, target)) and (found, "") not in seen:
+            seen.add((found, ""))
+            cli = files[found].cli
+            package = found.endswith("__init__.py")  # its imports are what it offers
+            groups = {group for ref in (*cli.groups, *(cli.imports if package else ())) for group in maybe(found, ref, seen)}
+            for star in cli.stars:
+                groups |= maybe_imported(found, star, seen)
         return groups
 
     def is_demo(file: str, group: tuple[str, str]) -> bool:
-        """An example that mounts the program doesn't rename it. A package named `docs` is no example."""
+        """An example that mounts the program doesn't rename it. `docs` inside a package is no example."""
         folders = file.split("/")[:-1]
         return any(folder in _DEMO_DIRS and folder not in group[0].split("/")
-                   and "/".join([*folders[: i + 1], "__init__.py"]) not in files for i, folder in enumerate(folders))
+                   and not (i and all(f"{'/'.join(folders[:end])}/__init__.py" in files for end in (i, i + 1)))
+                   for i, folder in enumerate(folders))
 
     # group -> (parent, name) of each place that attaches it, or None for one that can't be followed
     attached: dict[tuple[str, str], set[tuple[tuple[str, str], str] | None]] = {}
