@@ -28,6 +28,7 @@ from legacy2mcp.adapters.cassandra_adapter import CassandraAdapter
 from legacy2mcp.adapters.db_adapter import DbAdapter
 from legacy2mcp.adapters.edi_adapter import EdiAdapter
 from legacy2mcp.adapters.elasticsearch_adapter import ElasticsearchAdapter
+from legacy2mcp.adapters.file_drop_adapter import FileDropAdapter
 from legacy2mcp.adapters.graphql_adapter import GraphQLAdapter
 from legacy2mcp.adapters.grpc_adapter import GrpcAdapter
 from legacy2mcp.adapters.hl7_adapter import Hl7Adapter
@@ -94,6 +95,8 @@ def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
         return OpcUaAdapter(adapter_config.id, adapter_config.opcua_settings())
     if adapter_config.type == "iso8583":
         return Iso8583Adapter(adapter_config.id, adapter_config.iso8583_settings())
+    if adapter_config.type == "file_drop":
+        return FileDropAdapter(adapter_config.id, adapter_config.file_drop_settings())
     raise ValueError(f"Unknown adapter type: '{adapter_config.type}'")
 
 

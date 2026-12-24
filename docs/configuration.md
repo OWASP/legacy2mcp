@@ -1228,6 +1228,70 @@ A template lives at
 [security.md](security.md#swift-mt-adapter) for what is and isn't masked. The adapter was tested
 with made-up messages, not with a real SWIFT system.
 
+## Point it at SFTP or FTP file drops
+
+```bash
+pip install "legacy2mcp[sftp]"   # adds paramiko; FTPS and FTP need no extra
+```
+
+```yaml
+# config.yaml
+adapters:
+  - id: partner
+    type: file_drop
+    config:
+      protocol: sftp                              # or ftps, ftp
+      url_env: PARTNER_SFTP_URL                   # sftp://user:pass@host:22, never in the YAML
+      known_hosts_env: PARTNER_SFTP_KNOWN_HOSTS   # path of a known_hosts file; required for sftp
+      drops:
+        - name: orders
+          folder: /out/orders
+          patterns: ["ORD*.csv"]
+          format: csv
+        - name: stock
+          folder: /out/stock
+          format: fixed_width
+          columns:
+            - { name: sku, start: 1, width: 10 }  # start counts from 1
+            - { name: quantity, start: 11, width: 7 }
+```
+
+Each drop gets two read-only tools. They take a file name, never a folder or path:
+
+```text
+partner_list_orders {}
+-> {"drop": "orders", "files": [{"filename": "ORD1224.csv", "size_bytes": 32,
+     "modified": "2026-12-24T01:10:00+00:00"}], "total_files": 1, "truncated": false}
+
+partner_read_orders {"filename": "ORD1224.csv"}
+-> {"drop": "orders", "filename": "ORD1224.csv", "columns": ["id", "item"],
+    "rows": [{"id": "1", "item": "bolt"}, {"id": "2", "item": "nut"}],
+    "offset": 0, "total_rows": 2, "truncated": false,
+    "bad_rows": [{"line": 4, "values": ["TRAILER", "2", ""]}], "total_bad_rows": 1}
+```
+
+All values are text, so leading zeros survive. A CSV line with more or fewer values than there are
+columns, such as a trailer, goes to `bad_rows`. In fixed-width files, characters outside the configured
+columns are ignored. A file that isn't valid in the drop's encoding, has a broken or unclosed quoted
+value, or has other headers than the configured `columns` is an error. `offset` and `limit` read
+a long file in parts; each part downloads the file again.
+
+To let the model deliver files, set `allow_write_operations: true` on the adapter and `write: true` on
+the drop, which adds `partner_put_<drop>`. It builds a new file from rows, uploads it under a hidden
+temporary name and then renames it, so a job polling the folder never sees half a file. If the name is
+taken, also when it differs only in upper and lower case, nothing is delivered.
+
+SFTP connects only when the server's key matches the one in the known_hosts file, or in the variable
+named by `host_key_env`. FTPS uses explicit TLS on port 21 and checks the certificate; implicit FTPS on
+port 990 is not supported. Plain FTP logs a warning when its tools are listed, and refuses a username
+or password in the URL unless `allow_insecure_credentials: true`. FTP servers without `MLSD` give no
+reliable file times, so `modified` is null there; `size_bytes` is null when a server doesn't give the size.
+
+A template lives at
+[`examples/file_drop/config.template.yaml`](../examples/file_drop/config.template.yaml); see
+[security.md](security.md#file-drop-adapter-sftp-and-ftp) for the safety rules. The adapter's
+tests use in-process servers, not real FTP server products.
+
 ## Point it at a gRPC service
 
 ```bash
@@ -1638,7 +1702,7 @@ Rhapsody, Cloverleaf or any other). See
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `mqtt`, `hl7`, `swift_mt`, `grpc`, or `iso8583` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, or `file_drop` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -1891,6 +1955,35 @@ The EDI adapter uses a built-in X12 / UN/EDIFACT parser with no extra package de
 | `adapters[].config.max_scan_files` | `500` | maximum files read per `list_messages` call, newest first |
 | `adapters[].config.max_entries` | `500` | maximum statement entries returned at once; when `more_entries` is true, `first_entry` gets the next ones |
 | `adapters[].config.allow_write_operations` | `false` | only `false` is accepted; the adapter is read-only |
+
+**File drop adapter config:**
+
+| Key | Default | Meaning |
+|---|---|---|
+| `adapters[].config.protocol` | `sftp` | `sftp`, `ftps` (explicit TLS) or `ftp` |
+| `adapters[].config.url_env` | — | environment variable holding `<protocol>://[user[:pass]@]host[:port]` |
+| `adapters[].config.known_hosts_env` | unset | `sftp`: variable holding the path of a known_hosts file; this or `host_key_env` is required |
+| `adapters[].config.host_key_env` | unset | `sftp`: variable holding the server's public key, e.g. `ssh-ed25519 AAAA...` |
+| `adapters[].config.private_key_env` | unset | `sftp`: variable holding the path of an Ed25519, ECDSA or RSA key (OpenSSH or traditional PEM format) to log in with instead of a password |
+| `adapters[].config.private_key_passphrase_env` | unset | `sftp`: variable holding that key's passphrase |
+| `adapters[].config.tls_ca_file_env` | unset | `ftps`: variable holding the path of a CA bundle to trust instead of the system's |
+| `adapters[].config.allow_insecure_credentials` | `false` | `ftp`: send a username and password unencrypted |
+| `adapters[].config.allow_write_operations` | `false` | allow put tools, for drops that set `write: true` |
+| `adapters[].config.timeout_seconds` | `30` | deadline for a whole call; more than 0, at most 300 |
+| `adapters[].config.max_list_results` | `100` | maximum files returned by a list tool |
+| `adapters[].config.drops[].name` | — | tool name suffix |
+| `adapters[].config.drops[].folder` | — | remote folder, absolute or relative to the login folder; its subfolders are not read |
+| `adapters[].config.drops[].description` | — | added to the tool descriptions |
+| `adapters[].config.drops[].patterns` | `["*"]` | case-sensitive file name patterns; other files can't be listed, read or written |
+| `adapters[].config.drops[].format` | — | `csv` or `fixed_width` |
+| `adapters[].config.drops[].columns` | the CSV header | column names in order; `fixed_width` also needs `start` (from 1) and `width` in characters |
+| `adapters[].config.drops[].delimiter` | `,` | `csv`: one character |
+| `adapters[].config.drops[].has_header` | `true` | `csv`: the first line holds the column names |
+| `adapters[].config.drops[].encoding` | `utf-8` | text encoding of the files |
+| `adapters[].config.drops[].max_file_bytes` | `1048576` | larger files are an error, on read and on put; at most 52428800 (50 MiB) |
+| `adapters[].config.drops[].max_rows` | `200` | maximum rows in one read or put; at most 10000 |
+| `adapters[].config.drops[].write` | `false` | add a put tool; needs `columns` |
+| `adapters[].config.drops[].line_ending` | `lf` | `lf` or `crlf`, used by put |
 
 **Security config:**
 

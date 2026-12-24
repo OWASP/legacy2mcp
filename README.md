@@ -278,7 +278,10 @@ See the [security model](docs/security.md).
 > [Configuration](docs/configuration.md#query-an-hl7-v2-mllp-endpoint). Folders
 > of SWIFT MT103 payments and MT940 statements get read-only tools that mask
 > account numbers and check each statement's balance: see
-> [Configuration](docs/configuration.md#read-swift-mt-files). A
+> [Configuration](docs/configuration.md#read-swift-mt-files). CSV and
+> fixed-width files dropped on an SFTP or FTP server can be listed and read as
+> rows, with opt-in delivery of new files: see
+> [Configuration](docs/configuration.md#point-it-at-sftp-or-ftp-file-drops). A
 > read-only [SAP RFC / BAPI adapter](docs/configuration.md#sap-rfc--bapi)
 > exposes explicitly allowlisted functions when you provide the NW RFC SDK
 > and a compatible `pyrfc` module. Captured ISO 8583 messages can be decoded
