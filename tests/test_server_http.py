@@ -127,7 +127,7 @@ async def test_with_a_token_only_a_caller_that_sends_it_gets_in(monkeypatch):
     assert names == ["describe_capabilities"]
 
 
-async def _refuse(*messages: dict) -> tuple[int, list[dict]]:
+async def _refuse(*messages: dict, headers: tuple = ()) -> tuple[int, list[dict]]:
     """How many of `messages` a refused request reads, and what it answers.
     After the last one, the caller sends nothing more."""
     waiting, sent = list(messages), []
@@ -140,7 +140,7 @@ async def _refuse(*messages: dict) -> tuple[int, list[dict]]:
     async def send(message):
         sent.append(message)
 
-    await BearerTokenMiddleware(None, TOKEN)({"type": "http", "headers": []}, receive, send)
+    await BearerTokenMiddleware(None, TOKEN)({"type": "http", "headers": headers}, receive, send)
     return len(messages) - len(waiting), sent
 
 
@@ -154,6 +154,27 @@ async def test_a_refused_request_is_read_to_the_end_before_the_401():
 
     assert read == 2
     assert sent[0]["status"] == 401
+
+
+@pytest.mark.asyncio
+async def test_a_refused_caller_waiting_for_100_continue_is_not_asked_for_its_body():
+    read, sent = await _refuse(_chunk(10, False), headers=((b"expect", b"100-Continue"),))
+
+    assert read == 0
+    assert sent[0]["status"] == 401
+
+
+def test_a_refused_request_whose_body_comes_after_its_headers_gets_the_401(monkeypatch):
+    monkeypatch.setenv("TEST_HTTP_TOKEN", TOKEN)
+    app = _app(token_env="TEST_HTTP_TOKEN")
+    with _Running(app), socket.create_connection(("127.0.0.1", app.config.server.port), timeout=10) as conn:
+        conn.sendall(b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 10\r\n\r\n")
+        time.sleep(0.05)
+        conn.sendall(b"x" * 10)
+        time.sleep(0.05)
+        answer = conn.recv(1024)
+
+    assert answer.startswith(b"HTTP/1.1 401 ")
 
 
 @pytest.mark.asyncio

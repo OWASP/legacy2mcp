@@ -33,7 +33,8 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 # The key in an HTTP request's scope["state"] holding the caller's label.
 ROLE_STATE_KEY = "legacy2mcp_role"
 
-# How much of a refused request's body is read before the 401, and for how long.
+# A refused request's body is read before the 401 until this much has arrived,
+# or this long has passed.
 _MAX_REFUSED_BODY_BYTES = 64 * 1024
 _REFUSED_BODY_SECONDS = 1.0
 
@@ -71,7 +72,8 @@ class BearerTokenMiddleware:
         if scope["type"] == "http":
             matched, label = self._match(scope)
             if not matched:
-                await self._discard_body(receive)
+                if not self._waits_to_send_body(scope):
+                    await self._discard_body(receive)
                 await self._unauthorized(send)
                 return
             # uvicorn gives each request its own copy of the lifespan state.
@@ -95,10 +97,19 @@ class BearerTokenMiddleware:
         return matched, label
 
     @staticmethod
+    def _waits_to_send_body(scope: Scope) -> bool:
+        """Whether the caller sent `Expect: 100-continue`. It holds its body
+        back until the server starts reading, so the 401 can go out first."""
+        return any(
+            name.lower() == b"expect" and value.strip().lower() == b"100-continue"
+            for name, value in scope.get("headers", [])
+        )
+
+    @staticmethod
     async def _discard_body(receive: Receive) -> None:
-        """Reads a refused request's body, up to a limit. The connection is
-        closed after the 401, and closing it with unread data can reset it, so
-        the caller sees a connection error instead of the 401."""
+        """Reads a refused request's body, up to a limit. If the caller asked
+        for the connection to be closed, closing it with unread data can reset
+        it, and the caller sees a connection error instead of the 401."""
 
         async def read() -> None:
             size = 0
