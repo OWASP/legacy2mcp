@@ -98,8 +98,8 @@ class BearerTokenMiddleware:
 
     @staticmethod
     def _waits_to_send_body(scope: Scope) -> bool:
-        """Whether the caller sent `Expect: 100-continue`. It holds its body
-        back until the server starts reading, so the 401 can go out first."""
+        """Whether the caller sent `Expect: 100-continue`. It normally holds its
+        body back until the server asks for it, so the 401 can go out first."""
         return any(
             name.lower() == b"expect" and value.strip().lower() == b"100-continue"
             for name, value in scope.get("headers", [])
