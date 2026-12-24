@@ -18,6 +18,7 @@ resolved per request and recorded in the audit log.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 from typing import Any, Awaitable, Callable, Mapping
@@ -31,6 +32,10 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 # The key in an HTTP request's scope["state"] holding the caller's label.
 ROLE_STATE_KEY = "legacy2mcp_role"
+
+# How much of a refused request's body is read before the 401, and for how long.
+_MAX_REFUSED_BODY_BYTES = 64 * 1024
+_REFUSED_BODY_SECONDS = 1.0
 
 
 def is_loopback(host: str) -> bool:
@@ -66,6 +71,7 @@ class BearerTokenMiddleware:
         if scope["type"] == "http":
             matched, label = self._match(scope)
             if not matched:
+                await self._discard_body(receive)
                 await self._unauthorized(send)
                 return
             # uvicorn gives each request its own copy of the lifespan state.
@@ -87,6 +93,25 @@ class BearerTokenMiddleware:
             if hmac.compare_digest(credential, token):
                 matched, label = True, token_label
         return matched, label
+
+    @staticmethod
+    async def _discard_body(receive: Receive) -> None:
+        """Reads a refused request's body, up to a limit. The connection is
+        closed after the 401, and closing it with unread data can reset it, so
+        the caller sees a connection error instead of the 401."""
+
+        async def read() -> None:
+            size = 0
+            while size < _MAX_REFUSED_BODY_BYTES:
+                message = await receive()
+                size += len(message.get("body", b""))
+                if not message.get("more_body", False):
+                    return
+
+        try:
+            await asyncio.wait_for(read(), _REFUSED_BODY_SECONDS)
+        except asyncio.TimeoutError:
+            pass
 
     @staticmethod
     async def _unauthorized(send: Send) -> None:

@@ -78,6 +78,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   re-export selections after re-running `analyze`.
 
 ### Fixed
+- **A refused HTTP caller gets the 401, not a dropped connection.**
+  `legacy2mcp run` over HTTP answered a request without a valid token before
+  reading its body, which could reset the connection before the caller read the
+  answer. It now reads the body first, up to 64 KB and for at most a second.
 - **`analyze` reports more SQL writes that start with a read keyword** (#342):
   `EXPLAIN ANALYZE` of a write, `SELECT ... INTO` a table or file, and a string
   with several statements, such as `SELECT 1; DELETE FROM orders`, are no longer
