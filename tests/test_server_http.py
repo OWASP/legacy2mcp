@@ -6,6 +6,7 @@ the bearer-token check and the SDK's DNS-rebinding protection refuse.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import threading
@@ -124,6 +125,81 @@ async def test_with_a_token_only_a_caller_that_sends_it_gets_in(monkeypatch):
         assert headers.get("www-authenticate", headers.get("WWW-Authenticate")) == 'Bearer realm="legacy2mcp"'
         assert TOKEN not in body
     assert names == ["describe_capabilities"]
+
+
+async def _refuse(*messages: dict, headers: tuple = ()) -> tuple[int, list[dict]]:
+    """How many of `messages` a refused request reads, and what it answers.
+    After the last one, the caller sends nothing more."""
+    waiting, sent = list(messages), []
+
+    async def receive():
+        if not waiting:
+            await asyncio.Event().wait()
+        return waiting.pop(0)
+
+    async def send(message):
+        sent.append(message)
+
+    await BearerTokenMiddleware(None, TOKEN)({"type": "http", "headers": headers}, receive, send)
+    return len(messages) - len(waiting), sent
+
+
+def _chunk(size: int, more: bool) -> dict:
+    return {"type": "http.request", "body": b"x" * size, "more_body": more}
+
+
+@pytest.mark.asyncio
+async def test_a_refused_request_is_read_to_the_end_before_the_401():
+    read, sent = await _refuse(_chunk(10, True), _chunk(10, False), _chunk(10, False))
+
+    assert read == 2
+    assert sent[0]["status"] == 401
+
+
+@pytest.mark.asyncio
+async def test_a_refused_caller_waiting_for_100_continue_is_not_asked_for_its_body():
+    read, sent = await _refuse(_chunk(10, False), headers=((b"expect", b"100-Continue"),))
+
+    assert read == 0
+    assert sent[0]["status"] == 401
+
+
+def test_a_refused_request_whose_body_comes_after_its_headers_gets_the_401(monkeypatch):
+    monkeypatch.setenv("TEST_HTTP_TOKEN", TOKEN)
+    app = _app(token_env="TEST_HTTP_TOKEN")
+    with _Running(app), socket.create_connection(("127.0.0.1", app.config.server.port), timeout=10) as conn:
+        conn.sendall(b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 10\r\n\r\n")
+        time.sleep(0.05)
+        conn.sendall(b"x" * 10)
+        time.sleep(0.05)
+        answer = conn.recv(1024)
+
+    assert answer.startswith(b"HTTP/1.1 401 ")
+
+
+@pytest.mark.asyncio
+async def test_a_refused_request_cannot_make_the_server_read_a_huge_body():
+    read, sent = await _refuse(*[_chunk(16 * 1024, True)] * 100)
+
+    assert read == 4
+    assert sent[0]["status"] == 401
+
+
+@pytest.mark.asyncio
+async def test_a_refused_request_that_stops_sending_still_gets_the_401(monkeypatch):
+    monkeypatch.setattr("legacy2mcp.http_auth._REFUSED_BODY_SECONDS", 0.05)
+
+    read, sent = await _refuse(_chunk(10, True))
+
+    assert read == 1
+    assert sent[0]["status"] == 401
+
+
+@pytest.mark.asyncio
+async def test_a_refused_caller_that_hangs_up_does_not_keep_the_server_waiting():
+    read, _ = await _refuse({"type": "http.disconnect"}, _chunk(10, False))
+
+    assert read == 1
 
 
 def test_a_request_naming_another_host_is_refused_on_localhost():
