@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Security
+- **zeep 5 on Python 3.11+ (GHSA-26xg-pprf-xrpv).** zeep before 5.0.0 can accept a
+  WS-Security signed message whose processed SOAP Body was never signed (XML
+  Signature Wrapping). legacy2mcp's own response check already required the
+  signed Body to be the Envelope's single direct child with a unique `wsu:Id`,
+  so its signature verification was not open to this; the dependency now
+  allows `zeep>=5,<6` on Python 3.11+ anyway. zeep 5 needs Python 3.11, so
+  Python 3.10 installs stay on zeep 4.
 - **The local test chat is locked to this machine and session.** The chat that
   `init` and `demo` open runs real tools, so it now binds only a loopback
   address, answers only requests addressed to localhost (no DNS rebinding),
