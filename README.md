@@ -59,6 +59,8 @@ Offline, no API key, nothing executed or uploaded.
 
 **Make your existing app AI-ready in seconds. No rewrite, no risk.**
 
+▶️ **[Watch the 33-second demo](demo/legacy2mcp-one-command-demo.mp4)**: one `legacy2mcp init` command against openIMIS insurance data in Postgres, then questions answered from the live MCP server.
+
 legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion or Oracle PL/SQL codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
 
 ### How it works
