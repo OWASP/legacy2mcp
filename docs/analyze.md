@@ -598,31 +598,10 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) and
 
 ### Go static analysis
 
-Install Go parsing support with `pip install "legacy2mcp[analyze]"`. Go files
-are parsed with Tree-sitter; the analyzer does not invoke the Go toolchain or
-compile or execute scanned code. Initial route support covers Gin (`Default`,
-`New`, nested `Group`, `Use`, and common HTTP verbs) and standard `net/http`
-`Handle`/`HandleFunc` registrations, including method-prefixed ServeMux patterns
-when the pattern is a literal. Gin `:name` segments are normalized to `{name}`.
+Install Go parsing support with `pip install "legacy2mcp[analyze]"`. Route discovery covers common Gin HTTP verbs, nested `Group` prefixes, middleware registered with `Use` and route arguments, and standard `net/http` `Handle`/`HandleFunc` registrations. Only literal route patterns are followed; method-prefixed ServeMux patterns are split into method and path, and Gin `:name` path segments are normalized to `{name}`.
 
-The analyzer records Go packages, imports, structs, functions, methods, calls,
-selected database, payment, and outbound HTTP effects, plus Cobra command
-support for statically visible `cobra.Command` composite literals, named
-`Run`/`RunE` functions, and method-value handlers whose local receiver type is
-known and whose method resolves unambiguously. Dynamic and ambiguous command
-handlers remain unresolved. Standard `net/http` registration is limited to literal
-patterns passed to `Handle` or `HandleFunc`; method-prefixed ServeMux patterns
-are split into method and path. Dynamic patterns are left unresolved. Method
-value handlers and handler interfaces are not resolved unless a local receiver
-type proves the method target.
+Cobra discovery covers statically visible `cobra.Command` definitions and their `Run`/`RunE` handlers, including named functions and method-value handlers when the local receiver type and method target can be resolved unambiguously.
 
-Gin support covers common HTTP verbs, nested `Group` prefixes, and handlers
-declared as functions or methods on a statically typed local receiver. Middleware
-is collected from statically visible `Use` calls on Gin routers and groups, plus
-route arguments; authentication is recognized by middleware names rather than
-by inspecting middleware behavior. Dynamic registration, interface dispatch,
-complex aliasing, and constructor return inference are not supported. Receiver
-methods resolve only when local declarations, parameters, or imports establish a
-type and the repository lookup is unambiguous. Echo and Chi are unsupported.
-Parsing uses Tree-sitter only: scanned Go code is never compiled or executed,
-and no Go toolchain command is invoked.
+Selected database, payment, outbound HTTP and authentication-related operations are recorded as side effects. Typed receiver method calls resolve when local declarations, parameters or imports establish a type and the repository lookup identifies one unambiguous target.
+
+Initial support covers standard `net/http`, Gin and Cobra; Echo, Chi, Gorilla Mux and gRPC are not supported. Dynamic registration and ambiguous dispatch are not resolved. Tree-sitter parses the source without invoking the Go toolchain or compiling or executing scanned code.

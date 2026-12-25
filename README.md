@@ -59,7 +59,7 @@ Offline, no API key, nothing executed or uploaded.
 
 **Make your existing app AI-ready in seconds. No rewrite, no risk.**
 
-legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python, JavaScript/TypeScript, Java, Go, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion, Oracle PL/SQL codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
+legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python, JavaScript/TypeScript, Java, Go, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion or Oracle PL/SQL codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
 
 ### How it works
 
@@ -104,7 +104,7 @@ flowchart LR
 No install? `uvx legacy2mcp start` runs it without installing anything.
 
 You need Python 3.10+ and a local Python, JavaScript/TypeScript, Java, Go, Kotlin, Scala, Elixir, Ruby,
-Perl, ColdFusion, Oracle PL/SQL project.
+Perl, ColdFusion, or Oracle PL/SQL project.
 No API key. Nothing in your project is run or uploaded.
 
 **1. Install**

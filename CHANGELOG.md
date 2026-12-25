@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Plain `http://` and local paths are refused; use `--local-path` for a checkout.
 
 ### Added
+- **Go static analysis:** syntax-only Tree-sitter parsing detects standard
+  `net/http` routes, Gin routes and groups, and Cobra commands without
+  executing scanned code or invoking the Go toolchain.
 - **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
   (`send_raw_email`, `send_templated_email` and the bulk sends, besides
   `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun
@@ -141,9 +144,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   values that may be logged, and only while they fit the tool's schema. The `hl7`
   parser is lazy and optional: `pip install "legacy2mcp[hl7]"`. Tested against a
   fake MLLP endpoint only, not a real HL7 engine (Mirth, Rhapsody, Cloverleaf).
-- **Go static analysis:** syntax-only Tree-sitter parsing detects standard
-  `net/http` routes, Gin routes and groups, and Cobra commands without
-  executing scanned code or invoking the Go toolchain.
 - **MQTT adapter** (#110): a new `type: mqtt` adapter for telemetry. Each
   topic listed in config gets a read-only `latest_<topic>` tool, which
   connects with a clean session, subscribes, returns the retained value or up
