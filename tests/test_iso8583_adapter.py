@@ -403,8 +403,16 @@ def test_validation_error_audit_redacts_escaped_and_non_string_message_values(tm
                 app._dispatch("iso_decode_message", {"spec": "synthetic", "message_hex": bad})
             )
     audit = app.audit.path.read_text()
-    assert "3032" not in audit
-    assert "['30', '32']" not in audit
+    # Timing fields are random digits (a timestamp can end in ...3032), so
+    # check every other field for the leaked values.
+    records = [json.loads(line) for line in audit.splitlines() if line.strip()]
+    for record in records:
+        record.pop("timestamp", None)
+        record.pop("duration_ms", None)
+    logged = json.dumps(records)
+    assert "3032" not in logged
+    assert "['30', '32']" not in logged
+    assert '"30", "32"' not in logged
     assert "Arguments failed schema validation." in audit
     app.close()
 

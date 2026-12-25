@@ -29,7 +29,10 @@ classifiers = [
 ]
 dependencies = [
     "mcp==2.3.0",
-    "zeep>=4.3,<5",
+    # zeep 5 fixes XML Signature Wrapping in WS-Security verification
+    # (GHSA-26xg-pprf-xrpv) but needs Python 3.11+, so 3.10 keeps zeep 4.
+    "zeep>=4.3,<5; python_version < '3.11'",
+    "zeep>=5,<6; python_version >= '3.11'",
     "jsonschema>=4.21,<5",
     "pydantic>=2.6,<3",
     "PyYAML>=6.0,<7",
@@ -138,7 +141,11 @@ iso8583 = ["pyiso8583>=4.0,<5"]
 hl7 = ["hl7>=0.4.5,<1"]
 # SOAP WS-Security XML Signature. Kept optional because xmlsec may need
 # platform native libraries and is imported only when signature is configured.
-wsse = ["xmlsec>=1.3,<2", "zeep>=4.3,<5"]
+wsse = [
+    "xmlsec>=1.3,<2",
+    "zeep>=4.3,<5; python_version < '3.11'",
+    "zeep>=5,<6; python_version >= '3.11'",
+]
 # GraphQL adapter: graphql-core parses each allowlisted document to tell a
 # query from a mutation and build its input schema. HTTP goes through
 # `requests` (already core).
