@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 SQL_WRITE_VERBS = {"INSERT", "UPDATE", "DELETE", "MERGE", "DROP", "TRUNCATE", "ALTER", "CREATE", "REPLACE", "UPSERT"}
 SQL_READ_VERBS = {"SELECT", "WITH", "SHOW", "EXPLAIN"}
@@ -29,6 +30,21 @@ _SQL_ROUTINE_RE = re.compile(
 )
 _SQL_NAME_RE = re.compile(r"[\"`\[]?([A-Za-z_][\w.]*)")
 _SQL_DELETE_VERBS = {"DELETE", "TRUNCATE", "DROP"}
+# `BEGIN` can open a block or transaction with no `;` before the first statement.
+_SQL_BEGIN_RE = re.compile(
+    r"BEGIN\b(?:\s+(?:TRANSACTION|TRAN|WORK|TRY|DEFERRED|IMMEDIATE|EXCLUSIVE)\b)*\s*", re.IGNORECASE
+)
+# A write verb is also an English word ("Failed; update your settings"), so after
+# text that isn't known to be SQL the rest of the statement has to fit too.
+_SQL_WRITE_RE = re.compile(
+    r"(?:DELETE\s+(?:FROM\b|\S+\s+(?:FROM|WHERE)\b)"
+    r"|UPDATE\s.+?\bSET\b"
+    r"|(?:INSERT|REPLACE|UPSERT|MERGE)\s.*?\b(?:INTO|VALUES|SELECT|USING)\b"
+    r"|TRUNCATE\s+\S+\s*$"
+    r"|(?:CREATE|ALTER|DROP|TRUNCATE)\s+(?:(?:OR\s+REPLACE|GLOBAL|TEMP|TEMPORARY|UNLOGGED|UNIQUE|MATERIALIZED)\s+)*"
+    r"(?:TABLE|VIEW|INDEX|SEQUENCE|SCHEMA|DATABASE|TRIGGER|PROCEDURE|PROC|FUNCTION)\b)",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def sql_code(sql: str) -> str:
@@ -238,32 +254,55 @@ def _sql_statement_effect(stripped: str) -> tuple[str, str, str] | None:
     return op, (m.group(1) if m else verb), verb
 
 
+def _sql_statements(sql: str, code: str) -> Iterator[tuple[str, str]]:
+    """(statement, its `sql_code`) for each statement, without the comments or
+    `BEGIN` before it. Stops at a routine, whose body has its own semicolons."""
+    start = 0
+    while start < len(code):
+        end = code.find(";", start)
+        end = len(code) if end < 0 else end
+        start += len(code[start:end]) - len(code[start:end].lstrip())
+        begin = _SQL_BEGIN_RE.match(code, start, end)
+        if begin:
+            start = begin.end()
+        if start < end:
+            yield sql[start:end].strip(), code[start:end].strip()
+        if _SQL_ROUTINE_RE.match(code, start):
+            return
+        start = end + 1
+
+
 def sql_effect(sql: str) -> tuple[str, str, str] | None:
     """(op, detail, verb) for a literal SQL string, or None if it doesn't look like SQL.
 
     detail is the first table named (FROM/INTO/UPDATE/...), falling back to
     the statement verb when no table can be pulled out. When the string holds
     several statements, the most dangerous one is reported: a delete, then any
-    other write, then one that can't be classified, then a read."""
+    other write, then one that can't be classified, then a read.
+
+    When the first statement isn't recognised (`BEGIN`, `SET ...`), a write after
+    it is still reported. A read is not, as the first statement could do anything."""
     stripped = sql.strip()
-    if not stripped:
-        return None
     code = sql_code(stripped)
-    end = code.find(";")
-    if end < 0 or _SQL_ROUTINE_RE.match(code):
-        return _sql_statement_effect(stripped)
-    worst = _sql_statement_effect(stripped[:end].strip())
-    if worst is None:
-        return None
-    start = 0
-    while end >= 0 and not _SQL_ROUTINE_RE.match(code, start):
-        start = end + 1
-        end = code.find(";", start)
-        stop = len(code) if end < 0 else end
-        # Skip comments between statements.
-        start += len(code[start:stop]) - len(code[start:stop].lstrip())
-        effect = _sql_statement_effect(stripped[start:stop].strip()) if start < stop else None
-        if effect and _sql_danger(effect) > _sql_danger(worst):
+    if ";" not in code or _SQL_ROUTINE_RE.match(code):
+        first = _sql_statement_effect(stripped)
+        if first:
+            return first
+    else:
+        first = _sql_statement_effect(stripped[:code.index(";")].strip())
+    worst = first
+    for statement, statement_code in _sql_statements(stripped, code):
+        effect = _sql_statement_effect(statement)
+        if effect is None:
+            continue
+        if first is None:
+            verb = statement_code.split(None, 1)[0].upper()
+            if effect[0] == "read" or (verb in SQL_WRITE_VERBS and not _SQL_WRITE_RE.match(statement_code)):
+                continue
+            if effect[2] == "SELECT INTO":
+                # In a PL/SQL or T-SQL block, INTO can name a variable.
+                effect = ("unknown", effect[1], effect[2])
+        if worst is None or _sql_danger(effect) > _sql_danger(worst):
             worst = effect
     return worst
 

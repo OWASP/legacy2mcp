@@ -129,6 +129,83 @@ def test_the_most_dangerous_of_several_statements_is_reported(sql, expected):
     assert sql_effect(sql) == expected
 
 
+@pytest.mark.parametrize("sql, expected", [
+    ("BEGIN; DELETE FROM orders; COMMIT", ("write", "orders", "DELETE")),
+    ("START TRANSACTION; INSERT INTO audit VALUES (1); DELETE FROM orders; COMMIT", ("write", "orders", "DELETE")),
+    ("SET search_path TO shop; UPDATE orders SET paid = 1", ("write", "orders", "UPDATE")),
+    ("SET @note = 'a;b'; INSERT INTO orders VALUES (@note)", ("write", "orders", "INSERT")),
+    ("DECLARE @id INT = 1; DELETE orders WHERE id = @id", ("write", "DELETE", "DELETE")),
+    ("USE shop; TRUNCATE orders", ("write", "TRUNCATE", "TRUNCATE")),
+    ("USE shop; DROP TABLE orders", ("write", "orders", "DROP")),
+    ("BEGIN; WITH s AS (SELECT 1) DELETE FROM orders; COMMIT", ("write", "orders", "DELETE")),
+    ("BEGIN; EXPLAIN ANALYZE DELETE FROM orders; ROLLBACK", ("write", "orders", "DELETE")),
+    # INTO can name a table or, in a block, a variable
+    ("BEGIN SELECT total INTO t FROM orders; END;", ("unknown", "t", "SELECT INTO")),
+    ('BEGIN; DELETE FROM "orders"; COMMIT', ("write", "orders", "DELETE")),
+    # BEGIN with no semicolon of its own
+    ("BEGIN DELETE FROM orders; COMMIT; END;", ("write", "orders", "DELETE")),
+    ("BEGIN TRAN UPDATE orders SET paid = 1 COMMIT", ("write", "orders", "UPDATE")),
+    ("SELECT 1; BEGIN DELETE FROM orders; END", ("write", "orders", "DELETE")),
+    # a comment before the first statement
+    ("-- purge\nDELETE FROM orders", ("write", "orders", "DELETE")),
+    ("/* job 7; nightly */ BEGIN; DELETE FROM orders", ("write", "orders", "DELETE")),
+    # the DELETE is the trigger's body
+    (
+        "SET x = 1; CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; DELETE FROM b; END",
+        ("write", "CREATE", "CREATE"),
+    ),
+])
+def test_a_write_after_an_unrecognised_first_statement_is_reported(sql, expected):
+    assert sql_effect(sql) == expected
+
+
+@pytest.mark.parametrize("sql", [
+    "BEGIN",
+    "BEGIN; COMMIT",
+    "SET search_path TO shop",
+    # the unrecognised statement could write, so the string isn't called a read
+    "CALL purge_orders(); SELECT * FROM orders",
+    "BEGIN; SELECT * FROM orders; COMMIT",
+    "SET @note = '; DELETE FROM orders'; COMMIT",
+    "BEGIN; -- DELETE FROM orders",
+])
+def test_an_unrecognised_first_statement_without_a_write_stays_unclassified(sql):
+    assert sql_effect(sql) is None
+
+
+@pytest.mark.parametrize("text", [
+    "Login failed; update your password",
+    "Not saved; insert a disk and retry",
+    "Please wait; create an account; delete the old one",
+    "Begin update of the catalogue",
+    "Done; drop the file here",
+])
+def test_prose_with_a_write_verb_after_a_semicolon_is_not_sql(text):
+    assert sql_effect(text) is None
+
+
+@pytest.mark.parametrize("sql", [
+    "BEGIN; DELETE FROM orders; COMMIT",
+    "SET search_path TO shop; UPDATE orders SET paid = 1",
+])
+def test_a_javascript_route_with_a_write_after_begin_or_set_is_not_exposed_by_default(tmp_path, sql):
+    pytest.importorskip("tree_sitter_javascript")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.js").write_text(textwrap.dedent(f"""
+        const express = require("express");
+        const app = express();
+        app.get("/run", (req, res) => {{ db.run("{sql}"); res.json({{}}); }});
+    """), encoding="utf-8")
+    out = tmp_path / "out"
+    assert main(["analyze", str(repo), "--no-ai", "--out", str(out)]) in (None, 0)
+
+    analysis = json.loads((out / "analysis.json").read_text(encoding="utf-8"))
+    assert analysis["flows"] and analysis["tools"]
+    assert [f["risk"] for f in analysis["flows"]] != ["read_only"]
+    assert not any(t["include"] for t in analysis["tools"])
+
+
 @pytest.mark.parametrize("sql", [
     "EXPLAIN ANALYZE DELETE FROM orders",
     "SELECT * INTO backup FROM orders",

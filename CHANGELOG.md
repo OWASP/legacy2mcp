@@ -78,6 +78,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   re-export selections after re-running `analyze`.
 
 ### Fixed
+- **`analyze` reports SQL writes that follow a statement it doesn't recognise**
+  (follow-up to #343): `BEGIN; DELETE FROM orders; COMMIT` and
+  `SET ...; UPDATE orders ...` are now database writes, as is a write inside a
+  `BEGIN ... END` block or after a leading comment. They were left unclassified,
+  and some calls, such as `db.run(...)` in JavaScript, then came out read-only
+  with their tools selected. If no write follows, the string stays unclassified
+  instead of being called a read.
 - **`analyze` reports more SQL writes that start with a read keyword** (#342):
   `EXPLAIN ANALYZE` of a write, `SELECT ... INTO` a table or file, and a string
   with several statements, such as `SELECT 1; DELETE FROM orders`, are no longer
