@@ -75,6 +75,8 @@ dev = [
     "asyncua>=1.1,<2",
     # The ISO 8583 adapter tests decode offline synthetic captures with pyiso8583.
     "pyiso8583>=4.0,<5",
+    # The file drop adapter's SFTP tests run against paramiko's own server side.
+    "paramiko>=5.1,<6",
 ]
 # `legacy2mcp analyze` (whole-codebase analysis). Kept out of the core install
 # so the SOAP/DB/REST server path stays as light as it is today. Python is
@@ -133,6 +135,9 @@ mqtt = ["paho-mqtt>=2.1,<3"]
 opcua = ["asyncua>=1.1,<2"]
 # ISO 8583 read-only decoder client, imported lazily when decode_message runs.
 iso8583 = ["pyiso8583>=4.0,<5"]
+# File drop adapter client for SFTP, imported lazily when a tool is called.
+# FTPS and FTP drops use the standard library.
+sftp = ["paramiko>=5.1,<6"]
 # HL7 v2 adapter parser, imported lazily when an HL7 tool is called. MLLP
 # itself is plain sockets.
 hl7 = ["hl7>=0.4.5,<1"]

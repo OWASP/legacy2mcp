@@ -147,6 +147,19 @@ legacy2mcp inspect --config examples/swift_mt/config.template.yaml
 
 The adapter's tests use made-up messages, not a real SWIFT system.
 
+## File drops (SFTP / FTP)
+
+| File | What it shows |
+|------|---------------|
+| [`file_drop/config.template.yaml`](file_drop/config.template.yaml) | **Production-shaped template**: CSV and fixed-width drops on an SFTP server, a pinned host key, size limits, a delivery folder that stays off until writes are enabled, and audit logging |
+
+```bash
+pip install "legacy2mcp[sftp]"
+export PARTNER_SFTP_URL=sftp://user:pass@files.internal:22
+export PARTNER_SFTP_KNOWN_HOSTS=$HOME/.ssh/known_hosts
+legacy2mcp inspect --config examples/file_drop/config.template.yaml
+```
+
 ## Healthcare messages (HL7 v2)
 
 | File | What it shows |

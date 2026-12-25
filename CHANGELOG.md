@@ -57,6 +57,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   no network or send path. `decode_message` declares `audit_log_arguments` so
   the audit log keeps only the allowlisted spec name and redacts the capture;
   `pyiso8583` is a lazy `legacy2mcp[iso8583]` extra.
+- **SFTP and FTP file drop adapter** (#125): a new `type: file_drop` adapter for
+  CSV and fixed-width files in allowlisted folders on an SFTP, FTPS or FTP
+  server. Each drop gets `list_<drop>` and `read_<drop>` tools, and `put_<drop>`
+  only with `allow_write_operations: true` and `write: true` on the drop. Tools
+  take a file name, never a path; anything the server reports as a link is
+  refused, reads are capped by size, and a put refuses a name that is taken.
+  SFTP refuses a server whose key isn't the configured one, and plain FTP
+  refuses a username and password unless `allow_insecure_credentials: true`.
+  SFTP needs `pip install "legacy2mcp[sftp]"`; FTPS and FTP need no extra
+  package.
 
 ### Changed
 - **`analyze` applies Flask `register_blueprint()` prefixes** (#338): a route on a

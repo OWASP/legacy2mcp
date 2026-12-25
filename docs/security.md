@@ -424,6 +424,53 @@ neither an IBAN nor in one of the message's account fields, because nothing
 tells it apart from an invoice number. The text in a message comes from whoever
 sent the payment, so treat it as untrusted input to the model.
 
+## File drop adapter (SFTP and FTP)
+
+The `file_drop` adapter lists and reads CSV and fixed-width files in allowlisted
+folders on an SFTP, FTPS or FTP server, and can deliver new ones when that is
+switched on.
+
+1. **No path from the model.** Tools take a file name for one configured folder.
+   A name with a slash, backslash or control character, a hidden file, and a name
+   outside the drop's `patterns` are refused before anything is sent. It must
+   then match a regular file in the folder's own listing exactly. What the server
+   reports as a link is not listed, read or replaced. Some FTP servers report a
+   link as the file it leads to, and a file can be swapped for a link between the
+   check and the read, so also limit on the server what the login can reach.
+2. **The SFTP server's key is always checked.** `known_hosts_env` or
+   `host_key_env` is required. Only the key types listed there are asked for. An
+   unknown or changed key ends the call before the login is sent, and there is no
+   switch to skip the check. A known_hosts file with `@revoked` or
+   `@cert-authority` lines is refused, because paramiko ignores them. The SSH
+   agent and keys in `~/.ssh` are never tried.
+3. **FTPS checks the certificate and encrypts data too.** If the server doesn't
+   offer TLS, the call ends before the login; it never falls back to plain FTP.
+4. **Plain FTP is unencrypted.** Listing its tools logs a warning, and a username
+   or password in the URL is refused at call time unless
+   `allow_insecure_credentials: true`, for a lab or an isolated network only.
+5. **Limits.** A read stops at `max_file_bytes` whatever size the server reports,
+   and `timeout_seconds` covers the whole call.
+6. **Writes need two switches,** `allow_write_operations: true` and `write: true`
+   on the drop. A put only creates files: it checks that the name is free,
+   ignoring case, uploads under a hidden temporary name and renames. On SFTP the
+   rename itself fails if the name was taken meanwhile. FTP has no such rename,
+   so the adapter looks again just before it, which leaves a short gap in which
+   another client's file could be replaced. If the connection drops during the
+   rename, the error says that the file may have been delivered. A connection
+   lost or a timeout earlier can leave the temporary `.<random>.part` file
+   behind.
+7. **Secrets stay in the environment.** The URL, keys and passphrase come from
+   variables named in config. Errors name the variable or `host:port`, never the
+   URL or password. For a put, the audit log has the file name and not the rows.
+
+What a file says comes from whoever dropped it, so treat it as untrusted input to
+the model. Values are not masked, and a put writes them as they are: a CSV value
+that starts with `=` is a formula to a spreadsheet.
+
+What it does *not* do yet: delete, move or archive files, read subfolders,
+compressed or encrypted files, implicit FTPS, FTPS client certificates, and SFTP
+logins with a second factor.
+
 ## Redis adapter
 
 The `redis` adapter turns an allowlisted set of Redis keys into MCP tools. The

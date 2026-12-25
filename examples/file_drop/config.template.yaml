@@ -1,0 +1,80 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: exposing the CSV and fixed-width files a legacy
+# system drops on an SFTP server to an AI agent as an MCP server.
+#
+# Each drop below is one remote folder with one file layout, and gets
+#   <id>_list_<drop>   read-only: names, sizes and times of the files
+#   <id>_read_<drop>   read-only: one file, as rows
+#   <id>_put_<drop>    delivers a new file; only with both write switches on
+# The model names a file, never a folder or path.
+#
+#     pip install "legacy2mcp[sftp]"
+#     export PARTNER_SFTP_URL='sftp://user:pass@files.internal:22'
+#     export PARTNER_SFTP_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: partner
+    type: file_drop
+    enabled: true
+    config:
+      # sftp (default), ftps (explicit TLS) or ftp. The FTP ones need no extra.
+      protocol: sftp
+
+      # Server URL, read from this environment variable on every call --
+      # never put it in this file. Percent-encode special characters in the
+      # password. Folders go below, not in the URL.
+      url_env: PARTNER_SFTP_URL
+
+      # The server's key is always checked. Name either a variable with the
+      # path of a known_hosts file, or one with the key itself:
+      known_hosts_env: PARTNER_SFTP_KNOWN_HOSTS
+      # host_key_env: PARTNER_SFTP_HOST_KEY      # "ssh-ed25519 AAAA..."
+
+      # Log in with a key file instead of a password in the URL.
+      # private_key_env: PARTNER_SFTP_KEY        # path of the key file
+      # private_key_passphrase_env: PARTNER_SFTP_KEY_PASSPHRASE
+
+      # Connect + log in + transfer, end to end.
+      timeout_seconds: 30
+
+      # Needed for any put tool, together with `write: true` on the drop.
+      allow_write_operations: false
+
+      drops:
+        - name: orders
+          folder: /out/orders
+          description: "Orders the ERP exports every night."
+          patterns: ["ORD*.csv"]
+          format: csv
+          delimiter: ";"
+          max_file_bytes: 1048576
+
+        # start and width come from the record layout; start counts from 1.
+        - name: stock
+          folder: /out/stock
+          description: "Stock levels, one line per article."
+          format: fixed_width
+          encoding: cp1252
+          columns:
+            - { name: sku, start: 1, width: 10 }
+            - { name: quantity, start: 11, width: 7 }
+
+        # Becomes partner_put_price_updates once allow_write_operations is true.
+        - name: price_updates
+          folder: /in/prices
+          patterns: ["PRICE*.csv"]
+          format: csv
+          columns: [{ name: sku }, { name: price }]
+          write: true
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log
