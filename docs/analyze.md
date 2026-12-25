@@ -595,3 +595,13 @@ side-effect rules are plain functions in each analyzer
 `analysis/risk/rules.py`.
 See [CONTRIBUTING.md](../CONTRIBUTING.md) and
 [good-first-issues.md](good-first-issues.md).
+
+### Go static analysis
+
+Install Go parsing support with `pip install "legacy2mcp[analyze]"`. Route discovery covers common Gin HTTP verbs, nested `Group` prefixes, middleware registered with `Use` and route arguments, and standard `net/http` `Handle`/`HandleFunc` registrations. Only literal route patterns are followed; method-prefixed ServeMux patterns are split into method and path, and Gin `:name` path segments are normalized to `{name}`.
+
+Cobra discovery covers statically visible `cobra.Command` definitions and their `Run`/`RunE` handlers, including named functions and method-value handlers when the local receiver type and method target can be resolved unambiguously.
+
+Selected database, payment, outbound HTTP and authentication-related operations are recorded as side effects. Typed receiver method calls resolve when local declarations, parameters or imports establish a type and the repository lookup identifies one unambiguous target.
+
+Initial support covers standard `net/http`, Gin and Cobra; Echo, Chi, Gorilla Mux and gRPC are not supported. Dynamic registration and ambiguous dispatch are not resolved. Tree-sitter parses the source without invoking the Go toolchain or compiling or executing scanned code.

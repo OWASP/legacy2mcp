@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Plain `http://` and local paths are refused; use `--local-path` for a checkout.
 
 ### Added
+- **Go static analysis:** syntax-only Tree-sitter parsing detects standard
+  `net/http` routes, Gin routes and groups, and Cobra commands without
+  executing scanned code or invoking the Go toolchain.
 - **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
   (`send_raw_email`, `send_templated_email` and the bulk sends, besides
   `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun

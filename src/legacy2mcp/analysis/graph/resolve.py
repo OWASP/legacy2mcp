@@ -25,6 +25,7 @@ class Resolver:
         # a call is qualified by the type the receiver was declared with and
         # resolved here instead.
         self.scala_by_type: dict[str, list[str]] = {}
+        self.go_by_type: dict[str, list[str]] = {}
         self.by_name: dict[str, Module] = {}
         self.functions: dict[str, tuple[Module, Function]] = {}
         self.classes: dict[str, tuple[Module, Class]] = {}
@@ -33,10 +34,12 @@ class Resolver:
                 self.by_name.setdefault(alias, m)
             for f in m.functions:
                 self.functions[f"{m.path}::{f.qualname}"] = (m, f)
+                if m.language == "go" and "." in f.qualname:
+                    self.go_by_type.setdefault(f.qualname, []).append(f"{m.path}::{f.qualname}")
                 if m.language == "plsql":
-                    self.plsql_functions.setdefault(
-                        f.qualname, []
-                    ).append(f"{m.path}::{f.qualname}")
+                    self.plsql_functions.setdefault(f.qualname, []).append(
+                        f"{m.path}::{f.qualname}"
+                    )
                 if m.language == "elixir":
                     # `Mod.fun/2` is filed under `Mod.fun`, so a call resolves
                     # by one lookup instead of a scan of every function.
@@ -207,6 +210,14 @@ class Resolver:
                 # `OrderRepository.insert`: resolved by the type the analyzer
                 # read off the receiver, when exactly one Scala type declares it.
                 matches = self.scala_by_type.get(name, [])
+                return matches[0] if len(matches) == 1 else None
+            if caller_module is not None and caller_module.language == "go":
+                caller_directory = caller_module.path.rpartition("/")[0]
+                matches = [
+                    key
+                    for key in self.go_by_type.get(name, [])
+                    if key.partition("::")[0].rpartition("/")[0] == caller_directory
+                ]
                 return matches[0] if len(matches) == 1 else None
             # A local class used qualified by its own module path is the only other case.
             return None

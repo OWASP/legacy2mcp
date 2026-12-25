@@ -16,7 +16,7 @@ to the policy, claims and payment systems they already run. It is read-only by d
 every call is audit-logged, and nothing writes until you allow it.**
 
 **Understand any codebase, then turn the flows you approve into a safe MCP server.**<br/>
-Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion and Oracle PL/SQL.
+Python, JavaScript/TypeScript, Java, Go, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion, Oracle PL/SQL.
 Offline, no API key, nothing executed or uploaded.
 
 <p>
@@ -59,13 +59,13 @@ Offline, no API key, nothing executed or uploaded.
 
 **Make your existing app AI-ready in seconds. No rewrite, no risk.**
 
-legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion or Oracle PL/SQL codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
+legacy2mcp is an OWASP Incubator Project that gives AI agents safe access to the applications you already have. Point it at a Python, JavaScript/TypeScript, Java, Go, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion or Oracle PL/SQL codebase and it generates an MCP server, with guardrails built in, for just the parts you approve.
 
 ### How it works
 
 ```mermaid
 flowchart LR
-  A["Your codebase<br/>Python · JS/TS · Java · Kotlin · Scala · Elixir · Ruby · Perl · CFML · PL/SQL"] --> B["analyze<br/>entry points, flows,<br/>side effects"]
+  A["Your codebase<br/>Python · JS/TS · Java · Go · Kotlin · Scala · Elixir · Ruby · Perl · CFML · PL/SQL"] --> B["analyze<br/>entry points, flows,<br/>side effects"]
   B --> C{"Risk per flow"}
   C -->|read-only| D["report.html<br/>you tick the tools"]
   C -->|low-risk write| D
@@ -94,7 +94,7 @@ flowchart LR
 
 | You have | Run |
 |---|---|
-| A codebase on your computer (Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, Perl, CFML, PL/SQL) | `legacy2mcp analyze ./my-app` |
+| A codebase on your computer (Python, JS/TS, Java, Go, Kotlin, Scala, Elixir, Ruby, Perl, ColdFusion, Oracle PL/SQL) | `legacy2mcp analyze ./my-app` |
 | A SOAP service (WSDL URL) | `legacy2mcp init --wsdl-url <url>` |
 | A REST API | `legacy2mcp init --rest-url <url>` |
 | A website or web app | `legacy2mcp init --webpage-url <url>` |
@@ -103,8 +103,8 @@ flowchart LR
 
 No install? `uvx legacy2mcp start` runs it without installing anything.
 
-You need Python 3.10+ and a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby,
-Perl, ColdFusion or Oracle PL/SQL project.
+You need Python 3.10+ and a local Python, JavaScript/TypeScript, Java, Go, Kotlin, Scala, Elixir, Ruby,
+Perl, ColdFusion, or Oracle PL/SQL project.
 No API key. Nothing in your project is run or uploaded.
 
 **1. Install**
@@ -239,6 +239,11 @@ See a [sample report from a real open-source app](docs/sample-report/).
   query inputs) and `#include`d `.inc` modules; ADO `Conn.Execute` /
   `Recordset` SQL, `CDO.Message.Send`, `MSXML2.ServerXMLHTTP`, and
   `Scripting.FileSystemObject` writes (analyzed statically, never executed).
+- **Go:** Gin route groups and handlers, standard `net/http` routes,
+  Cobra CLI commands, request parameters, authentication middleware,
+  database side effects, and typed receiver method resolution.
+  Parsed with Tree-sitter only; the Go toolchain is never invoked.
+  Echo and Chi are currently unsupported.
 
 Full list, AI enrichment (optional, bring your own key) and every flag:
 [analyze guide](docs/analyze.md).

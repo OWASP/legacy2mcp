@@ -1,0 +1,1387 @@
+{
+  "schema_version": "1",
+  "project": "go_service",
+  "summary": {
+    "files": 4,
+    "lines": 28,
+    "languages": {
+      "go": {
+        "files": 4,
+        "lines": 28
+      }
+    },
+    "frameworks": [
+      "cobra",
+      "gin",
+      "net/http"
+    ],
+    "entry_points": 6,
+    "functions": 13,
+    "side_effects": {
+      "db": 3,
+      "http_out": 1,
+      "payment": 2
+    },
+    "flows": 6,
+    "risk": {
+      "read_only": 3,
+      "low_risk_write": 1,
+      "high_risk": 2
+    }
+  },
+  "scan": {
+    "included_files": 4,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "broken.go",
+      "language": "go",
+      "name": "shop",
+      "lines": 2,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": "Go source contains syntax errors"
+    },
+    {
+      "path": "cli.go",
+      "language": "go",
+      "name": "shop",
+      "lines": 7,
+      "imports": {
+        "cobra": "github.com/spf13/cobra"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "Execute",
+          "line": 4,
+          "end_line": 4,
+          "params": [
+            {
+              "name": "cmd",
+              "type": "cobra.Command",
+              "required": false,
+              "location": null
+            },
+            {
+              "name": "args",
+              "type": "[]string",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "OrderService.Refund"
+          ],
+          "side_effects": [
+            {
+              "kind": "payment",
+              "op": "write",
+              "call": "OrderService.Refund",
+              "line": 4,
+              "detail": "payment",
+              "verb": "Refund"
+            }
+          ],
+          "docstring": "Shop commands",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "OrderService.Refund": 4
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "init",
+          "line": 5,
+          "end_line": 5,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "Command.AddCommand"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Command.AddCommand": 5
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "RefundCommand",
+          "line": 7,
+          "end_line": 7,
+          "params": [
+            {
+              "name": "cmd",
+              "type": "cobra.Command",
+              "required": false,
+              "location": null
+            },
+            {
+              "name": "args",
+              "type": "[]string",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "Refund an order",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "routes.go",
+      "language": "go",
+      "name": "shop",
+      "lines": 10,
+      "imports": {
+        "gin": "github.com/gin-gonic/gin",
+        "http": "net/http"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "auth",
+          "line": 4,
+          "end_line": 4,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "Refund",
+          "line": 5,
+          "end_line": 5,
+          "params": [
+            {
+              "name": "id",
+              "type": null,
+              "required": false,
+              "location": "path"
+            },
+            {
+              "name": "X-Request",
+              "type": null,
+              "required": false,
+              "location": "header"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Context.GetHeader",
+            "Context.Param",
+            "OrderService.Refund"
+          ],
+          "side_effects": [
+            {
+              "kind": "payment",
+              "op": "write",
+              "call": "OrderService.Refund",
+              "line": 5,
+              "detail": "payment",
+              "verb": "Refund"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Context.Param": 5,
+            "Context.GetHeader": 5,
+            "OrderService.Refund": 5
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Orders",
+          "line": 6,
+          "end_line": 6,
+          "params": [
+            {
+              "name": "page",
+              "type": null,
+              "required": false,
+              "location": "query"
+            },
+            {
+              "name": "limit",
+              "type": null,
+              "required": false,
+              "location": "query"
+            },
+            {
+              "name": "body",
+              "type": "json",
+              "required": false,
+              "location": "body"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Context.DefaultQuery",
+            "Context.Query",
+            "Context.ShouldBindJSON",
+            "net/http.Get"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "read",
+              "call": "net/http.Get",
+              "line": 6,
+              "detail": "https://shipping.example.test/orders",
+              "verb": "Get"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Context.Query": 6,
+            "Context.DefaultQuery": 6,
+            "Context.ShouldBindJSON": 6,
+            "net/http.Get": 6
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Update",
+          "line": 7,
+          "end_line": 7,
+          "params": [
+            {
+              "name": "name",
+              "type": null,
+              "required": false,
+              "location": "form"
+            },
+            {
+              "name": "state",
+              "type": null,
+              "required": false,
+              "location": "form"
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Context.DefaultPostForm",
+            "Context.PostForm",
+            "OrderService.Update"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Context.PostForm": 7,
+            "Context.DefaultPostForm": 7,
+            "OrderService.Update": 7
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "routes",
+          "line": 8,
+          "end_line": 8,
+          "params": [
+            {
+              "name": "r",
+              "type": "gin.Engine",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "Engine.Group",
+            "Engine.POST",
+            "Engine.Use",
+            "api.Group",
+            "github.com/gin-gonic/gin.New",
+            "v1.GET",
+            "v1.POST"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "Engine.Use": 8,
+            "Engine.Group": 8,
+            "api.Group": 8,
+            "v1.POST": 8,
+            "v1.GET": 8,
+            "github.com/gin-gonic/gin.New": 8,
+            "Engine.POST": 8
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "httpRoutes",
+          "line": 9,
+          "end_line": 9,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "net/http.HandleFunc"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "net/http.HandleFunc": 9
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "Health",
+          "line": 10,
+          "end_line": 10,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "service.go",
+      "language": "go",
+      "name": "shop",
+      "lines": 9,
+      "imports": {
+        "sql": "database/sql"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "OrderService.Refund",
+          "line": 7,
+          "end_line": 7,
+          "params": [
+            {
+              "name": "id",
+              "type": "string",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "DB.Exec"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "DB.Exec",
+              "line": 7,
+              "detail": "",
+              "verb": "Exec"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "DB.Exec": 7
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderService.List",
+          "line": 8,
+          "end_line": 8,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "DB.Query"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "DB.Query",
+              "line": 8,
+              "detail": "",
+              "verb": "Query"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "DB.Query": 8
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrderService.Update",
+          "line": 9,
+          "end_line": 9,
+          "params": [
+            {
+              "name": "id",
+              "type": "string",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "DB.Exec"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "DB.Exec",
+              "line": 9,
+              "detail": "",
+              "verb": "Exec"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "DB.Exec": 9
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrderService",
+          "line": 6,
+          "bases": [],
+          "methods": [
+            "Refund",
+            "List",
+            "Update"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "cli_command",
+      "framework": "cobra",
+      "handler": "cli.go::RefundCommand",
+      "file": "cli.go",
+      "line": 6,
+      "name": "refund",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "cmd",
+          "type": "cobra.Command",
+          "required": false,
+          "location": null
+        },
+        {
+          "name": "args",
+          "type": "[]string",
+          "required": false,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "cobra",
+      "handler": "cli.go::Execute",
+      "file": "cli.go",
+      "line": 3,
+      "name": "shop",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "cmd",
+          "type": "cobra.Command",
+          "required": false,
+          "location": null
+        },
+        {
+          "name": "args",
+          "type": "[]string",
+          "required": false,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "gin",
+      "handler": "routes.go::Orders",
+      "file": "routes.go",
+      "line": 8,
+      "name": "GET /api/v1/orders",
+      "method": "GET",
+      "path": "/api/v1/orders",
+      "params": [
+        {
+          "name": "page",
+          "type": null,
+          "required": false,
+          "location": "query"
+        },
+        {
+          "name": "limit",
+          "type": null,
+          "required": false,
+          "location": "query"
+        },
+        {
+          "name": "body",
+          "type": "json",
+          "required": false,
+          "location": "body"
+        }
+      ],
+      "middleware": [
+        "auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "gin",
+      "handler": "routes.go::Refund",
+      "file": "routes.go",
+      "line": 8,
+      "name": "POST /api/v1/orders/{id}/refund",
+      "method": "POST",
+      "path": "/api/v1/orders/{id}/refund",
+      "params": [
+        {
+          "name": "id",
+          "type": null,
+          "required": true,
+          "location": "path"
+        },
+        {
+          "name": "X-Request",
+          "type": null,
+          "required": false,
+          "location": "header"
+        }
+      ],
+      "middleware": [
+        "auth"
+      ]
+    },
+    {
+      "kind": "http_route",
+      "framework": "net/http",
+      "handler": "routes.go::Health",
+      "file": "routes.go",
+      "line": 9,
+      "name": "GET /health",
+      "method": "GET",
+      "path": "/health",
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "gin",
+      "handler": "routes.go::Update",
+      "file": "routes.go",
+      "line": 8,
+      "name": "POST /open",
+      "method": "POST",
+      "path": "/open",
+      "params": [
+        {
+          "name": "name",
+          "type": null,
+          "required": false,
+          "location": "form"
+        },
+        {
+          "name": "state",
+          "type": null,
+          "required": false,
+          "location": "form"
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "cli.go::Execute",
+        "target": "service.go::OrderService.Refund",
+        "kind": "call",
+        "line": 4
+      },
+      {
+        "source": "routes.go::Refund",
+        "target": "service.go::OrderService.Refund",
+        "kind": "call",
+        "line": 5
+      },
+      {
+        "source": "routes.go::Update",
+        "target": "service.go::OrderService.Update",
+        "kind": "call",
+        "line": 7
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db",
+        "kind": "db",
+        "label": "database"
+      },
+      {
+        "id": "http:shipping.example.test",
+        "kind": "http_out",
+        "label": "shipping.example.test"
+      },
+      {
+        "id": "payment:payment",
+        "kind": "payment",
+        "label": "payment"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "cli.go::Execute",
+        "resource": "payment:payment",
+        "op": "write"
+      },
+      {
+        "function": "routes.go::Orders",
+        "resource": "http:shipping.example.test",
+        "op": "read"
+      },
+      {
+        "function": "routes.go::Refund",
+        "resource": "payment:payment",
+        "op": "write"
+      },
+      {
+        "function": "service.go::OrderService.List",
+        "resource": "db",
+        "op": "read"
+      },
+      {
+        "function": "service.go::OrderService.Refund",
+        "resource": "db",
+        "op": "write"
+      },
+      {
+        "function": "service.go::OrderService.Update",
+        "resource": "db",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 3,
+      "unresolved_calls": 20,
+      "external_packages": [
+        "database/sql",
+        "github",
+        "net/http"
+      ]
+    }
+  },
+  "flows": [
+    {
+      "id": "refund",
+      "name": "Refund an order",
+      "entry_kind": "cli_command",
+      "entry_name": "refund",
+      "handler": "cli.go::RefundCommand",
+      "framework": "cobra",
+      "method": null,
+      "path": null,
+      "description": "Refund an order",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "cli.go::RefundCommand",
+          "line": 7,
+          "label": "refund -> RefundCommand",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "cli.go::RefundCommand"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "shop",
+      "name": "Shop commands",
+      "entry_kind": "cli_command",
+      "entry_name": "shop",
+      "handler": "cli.go::Execute",
+      "framework": "cobra",
+      "method": null,
+      "path": null,
+      "description": "Shop commands",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "cli.go::Execute",
+          "line": 4,
+          "label": "shop -> Execute",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "cli.go::Execute",
+          "line": 4,
+          "label": "charges/changes via payment",
+          "effect_kind": "payment",
+          "op": "write",
+          "resource": "payment:payment",
+          "risk": "high_risk"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "call",
+          "function": "service.go::OrderService.Refund",
+          "line": 4,
+          "label": "calls OrderService.Refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "service.go::OrderService.Refund",
+          "line": 7,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "cli.go::Execute",
+        "service.go::OrderService.Refund"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        },
+        {
+          "resource": "payment:payment",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "moves money through payment (OrderService.Refund)",
+          "where": "cli.go:4"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "service.go:7"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-api-v1-orders",
+      "name": "GET /api/v1/orders",
+      "entry_kind": "http_route",
+      "entry_name": "GET /api/v1/orders",
+      "handler": "routes.go::Orders",
+      "framework": "gin",
+      "method": "GET",
+      "path": "/api/v1/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "routes.go::Orders",
+          "line": 6,
+          "label": "GET /api/v1/orders -> Orders",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "routes.go::Orders",
+          "line": 6,
+          "label": "fetches from shipping.example.test",
+          "effect_kind": "http_out",
+          "op": "read",
+          "resource": "http:shipping.example.test",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "routes.go::Orders"
+      ],
+      "resources": [
+        {
+          "resource": "http:shipping.example.test",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": true,
+      "middleware": [
+        "auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "post-api-v1-orders-id-refund",
+      "name": "POST /api/v1/orders/{id}/refund",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/v1/orders/{id}/refund",
+      "handler": "routes.go::Refund",
+      "framework": "gin",
+      "method": "POST",
+      "path": "/api/v1/orders/{id}/refund",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "routes.go::Refund",
+          "line": 5,
+          "label": "POST /api/v1/orders/{id}/refund -> Refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "routes.go::Refund",
+          "line": 5,
+          "label": "charges/changes via payment",
+          "effect_kind": "payment",
+          "op": "write",
+          "resource": "payment:payment",
+          "risk": "high_risk"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "call",
+          "function": "service.go::OrderService.Refund",
+          "line": 5,
+          "label": "calls OrderService.Refund",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "service.go::OrderService.Refund",
+          "line": 7,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "routes.go::Refund",
+        "service.go::OrderService.Refund"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        },
+        {
+          "resource": "payment:payment",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "moves money through payment (OrderService.Refund)",
+          "where": "routes.go:5"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "service.go:7"
+        }
+      ],
+      "authenticated": true,
+      "middleware": [
+        "auth"
+      ],
+      "truncated": false
+    },
+    {
+      "id": "get-health",
+      "name": "GET /health",
+      "entry_kind": "http_route",
+      "entry_name": "GET /health",
+      "handler": "routes.go::Health",
+      "framework": "net/http",
+      "method": "GET",
+      "path": "/health",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "routes.go::Health",
+          "line": 10,
+          "label": "GET /health -> Health",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "routes.go::Health"
+      ],
+      "resources": [],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-open",
+      "name": "POST /open",
+      "entry_kind": "http_route",
+      "entry_name": "POST /open",
+      "handler": "routes.go::Update",
+      "framework": "gin",
+      "method": "POST",
+      "path": "/open",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "routes.go::Update",
+          "line": 7,
+          "label": "POST /open -> Update",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "service.go::OrderService.Update",
+          "line": 7,
+          "label": "calls OrderService.Update",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "service.go::OrderService.Update",
+          "line": 9,
+          "label": "writes database",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "routes.go::Update",
+        "service.go::OrderService.Update"
+      ],
+      "resources": [
+        {
+          "resource": "db",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes database",
+          "where": "service.go:9"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "routes.go:8"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_orders",
+      "flow_id": "get-api-v1-orders",
+      "description": "GET /api/v1/orders. Reads shipping.example.test.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/api/v1/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "query-string parameter"
+          },
+          "limit": {
+            "type": "string",
+            "description": "query-string parameter"
+          },
+          "body": {
+            "type": "object",
+            "description": "json (structure not inferred -- review); request body field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "refund_orders_by_id",
+      "flow_id": "post-api-v1-orders-id-refund",
+      "description": "POST /api/v1/orders/{id}/refund. Changes database, payment.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/v1/orders/{id}/refund",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "URL path parameter"
+          },
+          "X-Request": {
+            "type": "string",
+            "description": "HTTP header"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_health",
+      "flow_id": "get-health",
+      "description": "GET /health.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/health",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "open",
+      "flow_id": "post-open",
+      "description": "POST /open. Changes database.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/open",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "form field"
+          },
+          "state": {
+            "type": "string",
+            "description": "form field"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 2 tools; 1 changes data and needs approval.",
+        "domain": "orders",
+        "flows": [
+          "get-api-v1-orders",
+          "post-api-v1-orders-id-refund"
+        ],
+        "tool_flows": [
+          "get-api-v1-orders",
+          "post-api-v1-orders-id-refund"
+        ],
+        "risk": "high_risk"
+      },
+      {
+        "id": "health-agent",
+        "name": "Health agent",
+        "role": "specialist",
+        "description": "Handles health requests with 1 tool, all read-only.",
+        "domain": "health",
+        "flows": [
+          "get-health"
+        ],
+        "tool_flows": [
+          "get-health"
+        ],
+        "risk": "read_only"
+      },
+      {
+        "id": "open-agent",
+        "name": "Open agent",
+        "role": "specialist",
+        "description": "Handles open requests with 1 tool; 1 changes data and needs approval.",
+        "domain": "open",
+        "flows": [
+          "post-open"
+        ],
+        "tool_flows": [
+          "post-open"
+        ],
+        "risk": "low_risk_write"
+      },
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 2 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "refund",
+          "shop"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "post-api-v1-orders-id-refund",
+        "agent": "orders-agent",
+        "level": "human",
+        "reason": "moves money through payment (OrderService.Refund)"
+      },
+      {
+        "flow_id": "post-open",
+        "agent": "open-agent",
+        "level": "policy",
+        "reason": "writes database"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-api-v1-orders"
+      ],
+      "evidence": [
+        "GET /api/v1/orders: order"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 2 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-api-v1-orders",
+          "get-health"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-open"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 1 write flow(s) that showed none",
+          "Write explicit body schemas for 1 tool(s) whose fields weren't inferred"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 3 specialist agent(s); add 1 high-risk tool(s) (moves money through payment) behind human approval on every call, and 1 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 12,
+        "risk": "high_risk",
+        "tool_flows": [
+          "post-api-v1-orders-id-refund"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}
