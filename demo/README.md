@@ -19,6 +19,8 @@ Outputs:
 
 - `demo/legacy2mcp.gif` — linked from `examples/README.md`
 - `demo/legacy2mcp.mp4` — for a PR description, social, or a docs site
+- `demo/legacy2mcp-one-command-demo.mp4` — a 33-second clip, not made with VHS: one
+  `legacy2mcp init` against openIMIS insurance data in Postgres, linked from the root README
 
 Tweak pacing/size/theme at the top of [`demo.tape`](demo.tape)
 (`Set TypingSpeed`, `Set Width/Height`, `Set Theme`).
