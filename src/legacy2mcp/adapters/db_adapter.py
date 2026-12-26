@@ -157,6 +157,11 @@ class DbAdapter(BaseAdapter):
                     f"Table '{table.name}' on adapter '{self.adapter_id}': filterable column "
                     f"'{filt}' was not found in the live schema."
                 )
+            if filt not in allowed_names:
+                raise AdapterError(
+                    f"Table '{table.name}' on adapter '{self.adapter_id}': filterable column "
+                    f"'{filt}' is not in columns:. Add it to columns: to allow filtering on it."
+                )
             if filt == "limit":
                 # select_<table> already takes a `limit` argument, the row
                 # cap, so a filter of that name would never be applied.
