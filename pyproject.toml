@@ -52,6 +52,7 @@ dev = [
     "tree-sitter-typescript>=0.23,<1",
     "tree-sitter-java>=0.23,<1",
     "tree-sitter-kotlin>=1.1,<2",
+    "tree-sitter-pascal>=0.11,<1",
     "anthropic>=2.13,<3",
     "graphql-core>=3.2,<4",
     "ruff==0.17.7",
@@ -97,6 +98,7 @@ analyze = [
     "tree-sitter-scala>=0.23,<1",
     "tree-sitter-ruby>=0.23,<1",
     "tree-sitter-perl>=2.1,<3",
+    "tree-sitter-pascal>=0.11,<1",
 ]
 # DB adapter drivers -- install only the one(s) you need. Core install has
 # no DB driver dependency; the adapter imports these lazily per dialect.

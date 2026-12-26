@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Plain `http://` and local paths are refused; use `--local-path` for a checkout.
 
 ### Added
+- **Delphi / Object Pascal analyzer** (#61): static `tree-sitter-pascal`
+  analyzer for `.pas` and `.dpr` files (`legacy2mcp[analyze]`). Detects VCL/FMX
+  form event handlers (as `message_handler` entry points) and WebBroker
+  `TWebActionItem` HTTP routes, plus `TQuery`/`TFDQuery`/`TADOQuery` (`ExecSQL`
+  vs `Open`), dataset `Post`/`Delete`, Indy `TIdHTTP` and `TIdSMTP`, and
+  `TFileStream` side effects.
 - **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
   (`send_raw_email`, `send_templated_email` and the bulk sends, besides
   `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun
