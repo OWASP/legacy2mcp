@@ -153,6 +153,35 @@ def test_filterable_column_named_limit_is_refused(db_path):
     adapter.close()
 
 
+def test_filterable_column_outside_columns_allowlist_is_refused(db_path):
+    """A filter the operator left out of `columns:` must fail at discovery.
+
+    It used to be advertised in the tool schema against the live DB schema and
+    only rejected later by _run_select, so tools/list showed a column the
+    operator had deliberately excluded.
+    """
+    table = DbTableSettings.model_validate(
+        {"name": "orders", "columns": ["id", "status"], "filterable_columns": ["customer_email"]}
+    )
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=SqliteTestDialect())
+
+    message = "filterable column 'customer_email' is not in this table's columns allowlist"
+    with pytest.raises(AdapterError, match=message):
+        adapter.discover_tools()
+    adapter.close()
+
+
+def test_filterable_column_inside_columns_allowlist_is_still_accepted(db_path):
+    table = DbTableSettings.model_validate(
+        {"name": "orders", "columns": ["id", "status"], "filterable_columns": ["status"]}
+    )
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=SqliteTestDialect())
+
+    tools = adapter.discover_tools()
+    assert set(tools[0].input_schema["properties"]) == {"status", "limit"}
+    adapter.close()
+
+
 @pytest.mark.asyncio
 async def test_column_named_limit_can_still_be_read_and_inserted(db_path):
     _add_accounts_table(db_path)
