@@ -10,7 +10,7 @@ import legacy2mcp.cli as cli_module
 
 
 class _FakeApp:
-    def __init__(self, _config):
+    def __init__(self, _config, require_tools=True):
         self.closed = False
         self._tools = {
             "get_order": (None, SimpleNamespace(
@@ -36,8 +36,8 @@ def _run_inspect(monkeypatch, argv):
     monkeypatch.setattr(sys, "argv", ["legacy2mcp", *argv])
     monkeypatch.setattr(cli_module, "load_config", lambda _path: object())
 
-    def create_app(config):
-        app = _FakeApp(config)
+    def create_app(config, require_tools=True):
+        app = _FakeApp(config, require_tools=require_tools)
         app_instances.append(app)
         return app
 

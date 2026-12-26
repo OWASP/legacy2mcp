@@ -7,121 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Security
-- **zeep 5 on Python 3.11+ (GHSA-26xg-pprf-xrpv).** zeep before 5.0.0 can accept a
-  WS-Security signed message whose processed SOAP Body was never signed (XML
-  Signature Wrapping). legacy2mcp's own response check already required the
-  signed Body to be the Envelope's single direct child with a unique `wsu:Id`,
-  so its signature verification was not open to this; the dependency now
-  allows `zeep>=5,<6` on Python 3.11+ anyway. zeep 5 needs Python 3.11, so
-  Python 3.10 installs stay on zeep 4.
-- **The local test chat is locked to this machine and session.** The chat that
-  `init` and `demo` open runs real tools, so it now binds only a loopback
-  address, answers only requests addressed to localhost (no DNS rebinding),
-  wants a random per-session token on every call, refuses cross-site requests
-  and non-JSON bodies, and offers only read-only tools the stdio role may see.
-  `--host` accepts loopback addresses only; to serve other machines, use
-  `legacy2mcp run` with `server.transport: http` and a bearer token.
-- **`init --github-url` clones more safely.** Only `https://` and ssh URLs are
-  accepted and they are passed after `--`, so a URL can't become a git option,
-  and other git transports are disabled. The `--github-token-env` token is sent
-  as an HTTP header scoped to the repo's host instead of inside the clone URL,
-  so it no longer shows in the process list, the cloned `.git/config` or errors.
-  Plain `http://` and local paths are refused; use `--local-path` for a checkout.
-
 ### Added
-- **More email SDKs in the Python analyzer** (#329): Amazon SES through boto3
-  (`send_raw_email`, `send_templated_email` and the bulk sends, besides
-  `send_email`), Postmark (`postmarker` and `postmark-python`) and Mailgun
-  `messages.create` are email side effects. A Mailgun or Postmark call is tagged
-  only when its client is constructed in the same file, because other SDKs also
-  have `messages.create`. Clients bound by `with Client() as client:` are now
-  recognised, for Redis and Elasticsearch too.
-- **OPC UA adapter** (#111): a new read-only `type: opcua` adapter. Each node
-  listed in config gets a `read_<node>` tool that opens a session, reads the
-  node's Value, and closes it. Results carry the value (scaled when the node
-  sets `scale` / `offset`, with the raw value kept), its unit, the status code
-  and both timestamps; a Bad status comes back as `good: false` instead of an
-  error. No tool takes a node id, there is no write path, and unknown config
-  keys are errors. The endpoint URL (with any username and password) and the
-  certificate paths for secured endpoints come from environment variables,
-  and failures are `AdapterError`s that never show the password. With
-  `security_policy: None` the adapter warns when listing tools and refuses a
-  username and password in the URL unless `allow_insecure_credentials: true`.
-  Install with `pip install "legacy2mcp[opcua]"`.
-- **SWIFT MT adapter** (#116): a new read-only `type: swift_mt` adapter for
-  folders of payment files. `list_messages` shows each message's file, position,
-  type, reference and date; `get_message` returns an MT103 payment or an MT940
-  statement as structured fields. A message that can't be read for certain is an
-  error, never a partial result, and a statement whose entries don't add up to its
-  closing balance comes back with `balance_check.ok: false` and the difference.
-  Account numbers and IBANs are masked in all output. The parser has no
-  dependencies, and nothing can write or send.
-- **Read-only ISO 8583 decoder adapter** (#115): `type: iso8583` exposes one
-  `<id>_decode_message` tool over explicitly allowlisted local spec files.
-  Decodes hex captures with optional `2byte_binary` or `4digit_ascii` length
-  prefixes, masks PAN/track/PIN/EMV and spec-marked sensitive fields, and has
-  no network or send path. `decode_message` declares `audit_log_arguments` so
-  the audit log keeps only the allowlisted spec name and redacts the capture;
-  `pyiso8583` is a lazy `legacy2mcp[iso8583]` extra.
-
-### Changed
-- **`analyze` applies Flask `register_blueprint()` prefixes** (#338): a route on a
-  blueprint registered with `url_prefix="/api"` is now `/api/users`, not `/users`.
-  As in Flask, that prefix replaces the blueprint's own `url_prefix`, nested
-  blueprints chain, and a blueprint registered twice gives its routes at both
-  URLs. A blueprint's own prefix now also reaches routes in other files of its
-  package. Flow ids and proposed tools for those routes change with the path. A
-  prefix that isn't a string literal is not followed.
-- **`analyze` follows click and typer groups across files** (#184): a group
-  attached with `cli.add_command(apps_cli, name="apps")`, in its own file or
-  another, or with `app.add_typer(users.app, name="users")` in another file, now
-  gives its commands that path (`cli apps list`). That name wins over the one in
-  the group's own file. When a group is attached in two places, or
-  another file uses it in a way that isn't followed (a loop, a helper), its commands
-  and those of the groups below it keep their names from before. A file in a demo
-  folder (`examples/`, `docs/`, `demo/`) doesn't rename the program it mounts,
-  unless the folder is part of a package. Flow ids for the renamed commands change;
-  re-export selections after re-running `analyze`.
+- **SOAP `operation_policy: allowlist`** (#241): a SOAP adapter can now name
+  exactly the operations it may expose. `operation_policy: heuristic` (the
+  default, and the previous behaviour) considers every WSDL operation,
+  narrowed by a non-empty `include_operations`; `allowlist` considers only
+  the exact, case-sensitive `include_operations` names, and a missing or
+  empty list is a config error at load. The allowlist only narrows:
+  `exclude_operations` is a veto in both modes, and a listed write-looking
+  operation still needs `allow_write_operations: true`. Listed names that
+  match no operation are warned about by name in `inspect` and at startup.
+  `init --wsdl-url` now reads the WSDL and generates an allowlist pre-filled
+  with the operations that do not look like writes, write-looking ones
+  commented out under a TODO; with no read-looking operations (or an
+  unreadable WSDL) it generates `heuristic` with the allowlist block
+  commented out and a console warning instead of an empty allowlist.
+  `inspect` reports each SOAP adapter's exposed operations and the hidden
+  ones grouped by reason, and succeeds with zero tools; at startup one SOAP
+  adapter with no tools is a warning naming it, and only a server with no
+  tools at all refuses to start.
 
 ### Fixed
-- **`analyze` reports more SQL writes that start with a read keyword** (#342):
-  `EXPLAIN ANALYZE` of a write, `SELECT ... INTO` a table or file, and a string
-  with several statements, such as `SELECT 1; DELETE FROM orders`, are no longer
-  read-only, so their tools start unselected. For several statements the most
-  dangerous one is reported. `EXPLAIN` without `ANALYZE` and `SELECT ... INTO` a
-  variable or temporary table are still reads.
-- **SOAP operations with restricted simple types can be called**: a field whose
-  type is an `xsd:enumeration`, or another restriction of a supported builtin, was
-  described as an object, so every value was refused, and an operation that
-  requires one couldn't be called at all. It now gets the JSON type of its base,
-  with the allowed values as `enum`. `xsd:list` becomes an array and `xsd:union`
-  the types it allows. A type the WSDL happens to call `Name` or `Date` is no
-  longer taken for the builtin. Other facets, such as `pattern` and `maxLength`,
-  are still left to the service.
-- **`analyze` treats protocol-relative outbound URLs (`//host/path`) as
-  external** (#346): an outbound HTTP write to `//host/path` is now a high-risk
-  external call attributed to the parsed host in the data-access graph, instead
-  of a low-risk call to the app's own API (`http:self`). A malformed or
-  credential-bearing authority falls back to `http:external`, so URL userinfo
-  never reaches the graph.
-- **`analyze` no longer reports SQL that writes through a `WITH` clause as
-  read-only** (#333): `WITH ... DELETE`/`INSERT`/`UPDATE`/`MERGE`, and a
-  PostgreSQL CTE that itself writes, are now database writes on the table they
-  change, so their tools start unselected. `WITH ... SELECT` is still a read, and
-  a `WITH` statement that can't be followed is reported as unclassified. This
-  covers every analyzer that uses the shared SQL classifier.
 - **A filterable column named `limit` is refused at startup** (#311): `limit` is
   also the row-limit argument of `select_<table>`, so the filter was ignored and
   the tool returned unfiltered rows. Listing it in a table's `filterable_columns`
   now raises an `AdapterError` naming the table. The column can still be read and
   inserted, and a named query can filter on it.
-- **`analyze` URL userinfo** (#278): Remove userinfo from recorded absolute
-  URL effect details before building `analysis.json`, `report.html`, AI
-  request structure, or tool descriptions used by `generate`.
-- **`init --scan-only` SOAP WSDL URLs** (#281): Remove userinfo from detected
-  absolute WSDL URLs in generated YAML and HTML. Configure SOAP
-  authentication separately when the WSDL requires it.
 
 ## [0.11.0] - 2026-12-22
 
@@ -169,13 +80,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   operations, history, vread, referenced definitions, and Bundle link
   traversal are never emitted. Live discovery fetches only `/metadata`, and
   generated REST configs use `application/fhir+json` while keeping writes off.
-- **Classic ASP analyzer** (#74): `legacy2mcp analyze` scans `.asp` and `.inc`
-  files offline using a dependency-free VBScript `<% %>` tokenizer (nothing is
-  compiled or executed). Maps each `.asp` page as an HTTP route (`POST` when
-  reading `Request.Form`, `GET` otherwise), extracts `Request.QueryString` and
-  `Request.Form` inputs, follows `#include` directives to resolve shared `.inc`
-  helpers, and detects ADO `Conn.Execute` / `Recordset` SQL, `CDO.Message.Send`,
-  `MSXML2.ServerXMLHTTP`, and `Scripting.FileSystemObject` side effects.
 - **Perl analyzer** (#72): `legacy2mcp analyze` reads Perl codebases offline with
   `tree-sitter-perl`. Entry points come from CGI scripts (one route at the
   file's own path, `POST` when it reads form data), Mojolicious::Lite routes,

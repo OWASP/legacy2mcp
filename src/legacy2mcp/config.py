@@ -240,12 +240,31 @@ class SoapAdapterSettings(BaseModel):
     auth: SoapAuthConfig = Field(default_factory=NoAuthConfig)
     tls: SoapTlsSettings | None = None
     wsse: SoapWsseSettings = Field(default_factory=SoapWsseSettings)
+    # Which operations are candidates for exposure at all (#241):
+    # "heuristic" (the default, and the behaviour before this setting
+    # existed) considers every operation in the WSDL, narrowed by
+    # include_operations when that list is non-empty; "allowlist"
+    # considers only the exact, case-sensitive names in
+    # include_operations. Either way the allowlist only narrows:
+    # exclude_operations is a veto, and a write-looking operation still
+    # needs allow_write_operations below.
+    operation_policy: Literal["heuristic", "allowlist"] = "heuristic"
     include_operations: list[str] | None = None
     exclude_operations: list[str] = Field(default_factory=list)
     # Safety default: SOAP operations that look like writes (Create/Update/
     # Delete/Cancel/...) require this flag before they're exposed at all.
     allow_write_operations: bool = False
     timeout_seconds: float = 15.0
+
+    @model_validator(mode="after")
+    def _allowlist_needs_include_operations(self) -> SoapAdapterSettings:
+        if self.operation_policy == "allowlist" and not self.include_operations:
+            raise ValueError(
+                "operation_policy: allowlist requires a non-empty include_operations "
+                "list naming exactly the operations to expose; add the operation "
+                "names, or use operation_policy: heuristic."
+            )
+        return self
 
     @field_validator("service_address")
     @classmethod
@@ -1193,106 +1212,6 @@ class MqttAdapterSettings(BaseModel):
         return value
 
 
-_OPCUA_NODE_ID_RE = re.compile(r"^(?:ns=\d+;|nsu=[^;]+;)?[isgb]=.+$", re.DOTALL)
-
-
-class OpcUaNodeSettings(BaseModel):
-    """One allowlisted OPC UA variable. The LLM never names a node: each
-    entry becomes a fixed `read_<name>` tool bound to its node id."""
-
-    model_config = {"extra": "forbid"}
-
-    # The tool-name suffix (`boiler-temp` -> `read_boiler_temp`).
-    name: str = Field(min_length=1, pattern=r"^[A-Za-z0-9_-]+$")
-    # Standard OPC UA node id text: `ns=2;s=Boiler1.Temperature`, `i=2258`,
-    # or `nsu=<namespace uri>;s=...`. Checked again by asyncua at call time.
-    node_id: str = Field(min_length=1)
-    description: str = ""
-    # Engineering unit, passed through to the result so the model sees it.
-    unit: str = ""
-    # Optional linear scaling for raw counts: value * scale + offset. The raw
-    # value is returned next to the scaled one.
-    scale: float | None = None
-    offset: float | None = None
-
-    @model_validator(mode="after")
-    def _check_node_id(self) -> OpcUaNodeSettings:
-        if not _OPCUA_NODE_ID_RE.match(self.node_id):
-            raise ValueError(
-                f"node_id '{self.node_id}' is not an OPC UA node id "
-                "(expected e.g. 'ns=2;s=Boiler1.Temperature' or 'i=2258')."
-            )
-        return self
-
-
-class OpcUaAdapterSettings(BaseModel):
-    """Read-only access to allowlisted OPC UA variables. There is no write
-    path in this version: unknown keys such as allow_write_operations are
-    rejected rather than silently ignored."""
-
-    model_config = {"extra": "forbid"}
-
-    # Names the environment variable holding the endpoint URL
-    # (opc.tcp://[user:pass@]host:port[/path]) -- never the URL itself.
-    url_env: str = Field(min_length=1)
-    # "None" means no message security. Any other policy needs a client
-    # certificate and key, each named by an environment variable holding a
-    # file path; server_cert_env optionally pins the server's certificate.
-    security_policy: Literal[
-        "None", "Basic256Sha256", "Aes128_Sha256_RsaOaep", "Aes256_Sha256_RsaPss"
-    ] = "None"
-    security_mode: Literal["Sign", "SignAndEncrypt"] = "SignAndEncrypt"
-    client_cert_env: str | None = None
-    client_key_env: str | None = None
-    server_cert_env: str | None = None
-    # A username and password in the URL are refused over an unsecured
-    # channel (security_policy "None"), where they'd cross the network in
-    # the clear. Set this only for a lab or an isolated network.
-    allow_insecure_credentials: bool = False
-    # Covers the whole call: connect, secure channel, session, read, close.
-    timeout_seconds: float = Field(default=5.0, gt=0, le=60)
-    nodes: list[OpcUaNodeSettings] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _check(self) -> OpcUaAdapterSettings:
-        has_cert = self.client_cert_env is not None or self.client_key_env is not None
-        if self.security_policy == "None":
-            if has_cert or self.server_cert_env is not None:
-                raise ValueError(
-                    "client_cert_env, client_key_env and server_cert_env need a security_policy other than 'None'."
-                )
-        elif self.client_cert_env is None or self.client_key_env is None:
-            raise ValueError(
-                f"security_policy '{self.security_policy}' needs client_cert_env and client_key_env."
-            )
-        seen: dict[str, str] = {}
-        for node in self.nodes:
-            suffix = queue_tool_suffix(node.name)
-            if suffix in seen:
-                raise ValueError(
-                    f"nodes: '{seen[suffix]}' and '{node.name}' would get the same tool name ('{suffix}')."
-                )
-            seen[suffix] = node.name
-        return self
-
-    def resolve_url(self) -> str:
-        value = os.environ.get(self.url_env)
-        if not value:
-            raise ValueError(
-                f"Environment variable '{self.url_env}' is not set (required for the OPC UA endpoint URL)."
-            )
-        return value
-
-    def resolve_file(self, env_name: str | None) -> str | None:
-        """The path held by `env_name`, or None when it isn't configured."""
-        if env_name is None:
-            return None
-        value = os.environ.get(env_name)
-        if not value:
-            raise ValueError(f"Environment variable '{env_name}' is not set (required for OPC UA security).")
-        return value
-
-
 _REDIS_PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 # Generated tools add these arguments themselves, so a placeholder with one of
@@ -1679,156 +1598,6 @@ class EdiAdapterSettings(BaseModel):
             if folder.name in seen:
                 raise ValueError(f"folders: duplicate folder name '{folder.name}'.")
             seen.add(folder.name)
-        return self
-
-
-ISO8583_DEFAULT_SENSITIVE_FIELDS = frozenset({"2", "35", "36", "45", "52", "55"})
-_ISO8583_SPEC_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
-_ISO8583_FIELD_ID_RE = re.compile(r"^[1-9][0-9]{0,2}$")
-
-
-class Iso8583SpecSettings(BaseModel):
-    """One allowlisted local ISO 8583 spec file.
-
-    The spec name is what the model supplies in the ``decode_message`` tool;
-    the path never comes from a tool call. The file itself carries the
-    pyiso8583 field table plus optional length-prefix and sensitive-field
-    metadata, and is read and validated when the adapter is built.
-    """
-
-    model_config = {"extra": "forbid"}
-
-    name: str = Field(min_length=1)
-    path: str = Field(min_length=1)
-    description: str = ""
-
-    @field_validator("name")
-    @classmethod
-    def _valid_name(cls, value: str) -> str:
-        stripped = value.strip()
-        if not _ISO8583_SPEC_NAME_RE.fullmatch(stripped):
-            raise ValueError(
-                "spec name must start with a letter or digit and use only "
-                "letters, digits, '_', '.' and '-'"
-            )
-        return stripped
-
-    @field_validator("path")
-    @classmethod
-    def _local_path(cls, value: str) -> str:
-        stripped = value.strip()
-        if not stripped or "://" in stripped:
-            raise ValueError("spec path must be a local file path, not a URL")
-        if "\x00" in stripped:
-            raise ValueError("spec path must not contain a NUL character")
-        try:
-            Path(stripped).expanduser()
-        except RuntimeError as exc:
-            raise ValueError("spec path home directory could not be resolved") from exc
-        return stripped
-
-
-class Iso8583AdapterSettings(BaseModel):
-    """Configuration for the read-only ISO 8583 capture decoder."""
-
-    model_config = {"extra": "forbid"}
-
-    # Kept for the adapter convention; no write tools are implemented.
-    allow_write_operations: bool = False
-    timeout_seconds: float = Field(default=5.0, gt=0)
-    # Bound the raw message bytes accepted from a caller.
-    max_message_bytes: int = Field(default=4096, ge=1, le=1_048_576)
-    # Bound spec files read from disk.
-    max_spec_bytes: int = Field(default=1_048_576, ge=1, le=16_777_216)
-    # Extra field numbers to mask; only extends the built-in + spec lists.
-    sensitive_fields: list[str] = Field(default_factory=list)
-    specs: list[Iso8583SpecSettings] = Field(min_length=1)
-
-    @field_validator("sensitive_fields", mode="before")
-    @classmethod
-    def _normalize_sensitive_fields(cls, values: Any) -> list[str]:
-        if values is None:
-            return []
-        if not isinstance(values, (list, tuple, set)):
-            raise ValueError("sensitive_fields must be a list of ISO 8583 field numbers")
-        normalized: list[str] = []
-        for value in values:
-            field = str(value).strip()
-            if not _ISO8583_FIELD_ID_RE.fullmatch(field):
-                raise ValueError(
-                    f"sensitive_fields entry '{value}' must be an ISO 8583 field number"
-                )
-            normalized.append(field)
-        return list(dict.fromkeys(normalized))
-
-    @model_validator(mode="after")
-    def _distinct_specs(self) -> Iso8583AdapterSettings:
-        seen: set[str] = set()
-        for spec in self.specs:
-            if spec.name in seen:
-                raise ValueError(f"specs: duplicate spec name '{spec.name}'.")
-            seen.add(spec.name)
-        return self
-
-
-class SwiftMtFolderSettings(BaseModel):
-    """One explicitly allowlisted folder holding SWIFT MT files."""
-
-    model_config = {"extra": "forbid"}
-
-    name: str = Field(min_length=1)
-    path: str = Field(min_length=1)
-    # Other files in a shared drop folder are never opened.
-    extensions: list[str] = Field(default_factory=lambda: [".fin", ".mt", ".sta", ".txt"], min_length=1)
-    encoding: str | None = None  # None: UTF-8, else latin-1
-    description: str = ""
-
-    @field_validator("name", "path")
-    @classmethod
-    def _non_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("value must not be blank.")
-        return value.strip()
-
-    @field_validator("extensions")
-    @classmethod
-    def _normalize_extensions(cls, values: list[str]) -> list[str]:
-        cleaned = [value.strip().lower().removeprefix(".") for value in values]
-        if not all(cleaned):
-            raise ValueError("extensions entries must not be blank.")
-        return [f".{value}" for value in cleaned]
-
-    @field_validator("encoding")
-    @classmethod
-    def _valid_encoding(cls, value: str | None) -> str | None:
-        if value is not None:
-            try:
-                "a".encode(value)
-            except (LookupError, ValueError) as exc:
-                raise ValueError(f"unknown text encoding '{value}'.") from exc
-        return value
-
-
-class SwiftMtAdapterSettings(BaseModel):
-    """Configuration for the read-only SWIFT MT adapter."""
-
-    model_config = {"extra": "forbid"}
-
-    folders: list[SwiftMtFolderSettings] = Field(min_length=1)
-    # The adapter has nothing that writes or sends, so turning this on is a mistake.
-    allow_write_operations: Literal[False] = False
-    mask_accounts: bool = True
-    max_file_bytes: int = Field(default=1_048_576, gt=0)
-    max_list_results: int = Field(default=100, gt=0)
-    max_scan_files: int = Field(default=500, gt=0)
-    max_entries: int = Field(default=500, gt=0)
-
-    @model_validator(mode="after")
-    def _distinct_folders(self) -> SwiftMtAdapterSettings:
-        names = [folder.name for folder in self.folders]
-        for name in names:
-            if names.count(name) > 1:
-                raise ValueError(f"folders: duplicate folder name '{name}'.")
         return self
 
 
@@ -2341,13 +2110,22 @@ class AdapterConfig(BaseModel):
         "mqtt",
         "hl7",
         "grpc",
-        "opcua",
-        "swift_mt",
-        "iso8583",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
     authorization: AdapterAuthorizationConfig | None = None
+
+    @model_validator(mode="after")
+    def _soap_config_is_valid_at_load(self) -> AdapterConfig:
+        # A SOAP adapter's settings are pure config (secrets are *_env
+        # names, resolved later), so validate them when the config loads
+        # rather than when the adapter is built: an
+        # `operation_policy: allowlist` with no include_operations (#241)
+        # is a config error the operator should see from `inspect`/`run`
+        # immediately, not a server that starts with no tools.
+        if self.type == "soap":
+            SoapAdapterSettings.model_validate(self.config)
+        return self
 
     def soap_settings(self) -> SoapAdapterSettings:
         if self.type != "soap":
@@ -2405,16 +2183,6 @@ class AdapterConfig(BaseModel):
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'edi'.")
         return EdiAdapterSettings.model_validate(self.config)
 
-    def swift_mt_settings(self) -> SwiftMtAdapterSettings:
-        if self.type != "swift_mt":
-            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'swift_mt'.")
-        return SwiftMtAdapterSettings.model_validate(self.config)
-
-    def iso8583_settings(self) -> Iso8583AdapterSettings:
-        if self.type != "iso8583":
-            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'iso8583'.")
-        return Iso8583AdapterSettings.model_validate(self.config)
-
     def mongodb_settings(self) -> MongoAdapterSettings:
         if self.type != "mongodb":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mongodb'.")
@@ -2433,11 +2201,6 @@ class AdapterConfig(BaseModel):
         if self.type != "grpc":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'grpc'.")
         return GrpcAdapterSettings.model_validate(self.config)
-
-    def opcua_settings(self) -> OpcUaAdapterSettings:
-        if self.type != "opcua":
-            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'opcua'.")
-        return OpcUaAdapterSettings.model_validate(self.config)
 
 
 class AuditConfig(BaseModel):
@@ -2633,31 +2396,6 @@ def load_config(path: str) -> Legacy2McpConfig:
                     and not Path(d_val).is_absolute()
                 ):
                     adapter.config["descriptor_set"] = str((config_dir / d_val).resolve())
-            if adapter.type == "iso8583":
-                specs = adapter.config.get("specs")
-                if isinstance(specs, list):
-                    for spec in specs:
-                        if not isinstance(spec, dict):
-                            continue
-                        p_val = spec.get("path")
-                        if not isinstance(p_val, str) or not p_val:
-                            continue
-                        stripped = p_val.strip()
-                        # Leave URLs and NULs for Iso8583SpecSettings to reject
-                        # with its own message; expand ~ like the adapter does.
-                        if not stripped or "://" in stripped or "\x00" in stripped:
-                            continue
-                        try:
-                            expanded = Path(stripped).expanduser()
-                        except RuntimeError as exc:
-                            raise ConfigError(
-                                f"config file '{path}' is invalid: adapter '{adapter.id}': "
-                                "spec path home directory could not be resolved."
-                            ) from exc
-                        if not expanded.is_absolute():
-                            spec["path"] = str((config_dir / expanded).resolve())
-                        else:
-                            spec["path"] = str(expanded)
         return cfg
     except ValidationError as exc:
         problems = "; ".join(

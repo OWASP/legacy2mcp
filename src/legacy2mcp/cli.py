@@ -11,7 +11,8 @@ import sys
 from pathlib import Path
 
 from legacy2mcp import client_snippet, webui
-from legacy2mcp.config import ConfigError, Legacy2McpConfig, load_config
+from legacy2mcp.adapters.soap_adapter import HIDDEN_REASON_LABELS, SoapAdapter
+from legacy2mcp.config import ConfigError, Legacy2McpConfig, SoapAdapterSettings, load_config
 from legacy2mcp.discovery import (
     classify,
     dbtables,
@@ -32,7 +33,7 @@ from legacy2mcp.discovery.llm import DEFAULT_BASE_URL, DEFAULT_MODEL, OpenAiLlmC
 from legacy2mcp.discovery.repo import RepoError
 from legacy2mcp.discovery.scan import ScanResult, SoapFinding
 from legacy2mcp.install_skill import install_skill
-from legacy2mcp.server import Legacy2McpApp
+from legacy2mcp.server import Legacy2McpApp, NoToolsError
 
 
 def _load_config_or_exit(path: str) -> Legacy2McpConfig:
@@ -51,7 +52,11 @@ def _cmd_run(args: argparse.Namespace) -> None:
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
     )
     config = _load_config_or_exit(args.config)
-    app = Legacy2McpApp(config)
+    try:
+        app = Legacy2McpApp(config)
+    except NoToolsError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     try:
         if config.server.transport == "http":
@@ -80,12 +85,49 @@ def _run_http(app: Legacy2McpApp, config) -> None:
     asyncio.run(app.run_http())
 
 
+def _print_soap_operation_reports(app: Legacy2McpApp) -> None:
+    """Per-SOAP-adapter exposed/hidden operation report on stderr (#241),
+    leaving stdout as the tools JSON it has always been. Hidden
+    operations are grouped by reason, and include_operations names
+    matching no operation are warned about by name."""
+    for adapter in getattr(app, "_adapters", {}).values():
+        operation_report = getattr(adapter, "operation_report", None)
+        if not callable(operation_report):
+            continue
+        report = operation_report()
+        exposed = report["exposed"]
+        hidden = report["hidden"]
+        hidden_count = sum(len(names) for names in hidden.values())
+        print(
+            f"SOAP adapter '{report['adapter_id']}' operations "
+            f"(operation_policy: {report['operation_policy']}): "
+            f"{len(exposed)} exposed, {hidden_count} hidden",
+            file=sys.stderr,
+        )
+        print(f"  exposed: {', '.join(exposed) or 'none'}", file=sys.stderr)
+        for reason, label in HIDDEN_REASON_LABELS.items():
+            names = hidden.get(reason) or []
+            if names:
+                print(f"  hidden ({label}): {', '.join(names)}", file=sys.stderr)
+        for name in report["unmatched_include_operations"]:
+            print(
+                f"  warning: include_operations name '{name}' matches no operation "
+                "in the WSDL (names are case-sensitive); it exposes nothing.",
+                file=sys.stderr,
+            )
+
+
 def _cmd_inspect(args: argparse.Namespace) -> None:
-    """Dry-run: load config, discover tools, print them as JSON. No MCP transport."""
+    """Dry-run: load config, discover tools, print them as JSON. No MCP transport.
+
+    Inspect always succeeds when the config and WSDL load, even with zero
+    tools (#241) -- reporting that state is its job; only `run` refuses
+    to start a server with nothing to serve."""
     logging.basicConfig(level=logging.WARNING)
     config = _load_config_or_exit(args.config)
-    app = Legacy2McpApp(config)
+    app = Legacy2McpApp(config, require_tools=False)
     try:
+        _print_soap_operation_reports(app)
         tools = [
             {
                 "name": tool_def.name,
@@ -473,21 +515,20 @@ def _serve_demo(
     standalone chat.html pointing at it (see webui.render_page()), print
     a ready-to-paste MCP client connection snippet when there's a real
     config path to point it at, open a browser, and block until Ctrl+C."""
-    app = Legacy2McpApp(app_config)
+    try:
+        app = Legacy2McpApp(app_config)
+    except NoToolsError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
     try:
         server = webui.start_server(app, host=host, port=port)
-    except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        app.close()
-        sys.exit(1)
     except OSError as exc:
         print(f"error: couldn't bind {host}:{port} ({exc}). Try a different --port.", file=sys.stderr)
         app.close()
         sys.exit(1)
 
     base_url = f"http://{server.server_address[0]}:{server.server_address[1]}"
-    # The saved page carries this session's token; it stops working when the server stops.
-    out_path = generate.write_config(chat_out, webui.render_page(base_url, server.chat_token))
+    out_path = generate.write_config(chat_out, webui.render_page(base_url))
     print(f"Wrote {out_path} -- a standalone chat page pointing at {base_url}.", file=sys.stderr)
     print("This command has to keep running for that page to work (Ctrl+C to stop).", file=sys.stderr)
 
@@ -645,6 +686,31 @@ def _warn_if_git_unignored(auth_path: Path) -> None:
     )
 
 
+def _introspect_soap_operations(
+    wsdl_url: str, auth_file_path: str | None
+) -> list[str] | None:
+    """Operation names from a user-supplied WSDL, so `init` can pre-fill
+    the allowlist (#241). Only ever called for a WSDL the user named
+    directly -- a URL found by scanning a repo is not fetched. Returns
+    None (with a warning) when the WSDL cannot be read; the generated
+    config then falls back to the heuristic policy."""
+    settings: dict = {"wsdl_url": wsdl_url, "timeout_seconds": 10.0}
+    if auth_file_path is not None:
+        settings["auth"] = {"type": "oauth2", "file": auth_file_path}
+    adapter = SoapAdapter("legacy", SoapAdapterSettings.model_validate(settings))
+    try:
+        return adapter.operation_names()
+    except Exception as exc:
+        print(
+            f"warning: could not list operations from the WSDL ({exc}); "
+            "the generated config will not have a pre-filled allowlist.",
+            file=sys.stderr,
+        )
+        return None
+    finally:
+        adapter.close()
+
+
 def _cmd_init(args: argparse.Namespace) -> None:
     """Point legacy2mcp at a WSDL URL, a REST API URL, a website, or a
     GitHub repo / local path, and write a starter config.yaml. The
@@ -725,8 +791,10 @@ def _cmd_init(args: argparse.Namespace) -> None:
     cloned_path = None
     try:
         if kind == "wsdl":
+            operations = _introspect_soap_operations(value, auth_file_path)
             config, todos = classify.build_config(
-                ScanResult(soap=SoapFinding(wsdl_url=value, file="user-provided WSDL URL"))
+                ScanResult(soap=SoapFinding(wsdl_url=value, file="user-provided WSDL URL")),
+                soap_operations=operations,
             )
             if auth_file_path is not None:
                 config["adapters"][0]["config"]["auth"] = {
@@ -800,6 +868,14 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
             scan_result = scan.scan_repo(source)
             config, todos = classify.build_config(scan_result, llm=llm)
+
+        # Console warning for the SOAP heuristic fallback (#241): zero
+        # read-looking operations, or operations that could not be
+        # listed. The same state is a TODO in the generated file.
+        for adapter in config.get("adapters", []):
+            policy_warning = adapter.get("config", {}).get("_soap_policy_warning")
+            if policy_warning:
+                print(f"warning: {policy_warning}", file=sys.stderr)
 
         text = generate.render_yaml(config, source_label, todos)
         out_path = generate.write_config(args.out, text)
@@ -1061,7 +1137,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     discover_parser.add_argument("--no-write-config", action="store_true", help="Don't write a config.yaml at all.")
     discover_parser.add_argument("--chat-out", default="./chat.html", help="Where to save the standalone chat page.")
-    discover_parser.add_argument("--host", default="127.0.0.1", help="Loopback host to bind the local demo server to (127.0.0.1 or localhost only).")
+    discover_parser.add_argument("--host", default="127.0.0.1", help="Host to bind the local demo server to.")
     discover_parser.add_argument("--port", type=int, default=8787, help="Port to bind the local demo server to.")
     discover_parser.add_argument(
         "--no-open", action="store_true", help="Don't open chat.html in a browser automatically."
@@ -1168,7 +1244,7 @@ def main(argv: list[str] | None = None) -> None:
     demo_parser.add_argument(
         "--no-write-config", action="store_true", help="--from-contract only: don't write a config.yaml at all."
     )
-    demo_parser.add_argument("--host", default="127.0.0.1", help="Loopback host to bind the local server to (127.0.0.1 or localhost only).")
+    demo_parser.add_argument("--host", default="127.0.0.1", help="Host to bind the local server to.")
     demo_parser.add_argument("--port", type=int, default=8787, help="Port to bind the local server to.")
     demo_parser.add_argument("--no-open", action="store_true", help="Don't open chat.html in a browser automatically.")
     demo_parser.set_defaults(func=_cmd_demo)
