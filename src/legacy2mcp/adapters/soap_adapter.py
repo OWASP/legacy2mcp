@@ -15,8 +15,13 @@ Safety defaults:
     read-only by default, matching the "no arbitrary writes without
     an explicit opt-in" posture the rest of legacy2mcp uses for DB
     access (see docs/roadmap.md for the DB adapter's own allowlist).
-  - `include_operations` / `exclude_operations` give an explicit
-    allowlist/denylist on top of that.
+  - `operation_policy` (#241) decides which operations are candidates
+    at all: `heuristic` (default) considers every operation, narrowed
+    by a non-empty `include_operations`; `allowlist` considers only
+    the exact, case-sensitive `include_operations` names. The allowlist
+    only narrows -- `exclude_operations` is a veto in both modes, and a
+    listed write-looking operation still needs
+    `allow_write_operations: true`.
   - SOAP faults are caught and re-raised as AdapterError with the
     fault string, never as a raw stack trace leaking transport
     internals to the caller.
@@ -36,7 +41,6 @@ from urllib.parse import urljoin, urlparse
 import zeep
 from zeep.exceptions import Fault, TransportError
 from zeep.helpers import serialize_object
-from zeep.loader import parse_xml
 from zeep.proxy import ServiceProxy
 from zeep.transports import Transport
 from zeep.wsdl.bindings.soap import SoapBinding
@@ -44,10 +48,19 @@ from zeep.wsdl.bindings.soap import SoapBinding
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
 from legacy2mcp.config import BasicAuthConfig, OAuth2AuthConfig, SoapAdapterSettings
 from legacy2mcp.discovery.heuristics import looks_like_write as _looks_like_write
-from legacy2mcp.schema.xsd_enumerations import XsdEnumerations
 from legacy2mcp.schema.xsd_to_jsonschema import operation_input_schema, operation_output_schema
 
 logger = logging.getLogger("legacy2mcp.soap")
+
+# Why an operation is not exposed, as reported by `inspect` (#241). The
+# keys are stable identifiers; the labels are what the CLI prints.
+HIDDEN_REASON_LABELS = {
+    "excluded": "excluded by exclude_operations",
+    "not_in_allowlist": "not in allowlist",
+    "not_in_include_operations": "not in include_operations",
+    "write_looking": "write-looking, allow_write_operations is false",
+    "not_exposed": "could not be exposed (see warnings above)",
+}
 
 
 class _OrderedWssePlugins(list[Any]):
@@ -140,7 +153,11 @@ class SoapAdapter(BaseAdapter):
         self._tool_index: dict[str, tuple[str, str, str, str | None]] = {}
         # (service_name, port_name) -> ServiceProxy bound to service_address
         self._service_overrides: dict[tuple[str, str], Any] = {}
-        self._enumerations = XsdEnumerations()
+        # Operation names seen in the WSDL (deduplicated, WSDL order) and
+        # the subset discover_tools() actually exposed; both feed the
+        # `inspect` report (#241). None until the WSDL has been read.
+        self._operation_names: list[str] | None = None
+        self._exposed_operations: list[str] | None = None
 
     def _get_client(self) -> zeep.Client:
         if self._client is not None:
@@ -196,24 +213,11 @@ class SoapAdapter(BaseAdapter):
                     return response
 
                 transport.post_xml = post_xml_with_signed_response_required
-            # zeep drops enumeration values while parsing, so keep the documents
-            # it loads (the WSDL and every import) to read them from.
-            documents: list[bytes] = []
-            original_load = transport.load
-
-            def load_and_keep(url: str) -> bytes:
-                content = original_load(url)
-                documents.append(content)
-                return content
-
-            transport.load = load_and_keep
             client = zeep.Client(
                 self.settings.wsdl_url,
                 transport=transport,
                 wsse=self._build_wsse(),
             )
-            transport.load = original_load
-            enumerations = XsdEnumerations(parse_xml(doc, transport) for doc in documents)
             self._validate_password_text_service_urls(client)
             overrides = self._build_service_overrides(client)
         except Exception:
@@ -224,7 +228,6 @@ class SoapAdapter(BaseAdapter):
         self._session = session
         self._client = client
         self._service_overrides = overrides
-        self._enumerations = enumerations
         return self._client
 
     def _build_service_overrides(self, client: zeep.Client) -> dict[tuple[str, str], Any]:
@@ -668,21 +671,37 @@ class SoapAdapter(BaseAdapter):
     def _tool_name(self, operation_name: str) -> str:
         return f"{self.adapter_id}_{operation_name}"
 
-    def _operation_is_enabled(self, operation_name: str) -> bool:
-        include = self.settings.include_operations
-        if include and operation_name not in include:
-            return False
+    def _hidden_reason(self, operation_name: str) -> str | None:
+        """Why `operation_name` is not exposed, or None if it is (#241).
+
+        Order matters when several rules apply: an explicit
+        exclude_operations veto is reported first, then the candidate
+        gate (allowlist / include list), then the write check -- so a
+        listed write-looking operation with writes off reports the write
+        check, and an unlisted one reports the allowlist.
+        """
         if operation_name in self.settings.exclude_operations:
-            return False
-        return not (
-            _looks_like_write(operation_name)
-            and not self.settings.allow_write_operations
-        )
+            return "excluded"
+        include = self.settings.include_operations
+        if self.settings.operation_policy == "allowlist":
+            # Exact, case-sensitive match only: a differently-cased name
+            # is a different operation as far as the WSDL is concerned,
+            # and silently folding case could expose the wrong one.
+            if operation_name not in (include or []):
+                return "not_in_allowlist"
+        elif include and operation_name not in include:
+            return "not_in_include_operations"
+        if _looks_like_write(operation_name) and not self.settings.allow_write_operations:
+            return "write_looking"
+        return None
 
-    def discover_tools(self) -> list[ToolDefinition]:
-        client = self._get_client()
-        tools: list[ToolDefinition] = []
+    def _operation_is_enabled(self, operation_name: str) -> bool:
+        return self._hidden_reason(operation_name) is None
 
+    def _iter_operations(self, client: zeep.Client):
+        """(service_name, port_name, port, operation_name, operation) for
+        every operation on every port, skipping non-SOAP bindings when
+        WS-Security is configured (Zeep's HTTP bindings bypass it)."""
         for service_name, service in client.wsdl.services.items():
             for port_name, port in service.ports.items():
                 binding = port.binding
@@ -696,84 +715,151 @@ class SoapAdapter(BaseAdapter):
                     continue
                 operations = getattr(binding, "_operations", {})
                 for op_name, operation in operations.items():
-                    if not self._operation_is_enabled(op_name):
-                        if (
-                            _looks_like_write(op_name)
-                            and not self.settings.allow_write_operations
-                        ):
-                            logger.info(
-                                "Skipping SOAP operation '%s' on adapter '%s': looks like a "
-                                "write operation and allow_write_operations is false.",
-                                op_name,
-                                self.adapter_id,
-                            )
-                        continue
+                    yield service_name, port_name, port, op_name, operation
 
-                    tool_name = self._tool_name(op_name)
-                    if tool_name in self._tool_index:
-                        # Common for ASMX/WCF services: the same operation exposed on
-                        # multiple bindings of one service (e.g. a SOAP 1.1 port and a
-                        # SOAP 1.2 port with identical operations). Same operation, same
-                        # schema either way -- keep the first port seen rather than
-                        # registering (and colliding on) a second tool for it.
-                        logger.info(
-                            "Operation '%s' already exposed as tool '%s' via another port "
-                            "on service '%s'; skipping the '%s' port's copy.",
-                            op_name,
-                            tool_name,
-                            service_name,
-                            port_name,
-                        )
-                        continue
+    def operation_names(self) -> list[str]:
+        """Every operation name in the WSDL, deduplicated across ports
+        (the same operation on a SOAP 1.1 and a SOAP 1.2 port is one
+        operation), in WSDL order."""
+        if self._operation_names is None:
+            names: list[str] = []
+            for _, _, _, op_name, _ in self._iter_operations(self._get_client()):
+                if op_name not in names:
+                    names.append(op_name)
+            self._operation_names = names
+        return list(self._operation_names)
 
-                    try:
-                        input_schema = operation_input_schema(operation, self._enumerations)
-                        output_schema = operation_output_schema(operation, self._enumerations)
-                    except Exception as exc:  # pragma: no cover - defensive
-                        logger.warning(
-                            "Skipping SOAP operation '%s': failed to build schema (%s)",
-                            op_name,
-                            exc,
-                        )
-                        continue
+    def unmatched_include_operations(self) -> list[str]:
+        """include_operations names that match no operation in the WSDL,
+        compared exactly (case-sensitive). A typo here would otherwise
+        silently expose nothing for that entry."""
+        known = set(self.operation_names())
+        unmatched: list[str] = []
+        for name in self.settings.include_operations or []:
+            if name not in known and name not in unmatched:
+                unmatched.append(name)
+        return unmatched
 
-                    doc = (operation.__doc__ or "").strip()
-                    description = (
-                        f"SOAP operation '{op_name}' on service '{service_name}' "
-                        f"(adapter: {self.adapter_id})."
+    def operation_report(self) -> dict[str, Any]:
+        """Exposed operations plus hidden ones grouped by reason, for
+        `legacy2mcp inspect` (#241). Exposed means discover_tools()
+        actually produced a tool when it has run; before that it is the
+        set the policy enables."""
+        names = self.operation_names()
+        if self._exposed_operations is not None:
+            exposed = list(self._exposed_operations)
+        else:
+            exposed = [name for name in names if self._operation_is_enabled(name)]
+        hidden: dict[str, list[str]] = {reason: [] for reason in HIDDEN_REASON_LABELS}
+        for name in names:
+            if name not in exposed:
+                hidden[self._hidden_reason(name) or "not_exposed"].append(name)
+        return {
+            "adapter_id": self.adapter_id,
+            "operation_policy": self.settings.operation_policy,
+            "exposed": exposed,
+            "hidden": hidden,
+            "unmatched_include_operations": self.unmatched_include_operations(),
+        }
+
+    def discover_tools(self) -> list[ToolDefinition]:
+        client = self._get_client()
+        tools: list[ToolDefinition] = []
+        names: list[str] = []
+        exposed: list[str] = []
+
+        for service_name, port_name, port, op_name, operation in self._iter_operations(client):
+            if op_name not in names:
+                names.append(op_name)
+            reason = self._hidden_reason(op_name)
+            if reason is not None:
+                if reason == "write_looking":
+                    logger.info(
+                        "Skipping SOAP operation '%s' on adapter '%s': looks like a "
+                        "write operation and allow_write_operations is false.",
+                        op_name,
+                        self.adapter_id,
                     )
-                    if doc and "Represent's an operation" not in doc:
-                        description += f" {doc}"
+                continue
 
-                    # zeep unwraps a response with exactly one field to a bare
-                    # scalar. Remember that field's name so invoke() can put
-                    # it back into a {field_name: value} shape matching
-                    # output_schema, rather than silently returning a bare
-                    # scalar the caller has no name for.
-                    output_props = output_schema.get("properties") if isinstance(output_schema, dict) else None
-                    single_output_field = (
-                        next(iter(output_props)) if output_props and len(output_props) == 1 else None
-                    )
+            tool_name = self._tool_name(op_name)
+            if tool_name in self._tool_index:
+                # Common for ASMX/WCF services: the same operation exposed on
+                # multiple bindings of one service (e.g. a SOAP 1.1 port and a
+                # SOAP 1.2 port with identical operations). Same operation, same
+                # schema either way -- keep the first port seen rather than
+                # registering (and colliding on) a second tool for it.
+                logger.info(
+                    "Operation '%s' already exposed as tool '%s' via another port "
+                    "on service '%s'; skipping the '%s' port's copy.",
+                    op_name,
+                    tool_name,
+                    service_name,
+                    port_name,
+                )
+                continue
 
-                    tools.append(
-                        ToolDefinition(
-                            name=tool_name,
-                            description=description,
-                            input_schema=input_schema,
-                            output_schema=output_schema,
-                            metadata={
-                                "adapter_type": "soap",
-                                "adapter_id": self.adapter_id,
-                                "wsdl_operation": op_name,
-                                "wsdl_service": service_name,
-                                "wsdl_port": port_name,
-                                "service_address": self._effective_service_address(port),
-                                "single_output_field": single_output_field,
-                            },
-                        )
-                    )
-                    self._tool_index[tool_name] = (service_name, port_name, op_name, single_output_field)
+            try:
+                input_schema = operation_input_schema(operation)
+                output_schema = operation_output_schema(operation)
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.warning(
+                    "Skipping SOAP operation '%s': failed to build schema (%s)",
+                    op_name,
+                    exc,
+                )
+                continue
 
+            doc = (operation.__doc__ or "").strip()
+            description = (
+                f"SOAP operation '{op_name}' on service '{service_name}' "
+                f"(adapter: {self.adapter_id})."
+            )
+            if doc and "Represent's an operation" not in doc:
+                description += f" {doc}"
+
+            # zeep unwraps a response with exactly one field to a bare
+            # scalar. Remember that field's name so invoke() can put
+            # it back into a {field_name: value} shape matching
+            # output_schema, rather than silently returning a bare
+            # scalar the caller has no name for.
+            output_props = output_schema.get("properties") if isinstance(output_schema, dict) else None
+            single_output_field = (
+                next(iter(output_props)) if output_props and len(output_props) == 1 else None
+            )
+
+            tools.append(
+                ToolDefinition(
+                    name=tool_name,
+                    description=description,
+                    input_schema=input_schema,
+                    output_schema=output_schema,
+                    metadata={
+                        "adapter_type": "soap",
+                        "adapter_id": self.adapter_id,
+                        "wsdl_operation": op_name,
+                        "wsdl_service": service_name,
+                        "wsdl_port": port_name,
+                        "service_address": self._effective_service_address(port),
+                        "single_output_field": single_output_field,
+                    },
+                )
+            )
+            self._tool_index[tool_name] = (service_name, port_name, op_name, single_output_field)
+            exposed.append(op_name)
+
+        self._operation_names = names
+        self._exposed_operations = exposed
+        # Startup warning (#241): a listed name matching no operation --
+        # including one that differs only by case -- exposes nothing, and
+        # must not pass silently. `inspect` reports the same names.
+        for name in self.unmatched_include_operations():
+            logger.warning(
+                "SOAP adapter '%s': include_operations name '%s' matches no operation "
+                "in the WSDL (names are case-sensitive); it exposes nothing.",
+                self.adapter_id,
+                name,
+            )
         return tools
 
     async def invoke(self, tool_name: str, arguments: dict[str, Any]) -> Any:
@@ -823,7 +909,6 @@ class SoapAdapter(BaseAdapter):
         if self._session is not None:
             self._session.close()
         self._client = None
-        self._enumerations = XsdEnumerations()
         self._session = None
         self._oauth_auth = None
         self._service_overrides = {}

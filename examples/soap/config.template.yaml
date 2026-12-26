@@ -85,9 +85,14 @@ adapters:
       # the agent genuinely needs to mutate the backend system.
       allow_write_operations: false
 
-      # Explicit allowlist wins over the heuristic. If set, ONLY these
-      # operations are exposed. Recommended for production: enumerate
-      # exactly what the agent may call.
+      # Explicit allowlist: ONLY these exact, case-sensitive operations
+      # are candidates for exposure. Recommended for production:
+      # enumerate exactly what the agent may call. The allowlist only
+      # narrows -- a listed write-looking operation still needs
+      # allow_write_operations: true above, and exclude_operations
+      # below is a veto. Use operation_policy: heuristic (the default
+      # when omitted) to consider every operation instead.
+      operation_policy: allowlist
       include_operations:
         - "GetRecord"
         - "GetRecordDetails"
