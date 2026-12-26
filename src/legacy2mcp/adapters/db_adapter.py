@@ -165,6 +165,15 @@ class DbAdapter(BaseAdapter):
                     f"filterable_columns, because select_{table.name} uses 'limit' for the number of rows. "
                     f"Use a named query under queries: to filter on it."
                 )
+            if filt not in allowed_names:
+                # `filterable_columns` is documented as a subset of `columns`.
+                # Without this check the filter is advertised in the tool schema
+                # from the live DB schema and then rejected by _run_select, so
+                # tools/list offers a column the operator deliberately excluded.
+                raise AdapterError(
+                    f"Table '{table.name}' on adapter '{self.adapter_id}': filterable column "
+                    f"'{filt}' is not in this table's columns allowlist."
+                )
             properties[filt] = sql_type_to_jsonschema(by_name[filt].sql_type)
         properties["limit"] = {"type": "integer", "minimum": 1, "maximum": table.max_rows}
 
