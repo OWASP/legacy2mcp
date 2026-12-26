@@ -153,6 +153,20 @@ def test_filterable_column_named_limit_is_refused(db_path):
     adapter.close()
 
 
+def test_filterable_column_outside_columns_allowlist_is_refused(db_path):
+    table = DbTableSettings.model_validate(
+        {"name": "orders", "columns": ["id"], "filterable_columns": ["status"]}
+    )
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=SqliteTestDialect())
+
+    with pytest.raises(
+        AdapterError,
+        match="'orders' on adapter 'db': filterable column 'status' is not in columns:",
+    ):
+        adapter.discover_tools()
+    adapter.close()
+
+
 @pytest.mark.asyncio
 async def test_column_named_limit_can_still_be_read_and_inserted(db_path):
     _add_accounts_table(db_path)
