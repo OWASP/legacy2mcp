@@ -1,0 +1,1038 @@
+{
+  "schema_version": "1",
+  "project": "delphi_orders",
+  "summary": {
+    "files": 2,
+    "lines": 98,
+    "languages": {
+      "pascal": {
+        "files": 2,
+        "lines": 98
+      }
+    },
+    "frameworks": [
+      "delphi_vcl",
+      "indy",
+      "webbroker"
+    ],
+    "entry_points": 4,
+    "functions": 6,
+    "side_effects": {
+      "db": 4,
+      "email": 1,
+      "file": 2,
+      "http_out": 1
+    },
+    "flows": 4,
+    "risk": {
+      "read_only": 1,
+      "low_risk_write": 2,
+      "high_risk": 1
+    }
+  },
+  "scan": {
+    "included_files": 2,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "OrderForm.pas",
+      "language": "pascal",
+      "name": "OrderForm",
+      "lines": 59,
+      "imports": {
+        "SysUtils": "System.SysUtils",
+        "Classes": "System.Classes",
+        "Forms": "Vcl.Forms",
+        "Client": "FireDAC.Comp.Client",
+        "IdHTTP": "IdHTTP",
+        "IdSMTP": "IdSMTP"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "TOrderForm.btnLoadClick",
+          "line": 24,
+          "end_line": 30,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "q.Open"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "q.Open",
+              "line": 29,
+              "detail": "orders",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "q.Open": 29
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderForm.btnSaveClick",
+          "line": 32,
+          "end_line": 39,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "q.ExecSQL",
+            "q.Post"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "q.ExecSQL",
+              "line": 37,
+              "detail": "orders",
+              "verb": "INSERT"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "q.Post",
+              "line": 38,
+              "detail": "q",
+              "verb": "post"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "q.ExecSQL": 37,
+            "q.Post": 38
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderForm.btnNotifyClick",
+          "line": 41,
+          "end_line": 48,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "OrderForm.TOrderForm.HelperSendReceipt",
+            "fs.WriteBuffer"
+          ],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "TFileStream.Create",
+              "line": 45,
+              "detail": "receipt.txt",
+              "verb": "create"
+            },
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "fs.WriteBuffer",
+              "line": 46,
+              "detail": "fs",
+              "verb": "writebuffer"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "fs.WriteBuffer": 46,
+            "OrderForm.TOrderForm.HelperSendReceipt": 47
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderForm.HelperSendReceipt",
+          "line": 50,
+          "end_line": 57,
+          "params": [
+            {
+              "name": "OrderId",
+              "type": "Integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "http.Post",
+            "smtp.Send"
+          ],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "http.Post",
+              "line": 55,
+              "detail": "https://billing.example.com/webhooks/receipt",
+              "verb": "post"
+            },
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "smtp.Send",
+              "line": 56,
+              "detail": "TIdSMTP",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "http.Post": 55,
+            "smtp.Send": 56
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "TOrderForm",
+          "line": 14,
+          "bases": [
+            "TForm"
+          ],
+          "methods": [
+            "TOrderForm.btnLoadClick",
+            "TOrderForm.btnSaveClick",
+            "TOrderForm.btnNotifyClick",
+            "TOrderForm.HelperSendReceipt"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "OrderWebModule.pas",
+      "language": "pascal",
+      "name": "OrderWebModule",
+      "lines": 39,
+      "imports": {
+        "SysUtils": "System.SysUtils",
+        "Classes": "System.Classes",
+        "HTTPApp": "Web.HTTPApp",
+        "ADODB": "Data.Win.ADODB"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "TOrderWebModule.WebModuleCreate",
+          "line": 20,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderWebModule.CreateOrderAction",
+          "line": 30,
+          "end_line": 37,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Request",
+              "type": "TWebRequest",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Response",
+              "type": "TWebResponse",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Handled",
+              "type": "Boolean",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "q.ExecSQL"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "q.ExecSQL",
+              "line": 36,
+              "detail": "orders",
+              "verb": "INSERT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "q.ExecSQL": 36
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "TOrderWebModule",
+          "line": 12,
+          "bases": [
+            "TWebModule"
+          ],
+          "methods": [
+            "TOrderWebModule.WebModuleCreate",
+            "TOrderWebModule.CreateOrderAction"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "webbroker",
+      "handler": "OrderWebModule.pas::TOrderWebModule.CreateOrderAction",
+      "file": "OrderWebModule.pas",
+      "line": 30,
+      "name": "POST /api/orders",
+      "method": "POST",
+      "path": "/api/orders",
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": "body"
+        },
+        {
+          "name": "Request",
+          "type": "TWebRequest",
+          "required": true,
+          "location": "body"
+        },
+        {
+          "name": "Response",
+          "type": "TWebResponse",
+          "required": true,
+          "location": "body"
+        },
+        {
+          "name": "Handled",
+          "type": "Boolean",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "delphi_vcl",
+      "handler": "OrderForm.pas::TOrderForm.btnLoadClick",
+      "file": "OrderForm.pas",
+      "line": 24,
+      "name": "TOrderForm.btnLoadClick",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "delphi_vcl",
+      "handler": "OrderForm.pas::TOrderForm.btnNotifyClick",
+      "file": "OrderForm.pas",
+      "line": 41,
+      "name": "TOrderForm.btnNotifyClick",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "delphi_vcl",
+      "handler": "OrderForm.pas::TOrderForm.btnSaveClick",
+      "file": "OrderForm.pas",
+      "line": 32,
+      "name": "TOrderForm.btnSaveClick",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "OrderForm.pas::TOrderForm.btnNotifyClick",
+        "target": "OrderForm.pas::TOrderForm.HelperSendReceipt",
+        "kind": "call",
+        "line": 47
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:orders",
+        "kind": "db",
+        "label": "orders"
+      },
+      {
+        "id": "db:q",
+        "kind": "db",
+        "label": "q"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "file:fs",
+        "kind": "file",
+        "label": "fs"
+      },
+      {
+        "id": "file:receipt.txt",
+        "kind": "file",
+        "label": "receipt.txt"
+      },
+      {
+        "id": "http:billing.example.com",
+        "kind": "http_out",
+        "label": "billing.example.com"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "OrderForm.pas::TOrderForm.HelperSendReceipt",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "OrderForm.pas::TOrderForm.HelperSendReceipt",
+        "resource": "http:billing.example.com",
+        "op": "write"
+      },
+      {
+        "function": "OrderForm.pas::TOrderForm.btnLoadClick",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "OrderForm.pas::TOrderForm.btnNotifyClick",
+        "resource": "file:fs",
+        "op": "write"
+      },
+      {
+        "function": "OrderForm.pas::TOrderForm.btnNotifyClick",
+        "resource": "file:receipt.txt",
+        "op": "write"
+      },
+      {
+        "function": "OrderForm.pas::TOrderForm.btnSaveClick",
+        "resource": "db:orders",
+        "op": "write"
+      },
+      {
+        "function": "OrderForm.pas::TOrderForm.btnSaveClick",
+        "resource": "db:q",
+        "op": "write"
+      },
+      {
+        "function": "OrderWebModule.pas::TOrderWebModule.CreateOrderAction",
+        "resource": "db:orders",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 1,
+      "unresolved_calls": 7,
+      "external_packages": [
+        "Data",
+        "FireDAC",
+        "IdHTTP",
+        "IdSMTP",
+        "System",
+        "Vcl",
+        "Web"
+      ]
+    }
+  },
+  "flows": [
+    {
+      "id": "post-api-orders",
+      "name": "POST /api/orders",
+      "entry_kind": "http_route",
+      "entry_name": "POST /api/orders",
+      "handler": "OrderWebModule.pas::TOrderWebModule.CreateOrderAction",
+      "framework": "webbroker",
+      "method": "POST",
+      "path": "/api/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "OrderWebModule.pas::TOrderWebModule.CreateOrderAction",
+          "line": 30,
+          "label": "POST /api/orders -> TOrderWebModule.CreateOrderAction",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderWebModule.pas::TOrderWebModule.CreateOrderAction",
+          "line": 36,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "OrderWebModule.pas::TOrderWebModule.CreateOrderAction"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes orders",
+          "where": "OrderWebModule.pas:36"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "OrderWebModule.pas:30"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "torderform-btnloadclick",
+      "name": "TOrderForm.btnLoadClick",
+      "entry_kind": "message_handler",
+      "entry_name": "TOrderForm.btnLoadClick",
+      "handler": "OrderForm.pas::TOrderForm.btnLoadClick",
+      "framework": "delphi_vcl",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "OrderForm.pas::TOrderForm.btnLoadClick",
+          "line": 24,
+          "label": "TOrderForm.btnLoadClick -> TOrderForm.btnLoadClick",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderForm.pas::TOrderForm.btnLoadClick",
+          "line": 29,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "OrderForm.pas::TOrderForm.btnLoadClick"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "torderform-btnnotifyclick",
+      "name": "TOrderForm.btnNotifyClick",
+      "entry_kind": "message_handler",
+      "entry_name": "TOrderForm.btnNotifyClick",
+      "handler": "OrderForm.pas::TOrderForm.btnNotifyClick",
+      "framework": "delphi_vcl",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "OrderForm.pas::TOrderForm.btnNotifyClick",
+          "line": 41,
+          "label": "TOrderForm.btnNotifyClick -> TOrderForm.btnNotifyClick",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderForm.pas::TOrderForm.btnNotifyClick",
+          "line": 45,
+          "label": "writes receipt.txt",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:receipt.txt",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderForm.pas::TOrderForm.btnNotifyClick",
+          "line": 46,
+          "label": "writes fs",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:fs",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "call",
+          "function": "OrderForm.pas::TOrderForm.HelperSendReceipt",
+          "line": 47,
+          "label": "calls TOrderForm.HelperSendReceipt",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "OrderForm.pas::TOrderForm.HelperSendReceipt",
+          "line": 55,
+          "label": "sends to billing.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:billing.example.com",
+          "risk": "high_risk"
+        },
+        {
+          "order": 6,
+          "depth": 1,
+          "kind": "effect",
+          "function": "OrderForm.pas::TOrderForm.HelperSendReceipt",
+          "line": 56,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "OrderForm.pas::TOrderForm.HelperSendReceipt",
+        "OrderForm.pas::TOrderForm.btnNotifyClick"
+      ],
+      "resources": [
+        {
+          "resource": "email",
+          "op": "write"
+        },
+        {
+          "resource": "file:fs",
+          "op": "write"
+        },
+        {
+          "resource": "file:receipt.txt",
+          "op": "write"
+        },
+        {
+          "resource": "http:billing.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes files (receipt.txt)",
+          "where": "OrderForm.pas:45"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes files (fs)",
+          "where": "OrderForm.pas:46"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (billing.example.com)",
+          "where": "OrderForm.pas:55"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "OrderForm.pas:56"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "torderform-btnsaveclick",
+      "name": "TOrderForm.btnSaveClick",
+      "entry_kind": "message_handler",
+      "entry_name": "TOrderForm.btnSaveClick",
+      "handler": "OrderForm.pas::TOrderForm.btnSaveClick",
+      "framework": "delphi_vcl",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "OrderForm.pas::TOrderForm.btnSaveClick",
+          "line": 32,
+          "label": "TOrderForm.btnSaveClick -> TOrderForm.btnSaveClick",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderForm.pas::TOrderForm.btnSaveClick",
+          "line": 37,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderForm.pas::TOrderForm.btnSaveClick",
+          "line": 38,
+          "label": "writes q",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:q",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "OrderForm.pas::TOrderForm.btnSaveClick"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "write"
+        },
+        {
+          "resource": "db:q",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes orders",
+          "where": "OrderForm.pas:37"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes q",
+          "where": "OrderForm.pas:38"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "create_orders",
+      "flow_id": "post-api-orders",
+      "description": "POST /api/orders. Changes orders.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/api/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "Sender": {
+            "type": "object",
+            "description": "TObject (structure not inferred -- review); request body field"
+          },
+          "Request": {
+            "type": "object",
+            "description": "TWebRequest (structure not inferred -- review); request body field"
+          },
+          "Response": {
+            "type": "object",
+            "description": "TWebResponse (structure not inferred -- review); request body field"
+          },
+          "Handled": {
+            "type": "boolean",
+            "description": "request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "Sender",
+          "Request",
+          "Response",
+          "Handled"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 1 tool; 1 changes data and needs approval.",
+        "domain": "orders",
+        "flows": [
+          "post-api-orders"
+        ],
+        "tool_flows": [
+          "post-api-orders"
+        ],
+        "risk": "low_risk_write"
+      },
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 3 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "torderform-btnloadclick",
+          "torderform-btnnotifyclick",
+          "torderform-btnsaveclick"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "post-api-orders",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes orders"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "torderform-btnloadclick",
+        "torderform-btnnotifyclick",
+        "torderform-btnsaveclick"
+      ],
+      "evidence": [
+        "TOrderForm.btnLoadClick: form",
+        "TOrderForm.btnNotifyClick: file, form",
+        "TOrderForm.btnSaveClick: form"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "No read-only HTTP flows were found; start by adding a lookup endpoint or review the excluded paths.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-api-orders"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 1 write flow(s) that showed none",
+          "Write explicit body schemas for 1 tool(s) whose fields weren't inferred"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 1 specialist agent(s) over the phase 1-2 tools and add 1 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 8,
+        "risk": "low_risk_write",
+        "tool_flows": [],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

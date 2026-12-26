@@ -242,6 +242,12 @@ See a [sample report from a real open-source app](docs/sample-report/).
   `Recordset` SQL, `CDO.Message.Send`, `MSXML2.ServerXMLHTTP`, and
   `Scripting.FileSystemObject` writes (analyzed statically, never executed).
 
+- **Delphi / Object Pascal:** `.pas` and `.dpr` files (parsed statically
+  with `tree-sitter-pascal`); VCL/FMX form event handlers, WebBroker
+  `TWebActionItem` routes, `TQuery`/`TFDQuery`/`TADOQuery` (`ExecSQL` vs
+  `Open`), dataset `Post`/`Delete`, Indy `TIdHTTP`/`TIdSMTP`, and
+  `TFileStream` writes.
+
 Full list, AI enrichment (optional, bring your own key) and every flag:
 [analyze guide](docs/analyze.md).
 
