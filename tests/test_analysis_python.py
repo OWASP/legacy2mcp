@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import textwrap
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import pytest
 
 from legacy2mcp.analysis.analyzers.python import PythonAnalyzer, module_name_for
 from legacy2mcp.analysis.walk import SourceFile
+from legacy2mcp.cli import main
 
 
 def _analyze(rel: str, code: str):
@@ -63,6 +65,79 @@ def test_side_effect_classification():
         ("email", "write"), ("queue", "write"), ("db", "write"), ("db", "read"), ("db", "write"),
         ("db", "write"), ("db", "read"), ("file", "write"), ("auth", "write"),
     ]
+
+
+@pytest.mark.parametrize("body", [
+    "cur = conn.cursor(); cur.execute(SQL)",
+    "c = conn.cursor(); c.execute(SQL)",
+    "c: Cursor = conn.cursor(); c.execute(SQL)",
+    "c = await conn.cursor(); await c.execute(SQL)",
+    "a = b = conn.cursor(); b.execute(SQL)",
+    "(c := conn.cursor()).close(); c.execute(SQL)",
+    "self.c = conn.cursor(); self.c.execute(SQL)",
+    "c = conn.cursor(); c.executemany(SQL, rows)",
+    "c = conn.cursor(); c.executescript(SQL)",
+    "with conn.cursor() as c: c.execute(SQL)",
+    "async with conn.cursor() as c: await c.execute(SQL)",
+    "with closing(conn.cursor()) as c: c.execute(SQL)",
+    "cnx = sqlite3.connect('shop.db'); cnx.execute(SQL)",
+    "cnx = pg_connect(DSN); cnx.execute(SQL)",
+    "with engine.connect() as c: c.execute(SQL)",
+])
+def test_sql_on_a_cursor_or_connection_under_any_name(body):
+    result = _analyze("svc.py", f"""
+        import sqlite3
+        from contextlib import closing
+        from psycopg import connect as pg_connect
+
+        async def f(self, conn, engine, rows):
+            {body.replace("SQL", '"DELETE FROM orders"')}
+    """)
+    (effect,) = result.module.functions[0].side_effects
+    assert (effect.kind, effect.op, effect.detail, effect.verb) == ("db", "write", "orders", "DELETE")
+
+
+@pytest.mark.parametrize("receiver", ["cur", "curs", "con", "self.cur", "self._cur", "pg_cur", "cur2"])
+def test_a_cursor_passed_in_is_recognised_by_its_usual_names(receiver):
+    result = _analyze("svc.py", f"""
+        def f(self, cur, curs, con, pg_cur, cur2, sql):
+            {receiver}.execute("DELETE FROM orders")
+            {receiver}.execute("SELECT * FROM orders")
+            {receiver}.execute(sql)
+    """)
+    assert _effects(result, "f") == [("db", "write"), ("db", "read"), ("db", "unknown")]
+
+
+@pytest.mark.parametrize("receiver", ["command", "current_task", "icon", "self.concurrent", "recur", "curl"])
+def test_execute_on_something_else_is_not_a_database_call(receiver):
+    result = _analyze("svc.py", f"""
+        def f(self, command, current_task, icon, recur, curl):
+            {receiver}.execute("DELETE FROM orders")
+    """)
+    assert _effects(result, "f") == []
+
+
+def test_a_route_that_deletes_through_cur_is_high_risk_and_not_exposed_by_default(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text(textwrap.dedent("""
+        import psycopg
+        from flask import Flask
+
+        app = Flask(__name__)
+
+        @app.get("/purge")
+        def purge():
+            with psycopg.connect("dbname=shop") as conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM orders")
+    """), encoding="utf-8")
+    out = tmp_path / "out"
+    assert main(["analyze", str(repo), "--no-ai", "--out", str(out)]) in (None, 0)
+
+    analysis = json.loads((out / "analysis.json").read_text(encoding="utf-8"))
+    assert [f["risk"] for f in analysis["flows"]] == ["high_risk"]
+    assert [t["include"] for t in analysis["tools"]] == [False]
 
 
 def test_chained_call_counts_once():

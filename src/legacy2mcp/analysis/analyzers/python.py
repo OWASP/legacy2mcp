@@ -113,7 +113,11 @@ _REQUEST_CONTAINERS = {
 }
 # set_defaults(<key>=handler) keys that name the function a sub-command dispatches to.
 _ARGPARSE_HANDLER_KWARGS = {"func", "handler", "callback", "command", "cmd"}
-_DB_RECEIVER_HINT = re.compile(r"(cursor|conn|connection|session|db|engine)", re.IGNORECASE)
+# `cur`, `curs` and `con` count only as a whole word, so `current_task` and `icon` don't.
+_DB_RECEIVER_HINT = re.compile(
+    r"(cursor|conn|connection|session|db|engine|(?<![a-z])(?:curs?|con)(?![a-z]))", re.IGNORECASE
+)
+_DB_EXECUTE = {"execute", "executemany", "executescript"}
 
 
 def module_name_for(rel: str) -> str:
@@ -531,6 +535,7 @@ def classify_call(
     redis_vars: frozenset[str] = frozenset(),
     es_vars: frozenset[str] = frozenset(),
     email_vars: frozenset[str] = frozenset(),
+    db_vars: frozenset[str] = frozenset(),
 ) -> SideEffect | None:
     """Tag one call site with a side-effect kind, or None if it has none we can see."""
     qualified = imports.qualify(name)
@@ -598,7 +603,7 @@ def classify_call(
     ):
         op = "write" if last in _ES_WRITE else "read"
         return effect("db", op, _index_name(call))
-    if last in {"execute", "executemany"} and _DB_RECEIVER_HINT.search(receiver):
+    if last in _DB_EXECUTE and (_DB_RECEIVER_HINT.search(receiver) or name.rpartition(".")[0] in db_vars):
         sql = _str_template(call.args[0]) if call.args else None
         parsed = sql_effect(sql) if sql else None
         if parsed:
@@ -632,11 +637,13 @@ class _FunctionVisitor(ast.NodeVisitor):
         redis_vars: frozenset[str] = frozenset(),
         es_vars: frozenset[str] = frozenset(),
         email_vars: frozenset[str] = frozenset(),
+        db_vars: frozenset[str] = frozenset(),
     ):
         self.imports = imports
         self.redis_vars = redis_vars
         self.es_vars = es_vars
         self.email_vars = email_vars
+        self.db_vars = db_vars
         self.calls: set[str] = set()
         self.effects: list[SideEffect] = []
         self.request_methods: set[str] = set()
@@ -658,7 +665,7 @@ class _FunctionVisitor(ast.NodeVisitor):
             effect = None
             if id(node) not in self._chained:
                 effect = classify_call(
-                    node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars
+                    node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars, self.db_vars
                 )
                 if effect:
                     self.effects.append(effect)
@@ -987,9 +994,10 @@ class PythonAnalyzer:
         redis_vars = self._client_vars(tree, imports, _REDIS_CLIENTS)
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
         email_vars = self._client_vars(tree, imports, _EMAIL_CLIENTS)
+        db_vars = self._db_vars(tree, imports)
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
-            visitor = _FunctionVisitor(imports, redis_vars, es_vars, email_vars)
+            visitor = _FunctionVisitor(imports, redis_vars, es_vars, email_vars, db_vars)
             for stmt in node.body:
                 visitor.visit(stmt)
             http_methods = set(visitor.request_methods)
@@ -1419,6 +1427,31 @@ class PythonAnalyzer:
             if (isinstance(target, ast.Name) and isinstance(value, ast.Call)
                     and imports.qualify(dotted(value.func) or "") in client_ctors):
                 found.add(target.id)
+        return frozenset(found)
+
+    @staticmethod
+    def _db_vars(tree: ast.Module, imports: _Imports) -> frozenset[str]:
+        """Names, such as `c` or `self.c`, bound to a database cursor or connection
+        anywhere in the file: the result of a `.cursor()` or `connect()` call, also
+        when awaited or wrapped in `contextlib.closing()`."""
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
+                targets, value = [node.target], node.value
+            elif isinstance(node, ast.withitem):
+                targets, value = [node.optional_vars], node.context_expr
+            else:
+                continue
+            if isinstance(value, ast.Await):
+                value = value.value
+            if isinstance(value, ast.Call) and value.args \
+                    and imports.qualify(dotted(value.func) or "") == "contextlib.closing":
+                value = value.args[0]
+            if isinstance(value, ast.Call) \
+                    and _segments(imports.qualify(dotted(value.func) or ""))[-1] in {"cursor", "connect"}:
+                found.update(name for name in map(dotted, filter(None, targets)) if name)
         return frozenset(found)
 
     @staticmethod

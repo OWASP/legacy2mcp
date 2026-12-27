@@ -106,6 +106,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   re-export selections after re-running `analyze`.
 
 ### Fixed
+- **`analyze` sees Python SQL run on a cursor called `cur`** (#382): `execute()` counted
+  as a database call only when the variable's name contained `cursor`, `conn`,
+  `session`, `db` or `engine`. With `cur = conn.cursor()`, a route running
+  `cur.execute("DELETE FROM orders")` had no database effect and came out
+  read-only with its tool selected. Any name bound to a `.cursor()` or
+  `connect()` call in the file is now recognised, as are `cur`, `curs` and `con`
+  when passed in, and sqlite3's `executescript()`. Re-run `analyze` on Python
+  code to check tools that were selected as read-only.
 - **`analyze` reports SQL writes that follow a statement it doesn't recognise**
   (follow-up to #343): `BEGIN; DELETE FROM orders; COMMIT` and
   `SET ...; UPDATE orders ...` are now database writes, as is a write inside a
