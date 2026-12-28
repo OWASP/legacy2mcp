@@ -82,6 +82,8 @@ def is_auth_middleware(qualified: str) -> bool:
         # CFML: Application.cfc's per-request prelude runs before every page, so
         # a login check in onRequestStart/onRequest is the app-wide gate.
         return True
+    if qualified == "starlette.authentication.requires":  # @requires("authenticated")
+        return True
     name = _middleware_name(qualified)
     guard_name = name.split("(", 1)[0]
     if guard_name.lower().endswith("guard"):
