@@ -21,7 +21,14 @@ from typing import Any
 from urllib.parse import quote
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
-from legacy2mcp.config import ApiKeyAuthConfig, BasicAuthConfig, BearerAuthConfig, RestAdapterSettings, RestEndpointSettings
+from legacy2mcp.config import (
+    REST_ARGUMENT_NAME,
+    ApiKeyAuthConfig,
+    BasicAuthConfig,
+    BearerAuthConfig,
+    RestAdapterSettings,
+    RestEndpointSettings,
+)
 
 logger = logging.getLogger("legacy2mcp.rest")
 
@@ -93,7 +100,20 @@ class RestAdapter(BaseAdapter):
         properties: dict[str, Any] = {}
         required: list[str] = []
         param_enums: dict[str, list[Any]] = {}
+        wire_names: dict[str, str] = {}
         for param in endpoint.params:
+            if not REST_ARGUMENT_NAME.fullmatch(param.name):
+                logger.warning(
+                    "REST endpoint '%s' on adapter '%s': argument name %r is not accepted by some MCP clients "
+                    "(Claude allows only letters, digits, '_', '.', '-', up to 64 characters). Use a plain "
+                    "name and set wire_name: %r so the backend still receives the original name.",
+                    endpoint.name,
+                    self.adapter_id,
+                    param.name,
+                    param.name,
+                )
+            if param.wire_name:
+                wire_names[param.name] = param.wire_name
             schema = dict(_PARAM_TYPE_TO_JSONSCHEMA[param.type])
             if param.enum:
                 # Real enforcement via security/validation.py, not just a
@@ -127,6 +147,8 @@ class RestAdapter(BaseAdapter):
                 "confidence": endpoint.confidence,
                 "error_codes": endpoint.error_codes,
                 "param_enums": param_enums,
+                # argument name -> name sent to the backend, where they differ
+                "param_wire_names": wire_names,
             },
         )
 
@@ -156,9 +178,14 @@ class RestAdapter(BaseAdapter):
 
         endpoint = self._tool_index[tool_name]
         by_location: dict[str, dict[str, Any]] = {"path": {}, "query": {}, "body": {}}
-        param_locations = {p.name: p.location for p in endpoint.params}
+        params = {p.name: p for p in endpoint.params}
         for key, value in arguments.items():
-            by_location[param_locations.get(key, "query")][key] = value
+            param = params.get(key)
+            # The backend gets the parameter's own name (e.g. `$top`), not the argument name.
+            if param is None:
+                by_location["query"][key] = value
+            else:
+                by_location[param.location][param.wire_name or param.name] = value
 
         path = endpoint.path
         for key, value in by_location["path"].items():
