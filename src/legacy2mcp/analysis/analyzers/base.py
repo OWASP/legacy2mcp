@@ -22,6 +22,7 @@ class Mount:
     line: int
     # FastAPI: only routes on this router in `target` get the prefix, and `via`
     # is the router in `file` it was included on (its own mounts apply too).
+    # Starlette: the same, for the variable that holds a route table.
     router: str | None = None
     via: str | None = None
 
@@ -82,6 +83,8 @@ class FileResult:
     module: Module
     entry_points: list[EntryPoint] = field(default_factory=list)
     mounts: list[Mount] = field(default_factory=list)
+    # Starlette: (route, variable holding the table it is in), for `Mount.router`
+    route_tables: list[tuple[EntryPoint, str]] = field(default_factory=list)
     cli: CliGroups = field(default_factory=CliGroups)
     blueprints: Blueprints = field(default_factory=Blueprints)
     frameworks: set[str] = field(default_factory=set)
