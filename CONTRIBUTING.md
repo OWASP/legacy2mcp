@@ -30,7 +30,7 @@ issues, not this file -- but in short, the biggest gaps today are:
   already have.
 - **HTTP/SSE transport** -- `stdio` only today.
 - **More `analyze` coverage** -- new frameworks (Koa, Hapi, NestJS,
-  Starlette, Litestar), new side-effect rules (more payment, email and queue
+  Litestar), new side-effect rules (more payment, email and queue
   SDKs), and the first analyzer for another language. These are the best
   first contributions: [docs/good-first-issues.md](docs/good-first-issues.md)
   has a list of small, well-scoped ones with exact file pointers.

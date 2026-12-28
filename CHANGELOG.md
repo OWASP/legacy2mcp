@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Plain `http://` and local paths are refused; use `--local-path` for a checkout.
 
 ### Added
+- **Starlette routes in the Python analyzer** (#348): `Route(path, endpoint,
+  methods=[...])` in a route list, `Router` or `Starlette(routes=...)`, and
+  `app.add_route(...)`, are entry points. A function's default method is `GET`,
+  an `HTTPEndpoint` class gives one route per verb it defines, and a route whose
+  `methods` can't be read is reported as `ANY`. `Mount` and `app.mount()`
+  prefixes apply to nested routes, to route lists held in a variable, and across
+  files. FastAPI apps are built on Starlette: their own routes are still listed
+  once, and get the prefix of an app they are mounted in. A prefix that isn't a
+  string literal is not followed, and WebSocket routes are not reported.
 - **NestJS `@UseGuards()` metadata** (#337): the JavaScript/TypeScript
   analyzer records static method- and controller-level guards on each route,
   combining inherited and local guards without duplicates. Authentication

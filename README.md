@@ -163,7 +163,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 
 | Language | Frameworks and jobs |
 |---|---|
-| **Python** | Flask, FastAPI, Django, click/typer, argparse, Celery, APScheduler |
+| **Python** | Flask, FastAPI, Starlette, Django, click/typer, argparse, Celery, APScheduler |
 | **JavaScript / TypeScript** | Express, Fastify, NestJS (controllers and route guards), Next.js API routes, commander, node-cron, BullMQ, amqplib, kafkajs |
 | **Java** | Spring Boot, Java Servlets (`@WebServlet`, `web.xml`), JAX-RS |
 | **Kotlin** | Spring Boot, `@Scheduled` jobs, Ktor routing |
