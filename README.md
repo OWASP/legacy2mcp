@@ -16,18 +16,22 @@
   <strong>
     <a href="https://owasp.org/projects/legacy2mcp">OWASP legacy2mcp</a> turns any technology you already run, whether a codebase, a web service, a web API or a website, into a safe, typed, audit-logged MCP server for AI agents.
 
-  Read-only by default. Every call audit-logged. No rewrite, no hand-written adapters, nothing uploaded.
+  **Stop hand-writing MCP servers.** Read-only by default. Every call audit-logged. No rewrite, nothing uploaded.
   </strong>
 </div>
 
 <p align="center">
-  <br />
-  <a href="docs/analyze.md" rel="dofollow"><strong>Explore the docs »</strong></a>
-  <br />
+  <img alt="One command builds an MCP server from a Postgres database, then answers questions and refuses a delete" src="assets/legacy2mcp-demo.gif" width="800"/>
+</p>
 
-  <br />
-  <a href="demo/legacy2mcp-one-command-demo.mp4" rel="dofollow"><strong>Watch the 33-second demo »</strong></a>
-  <br />
+```bash
+uvx legacy2mcp start
+```
+
+<p align="center">If this saves you from writing an MCP server by hand, please ⭐ the repo so others can find it.</p>
+
+<p align="center">
+  <a href="docs/analyze.md"><strong>Explore the docs »</strong></a>
 </p>
 
 <p align="center">
@@ -180,6 +184,15 @@ gemini extensions install https://github.com/OWASP/legacy2mcp
 Cursor, Grok Build and OpenClaw: see [plugins/legacy2mcp/README.md](plugins/legacy2mcp/README.md).
 
 The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI guide](docs/cli.md). See also a [sample report from a real open-source app](docs/sample-report/).
+
+### Try it with Docker
+
+Runs against a bundled mock SOAP service, so you need no backend of your own.
+
+```bash
+git clone https://github.com/OWASP/legacy2mcp && cd legacy2mcp
+docker compose run --rm --build legacy2mcp legacy2mcp inspect --config examples/soap/config.calculator.docker.yaml
+```
 
 ## Supported frameworks
 
