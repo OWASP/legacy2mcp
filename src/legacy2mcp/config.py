@@ -510,11 +510,22 @@ class CassandraAdapterSettings(BaseModel):
         return value
 
 
+# Tool argument names that every MCP client accepts. The Anthropic API (and so
+# Claude) rejects any other property key, e.g. OData's `$top` (#415).
+REST_ARGUMENT_NAME = re.compile(r"[a-zA-Z0-9_.-]{1,64}")
+
+
 class RestParamSettings(BaseModel):
     """One parameter of a REST endpoint, placed into the path, the query
     string, or a JSON request body at invoke time depending on `location`."""
 
+    # The tool argument the model fills in.
     name: str
+    # The name sent to the backend (query string, path placeholder or body
+    # field) when it differs from `name` -- e.g. `name: top`, `wire_name:
+    # $top`, because `$top` is not a valid tool argument name (#415).
+    # `discover`/`init` fill it in; unset means `name` is sent.
+    wire_name: str | None = None
     location: Literal["path", "query", "body"] = "query"
     type: Literal["string", "integer", "number", "boolean"] = "string"
     required: bool = True
@@ -555,6 +566,22 @@ class RestEndpointSettings(BaseModel):
     def is_write(self) -> bool:
         # A non-GET method is a write even when `write: true` was left off.
         return self.write or self.method != "GET"
+
+    @model_validator(mode="after")
+    def check_unique_argument_names(self) -> RestEndpointSettings:
+        # Two params with one argument name (e.g. `top` and `name: top,
+        # wire_name: $top`) would make the tool ambiguous: refuse, don't guess.
+        seen: dict[str, str] = {}
+        for param in self.params:
+            backend = param.wire_name or param.name
+            if param.name in seen:
+                raise ValueError(
+                    f"REST endpoint '{self.name}': params '{seen[param.name]}' and '{backend}' both use the "
+                    f"argument name '{param.name}'. Give one of them another `name` (the backend still gets "
+                    f"its `wire_name`)."
+                )
+            seen[param.name] = backend
+        return self
 
 
 class RestAdapterSettings(BaseModel):

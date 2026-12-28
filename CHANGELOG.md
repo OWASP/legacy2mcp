@@ -22,6 +22,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `plugins/legacy2mcp/skills/legacy2mcp/`; a test keeps every manifest's
   version equal to `pyproject.toml`'s.
 
+### Fixed
+- **REST params such as OData's `$top` no longer make a tool unusable in
+  Claude** (#415). A param's name was both the tool argument and the name sent
+  to the backend, and MCP clients only accept `^[a-zA-Z0-9_.-]{1,64}$` as an
+  argument name: Claude Code skipped every tool with `$top`, `$select` or
+  `$filter`, and older versions failed the whole request. A REST param can now
+  have a `wire_name`, the name the backend receives in the path, query or
+  body, while `name` stays the argument. `discover`/`init` give such a param a
+  valid argument name (`$top` -> `top`) and keep the original as `wire_name`;
+  `inspect` shows both under `param_wire_names`. Two params with the same
+  argument name are refused at load, and a hand-written config with an invalid
+  name logs a warning. Configs with ordinary names behave as before; re-run
+  `init` to fix an existing OData config, or add `wire_name` by hand.
+
 ## [0.13.0] - 2026-12-28
 
 ### Fixed

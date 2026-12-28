@@ -546,6 +546,24 @@ adapters:
 A production-shaped template lives at
 [`examples/rest/config.template.yaml`](../examples/rest/config.template.yaml).
 
+A param's `name` is also the tool argument the model fills in, and MCP
+clients only accept letters, digits, `_`, `.` and `-` (up to 64 characters):
+Claude skips a tool with an argument such as OData's `$top`. Give such a
+param a plain `name` and put the backend's name in `wire_name`; that name is
+what goes into the query string, path placeholder or body:
+
+```yaml
+params:
+  - { name: top, wire_name: $top, location: query, type: integer, required: false }
+```
+
+`discover`/`init` do this for you, and `inspect` lists the renamed params under
+the tool's `param_wire_names`. Argument names must be unique within an
+endpoint: a config with two params named `top` (for example `top` and
+`{ name: top, wire_name: $top }`) is refused at load. When `init` finds such a
+clash it leaves the original name in place and adds a TODO, so you can choose
+the name.
+
 For APIs requiring a custom API-key header (for example SAP's `APIKey`
 header), set `auth` under the REST adapter's `config`:
 
