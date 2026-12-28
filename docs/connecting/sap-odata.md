@@ -142,34 +142,41 @@ adapters:
           path: /A_BusinessPartner
           description: Retrieves business partner general data.
           params:
-            - name: $top
+            - name: top
+              wire_name: $top
               location: query
               type: integer
               required: false
-            - name: $skip
+            - name: skip
+              wire_name: $skip
               location: query
               type: integer
               required: false
-            - name: $filter
+            - name: filter
+              wire_name: $filter
               location: query
               type: string
               required: false
-            - name: $inlinecount
+            - name: inlinecount
+              wire_name: $inlinecount
               location: query
               type: string
               required: false
               enum:
                 - allpages
                 - none
-            - name: $orderby
+            - name: orderby
+              wire_name: $orderby
               location: query
               type: string
               required: false
-            - name: $select
+            - name: select
+              wire_name: $select
               location: query
               type: string
               required: false
-            - name: $expand
+            - name: expand
+              wire_name: $expand
               location: query
               type: string
               required: false
@@ -200,7 +207,7 @@ The REST adapter currently supports Basic and Bearer authentication,
 but does not provide a configurable custom API key header.
 
 A direct authenticated SAP request succeeded. Invoking the discovered
-operation through the REST adapter with `{"$top": 1}` returned
+operation through the REST adapter with `{"top": 1}` returned
 HTTP 401 Unauthorized.
 
 The REST adapter was tested using its Python interface:
@@ -223,7 +230,7 @@ settings = RestAdapterSettings.model_validate(
 adapter = RestAdapter("sap", settings)
 tools = adapter.discover_tools()
 
-asyncio.run(adapter.invoke(tools[0].name, {"$top": 1}))
+asyncio.run(adapter.invoke(tools[0].name, {"top": 1}))
 ```
 
 Successful tool discovery does not mean authenticated invocation works.
@@ -259,6 +266,10 @@ is tracked in [#396](https://github.com/OWASP/legacy2mcp/issues/396).
 - Review the server URL and generated fields before running tools.
 - OData query options such as `$top`, `$filter` and `$select` are
   prefixed with a dollar sign. Quote them when using a shell.
+- MCP clients don't accept `$` in a tool argument name: Claude skips a tool
+  with a `$top` argument. `init` exposes each option as a plain argument
+  (`top`, `select`, ...) and keeps the `$` name in `wire_name`, which is what
+  SAP receives.
 - Keep write operations disabled unless explicitly required and reviewed.
 - OData paging can limit the records returned in a single response.
 - Tool arguments may appear in local audit logs. Do not include
