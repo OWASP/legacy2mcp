@@ -236,6 +236,203 @@ def test_fastapi_include_router_prefix(tmp_path):
     assert paths == ["GET /api/users", "GET /health", "GET /v1/invoices/{invoice_id}", "GET /v2/ping"]
 
 
+def test_starlette_mount_prefixes_across_files(tmp_path):
+    _write(tmp_path, {
+        "shop/__init__.py": "",
+        "shop/orders.py": """
+            from starlette.endpoints import HTTPEndpoint
+            from starlette.routing import Route
+
+            async def list_orders(request): ...
+
+            class Order(HTTPEndpoint):
+                async def get(self, request): ...
+                async def delete(self, request):
+                    db.execute("DELETE FROM orders")
+
+            routes = [Route("/", list_orders), Route("/{order_id:int}", Order)]
+        """,
+        "shop/users.py": """
+            from starlette.routing import Route, Router
+
+            async def me(request): ...
+            async def add(request): ...
+
+            router = Router([Route("/me", me)])
+            router.add_route("/add", add, methods=["POST"])
+        """,
+        "shop/main.py": """
+            from starlette.applications import Starlette
+            from starlette.routing import Mount, Route
+            from shop import orders
+            from .orders import routes as order_routes
+            from .users import router
+
+            async def home(request): ...
+            async def ping(request): ...
+            async def lost(request): ...
+
+            api = [Mount("/orders", routes=orders.routes), Route("/ping", ping)]
+            api += [Mount("/users", app=router)]
+            other = [Route("/lost", lost)]
+            routes = [Route("/", home), Mount("/api", routes=api), Mount(settings.PREFIX, routes=other)]
+            app = Starlette(routes=[*routes, Mount("/legacy", routes=order_routes)])
+        """,
+    })
+    entry_points = run_analysis(tmp_path).entry_points
+    assert sorted(ep.name for ep in entry_points) == [
+        "DELETE /api/orders/{order_id}", "DELETE /legacy/{order_id}",
+        "GET /", "GET /api/orders/", "GET /api/orders/{order_id}", "GET /api/ping", "GET /api/users/me",
+        "GET /legacy/", "GET /legacy/{order_id}",
+        "GET /lost",  # its prefix isn't a string literal
+        "POST /api/users/add",
+    ]
+    delete = next(ep for ep in entry_points if ep.name == "DELETE /api/orders/{order_id}")
+    assert delete.handler == "shop/orders.py::Order.delete"
+    assert [(p.name, p.location) for p in delete.params] == [("order_id", "path")]
+
+
+def test_starlette_table_name_used_twice_is_not_followed(tmp_path):
+    _write(tmp_path, {
+        "app.py": """
+            from starlette.routing import Mount, Route, Router
+
+            def a(request): ...
+            def b(request): ...
+
+            def public():
+                routes = [Route("/a", a)]
+                return Router(routes)
+
+            def admin():
+                routes = [Route("/b", b)]
+                return Router([Mount("/admin", routes=routes)])
+        """,
+    })
+    assert sorted(ep.name for ep in run_analysis(tmp_path).entry_points) == ["GET /a", "GET /b"]
+
+
+def test_fastapi_app_is_not_detected_twice(tmp_path):
+    # FastAPI is built on Starlette, and its apps often use Starlette's classes directly
+    _write(tmp_path, {
+        "main.py": """
+            from fastapi import FastAPI
+            from starlette.endpoints import HTTPEndpoint
+            from starlette.middleware.cors import CORSMiddleware
+            from starlette.requests import Request
+            from starlette.routing import Mount, Route
+            from starlette.staticfiles import StaticFiles
+            import orders
+            import status
+
+            class Legacy(HTTPEndpoint):
+                async def get(self, request): ...
+                async def post(self, request): ...
+
+            async def report(request): ...
+            async def metrics(request): ...
+
+            app = FastAPI(routes=[Route("/legacy", Legacy), Mount("/admin", routes=[Route("/report", report)])])
+            app.add_middleware(CORSMiddleware)
+            app.include_router(orders.router, prefix="/v1")
+            app.add_route("/metrics", metrics)
+            app.mount("/static", StaticFiles(directory="static"))
+            app.mount("/status", status.app)
+
+            @app.get("/health")
+            async def health(request: Request): ...
+        """,
+        "orders.py": """
+            from fastapi import APIRouter
+
+            router = APIRouter()
+
+            @router.get("/orders")
+            def list_orders(): ...
+
+            def export(request): ...
+            router.add_route("/export", export)
+        """,
+        "status.py": """
+            from starlette.applications import Starlette
+            from starlette.routing import Route
+
+            def ping(request): ...
+            app = Starlette(routes=[Route("/ping", ping)])
+        """,
+    })
+    analysis = run_analysis(tmp_path)
+    assert sorted((ep.framework, ep.name) for ep in analysis.entry_points) == [
+        ("fastapi", "GET /health"),
+        ("fastapi", "GET /v1/orders"),
+        ("starlette", "GET /admin/report"),
+        ("starlette", "GET /legacy"),
+        ("starlette", "GET /metrics"),
+        ("starlette", "GET /status/ping"),
+        ("starlette", "GET /v1/export"),
+        ("starlette", "POST /legacy"),
+    ]
+    assert len({f.id for f in analysis.flows}) == len(analysis.flows) == 8
+
+
+def test_fastapi_app_mounted_in_a_starlette_app(tmp_path):
+    _write(tmp_path, {
+        "orders.py": """
+            from fastapi import APIRouter
+            router = APIRouter()
+
+            @router.get("/orders")
+            def list_orders(): ...
+        """,
+        "main.py": """
+            from fastapi import APIRouter, FastAPI
+            from starlette.applications import Starlette
+            from starlette.routing import Mount
+            import orders
+
+            api = FastAPI()
+            users = APIRouter()
+            routers = [orders.router, users]
+            api.include_router(orders.router, prefix="/v1")
+            api.include_router(users, prefix="/v1")
+
+            @api.get("/health")
+            def health(): ...
+
+            @users.get("/users")
+            def list_users(): ...
+
+            site = Starlette(routes=[Mount("/api", app=api)])
+        """,
+    })
+    # `routers` is a plain list, not a route table that serves /orders without its prefix
+    assert sorted((ep.framework, ep.name) for ep in run_analysis(tmp_path).entry_points) == [
+        ("fastapi", "GET /api/health"), ("fastapi", "GET /api/v1/orders"), ("fastapi", "GET /api/v1/users"),
+    ]
+
+
+def test_starlette_requires_counts_as_authentication(tmp_path):
+    _write(tmp_path, {
+        "app.py": """
+            from starlette.applications import Starlette
+            from starlette.authentication import requires
+            from starlette.routing import Route
+
+            @requires("authenticated")
+            async def pay(request):
+                db.execute("DELETE FROM carts")
+
+            async def drop(request):
+                db.execute("DELETE FROM carts")
+
+            app = Starlette(routes=[Route("/pay", pay, methods=["POST"]), Route("/drop", drop, methods=["POST"])])
+        """,
+    })
+    flows = {f.id: f for f in run_analysis(tmp_path).flows}
+    assert flows["post-pay"].authenticated is True
+    assert flows["post-drop"].authenticated is False
+
+
 def test_nestjs_global_prefix_applies_across_files(tmp_path):
     _write(tmp_path, {
         "src/main.ts": """

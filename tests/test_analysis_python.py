@@ -2329,3 +2329,112 @@ def test_route_keyword_path_literal_only():
     """)
     names = sorted(e.name for e in result.entry_points)
     assert names == ["GET /items", "POST /orders"]
+
+
+def test_starlette_routes():
+    result = _analyze("shop/app.py", """
+        from starlette.applications import Starlette
+        from starlette.endpoints import HTTPEndpoint
+        from starlette.routing import Mount, Route, WebSocketRoute
+        from shop import views
+
+        METHODS = ["DELETE"]
+
+        async def home(request): ...
+        async def save(request): ...
+        async def late(request): ...
+        async def feed(websocket): ...
+
+        class Order(HTTPEndpoint):
+            async def get(self, request): ...
+
+        app = Starlette(debug=True, routes=[
+            Route("/", home),
+            Route("/save", endpoint=save, methods=["post", "PUT"]),
+            Route("/save-set", save, methods={"PATCH"}),
+            Route("/clear", save, methods=METHODS),
+            Route("/orders/{order_id:int}", Order),
+            Route("/report", views.report),
+            Route("/invoices", views.Invoices),
+            Mount("/admin", routes=[Mount("/v1", routes=[Route("/users/{name}", home)])]),
+            Mount("/", routes=[Route("/root", home)]),
+            WebSocketRoute("/feed", feed),
+            Route(PATH, home),
+            Route("/inline", lambda request: None),
+        ])
+        app.add_route("/late", late, methods=["POST"])
+        app.add_route("/later", late, ["PUT"])
+    """)
+    assert [(e.name, e.handler) for e in result.entry_points] == [
+        ("GET /", "shop/app.py::home"),
+        ("POST /save", "shop/app.py::save"),
+        ("PUT /save", "shop/app.py::save"),
+        ("PATCH /save-set", "shop/app.py::save"),
+        ("ANY /clear", "shop/app.py::save"),  # unreadable methods are never taken for GET
+        ("ANY /orders/{order_id}", "shop/app.py::Order"),
+        ("GET /report", "shop.views.report"),
+        ("ANY /invoices", "shop.views.Invoices"),
+        ("GET /admin/v1/users/{name}", "shop/app.py::home"),
+        ("GET /root", "shop/app.py::home"),
+        ("POST /late", "shop/app.py::late"),
+        ("PUT /later", "shop/app.py::late"),
+    ]
+    assert {e.framework for e in result.entry_points} == {"starlette"}
+    assert result.frameworks == {"starlette"}
+
+
+def test_starlette_route_to_a_method():
+    result = _analyze("site.py", """
+        from starlette.applications import Starlette
+        from starlette.routing import Route
+
+        class Site:
+            def app(self):
+                return Starlette(routes=[Route("/{path:path}", self.serve)])
+
+            async def serve(self, request): ...
+    """)
+    assert [(e.name, e.handler) for e in result.entry_points] == [("GET /{path}", "site.py::Site.serve")]
+
+
+def test_starlette_long_concatenations_are_read():
+    result = _analyze("app.py", f"""
+        from fastapi import FastAPI
+        from starlette.routing import Route
+
+        def home(request): ...
+
+        TEXT = {" + ".join(['"a"'] * 1200)}
+        routes = {" + ".join(["[]"] * 1200)} + [Route("/", home)]
+        app = FastAPI(routes=routes)
+    """)
+    assert [e.name for e in result.entry_points] == ["GET /"]
+
+
+def test_starlette_import_without_routes_is_not_a_starlette_app():
+    result = _analyze("app.py", """
+        from fastapi import FastAPI
+        from starlette.middleware.cors import CORSMiddleware
+        from starlette.staticfiles import StaticFiles
+
+        app = FastAPI()
+        app.add_middleware(CORSMiddleware)
+        app.mount("/static", StaticFiles(directory="static"))
+
+        @app.get("/health")
+        def health(): ...
+    """)
+    assert [(e.name, e.framework) for e in result.entry_points] == [("GET /health", "fastapi")]
+    assert result.frameworks == {"fastapi"}
+
+
+def test_route_call_from_another_library_is_not_starlette():
+    result = _analyze("app.py", """
+        from starlette.responses import Response
+        from werkzeug.routing import Route
+
+        def home(request): ...
+
+        routes = [Route("/", home)]
+    """)
+    assert result.entry_points == []
