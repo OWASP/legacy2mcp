@@ -81,7 +81,8 @@ def run_analysis(
     _apply_cli_groups(results)
     _apply_flask_blueprints(results)
     entry_points = [e for r in results for e in r.entry_points]
-    entry_points = _apply_mounts(entry_points, mounts, modules)
+    tables = {id(ep): table for r in results for ep, table in r.route_tables}
+    entry_points = _apply_mounts(entry_points, mounts, modules, tables)
     entry_points = _apply_nestjs_global_prefixes(
         entry_points,
         [
@@ -429,9 +430,11 @@ def _apply_flask_blueprints(results: list[FileResult]) -> None:
         r.entry_points = [new for ep in r.entry_points for new in served.get(id(ep), [ep])]
 
 
-def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: list[Module]) -> list[EntryPoint]:
+def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: list[Module],
+                  tables: dict[int, str]) -> list[EntryPoint]:
     """Prefix routes declared in a mounted route table (Django include(), Express
-    app.use(), FastAPI include_router())."""
+    app.use(), FastAPI include_router(), Starlette Mount()). `tables` names the
+    variable that holds a Starlette route, by the route's id()."""
     if not mounts:
         return entry_points
     resolver = Resolver(modules)
@@ -441,7 +444,7 @@ def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: 
     parents: dict[tuple[str, str | None], list[tuple[str, str, str | None]]] = {}
     for mount in mounts:
         target_file = path_of.get(mount.target, mount.target)
-        if mount.framework == "fastapi" and mount.target not in path_of:
+        if mount.framework in {"fastapi", "starlette"} and mount.target not in path_of:
             # `invoices.router` names a router inside the module `invoices`
             target_file = path_of.get(mount.target.rpartition(".")[0], target_file)
         parents.setdefault((target_file, mount.router), []).append((mount.prefix, mount.file, mount.via))
@@ -467,11 +470,11 @@ def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: 
 
     result: list[EntryPoint] = []
     for ep in entry_points:
-        key = (ep.file, router_of(ep) if ep.framework == "fastapi" else None)
+        key = (ep.file, router_of(ep) if ep.framework == "fastapi" else tables.get(id(ep)))
         if ep.kind != "http_route" or key not in parents or ep.path is None:
             result.append(ep)
             continue
-        for prefix in prefixes_for(key):
+        for prefix in dict.fromkeys(prefixes_for(key)):
             path = join_route(prefix, ep.path) if prefix else ep.path
             if ep.framework == "express" and len(path) > 1:
                 path = path.rstrip("/")  # Express treats "/api/orders/" and "/api/orders" alike
