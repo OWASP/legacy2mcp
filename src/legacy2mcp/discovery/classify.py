@@ -19,9 +19,10 @@ be turned on.
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import urlsplit
 
-from legacy2mcp.config import has_malformed_operation_name_characters
+from legacy2mcp.config import REST_ARGUMENT_NAME, has_malformed_operation_name_characters
 from legacy2mcp.discovery.contract import ContractError, ContractOperation, LegacyInterfaceContract
 from legacy2mcp.discovery.heuristics import looks_like_write
 from legacy2mcp.discovery.llm import OpenAiLlmClient
@@ -266,6 +267,39 @@ def _dedupe_names(routes: list[RouteFinding]) -> dict[int, str]:
     return names
 
 
+def _assign_argument_names(params: list[dict], endpoint: str) -> list[str]:
+    """Give each REST param a valid tool argument name (#415), in place.
+
+    A name some MCP clients reject (OData's `$top`, `$select`, ...) becomes a
+    plain argument name (`top`), and the original goes to `wire_name`, which
+    is what the backend receives. If that argument name is already taken in
+    the endpoint, the param keeps its original name and gets a TODO instead:
+    picking a different name is left to a person, not guessed.
+    Returns a TODO line per param.
+    """
+    todos: list[str] = []
+    taken = {p["name"] for p in params if REST_ARGUMENT_NAME.fullmatch(p["name"])}
+    for p in params:
+        original = p["name"]
+        if REST_ARGUMENT_NAME.fullmatch(original):
+            continue
+        candidate = re.sub(r"[^a-zA-Z0-9_.-]+", "_", original).strip("_.-")[:64] or "param"
+        if candidate in taken:
+            todos.append(
+                f"Param '{original}' on endpoint '{endpoint}' is not a valid tool argument name, and "
+                f"'{candidate}' is already used by another param: give it a free `name` and set "
+                f"`wire_name: '{original}'`."
+            )
+            continue
+        taken.add(candidate)
+        p["name"], p["wire_name"] = candidate, original
+        todos.append(
+            f"Param '{original}' on endpoint '{endpoint}' is exposed as argument '{candidate}' "
+            f"(sent to the backend as '{original}'): '{original}' is not a valid tool argument name."
+        )
+    return todos
+
+
 def _rest_config(
     routes: list[RouteFinding], llm: OpenAiLlmClient | None, base_url: str | None = None
 ) -> tuple[dict, list[str]]:
@@ -354,6 +388,7 @@ def _rest_config(
                     f"Verify type of param '{p.name}' on endpoint '{names[i]}' ({route.file}) -- "
                     f"defaulted to 'string', not confidently inferred."
                 )
+        todos.extend(_assign_argument_names(params, names[i]))
 
         endpoints.append(
             {
@@ -412,6 +447,7 @@ def _endpoint_from_contract_operation(op: ContractOperation, name: str) -> tuple
             todos.append(f"Field '{field.name}' on '{name}' was a header param -- the rest adapter only supports path/query/body; mapped to query, review before running.")
         if field.type not in ("string", "integer", "number", "boolean"):
             todos.append(f"Field '{field.name}' on '{name}' has type '{field.type}', which the rest adapter can't represent -- defaulted to 'string'.")
+    todos.extend(_assign_argument_names(params, name))
 
     method = op.method or "GET"
     # Trust an explicit "read" (every current importer only ever sets that
