@@ -74,6 +74,8 @@ the current discovery limitation, and a small read-only endpoint allowlist.
 For MuleSoft APIs, see [Connect a MuleSoft API](connecting/mulesoft.md) for
 the OpenAPI discovery workflow, RAML limitations, and tested-system details.
 
+For SAP OData services, see [Connect SAP through OData services](connecting/sap-odata.md) for tested sandbox discovery, REST configuration and current authentication limitations.
+
 Salesforce orgs describe their SOAP API in a WSDL generated per org, and publish
 no OpenAPI document at all. See
 [Connect a Salesforce org](connecting/salesforce.md) for what `init --wsdl-url`
