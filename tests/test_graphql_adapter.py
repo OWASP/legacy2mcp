@@ -295,6 +295,7 @@ def test_bearer_token_redacted_before_error_truncation(monkeypatch):
 
 def test_basic_auth_secrets_redacted_in_errors(monkeypatch):
     import base64
+
     import requests
 
     password = "basic-secret-password!"
