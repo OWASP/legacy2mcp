@@ -222,7 +222,9 @@ def test_insert_not_exposed_without_allow_write_operations(db_path):
 
 @pytest.mark.asyncio
 async def test_insert_allowed_with_allow_write_operations(db_path):
-    table = DbTableSettings.model_validate({"name": "orders", "operations": ["select", "insert"]})
+    table = DbTableSettings.model_validate(
+        {"name": "orders", "operations": ["select", "insert"], "filterable_columns": ["status"]}
+    )
     settings = _settings(db_path, tables=[table], allow_write_operations=True)
     adapter = DbAdapter("db", settings, dialect=SqliteTestDialect())
 
