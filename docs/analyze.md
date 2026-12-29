@@ -17,6 +17,24 @@ legacy2mcp run --config config.yaml           # or let your MCP client launch it
 A sample report generated from a public open-source app is in
 [`docs/sample-report/`](sample-report/).
 
+## Initial COBOL support (draft)
+
+The first slice recognizes fixed-format `.cbl` and `.cob` files and reports
+one CICS `RECEIVE MAP` terminal entry per single-program source as a
+`message_handler`. It preserves physical line numbers, ignores sequence and
+identification columns and comments, and does not interpret quoted text as
+commands. `SEND MAP` alone does not create an entry.
+
+This is partial static analysis, not a COBOL compiler or a safety assessment.
+Procedure effects are explicitly unresolved, so a detected entry is **not**
+asserted to be read-only. No control-flow, data/SQL/VSAM, COPY expansion, JCL,
+other CICS entry kinds, or authentication analysis is implemented in this
+slice. `.cpy` files, explicitly free-format sources, debugging cards, tabs,
+pseudo-text, malformed continuations and multiple program declarations are
+reported as unsupported instead of being guessed. Only ordinary fixed-format
+word and literal continuations are supported; no compiler or mainframe is
+used. Absence of a reported entry does not establish absence of one.
+
 ## What it finds
 
 |  | Python (stdlib `ast`) | JavaScript / TypeScript (tree-sitter) | Java (tree-sitter) | Kotlin (tree-sitter) | Scala (tree-sitter) | Elixir (tree-sitter) | Ruby (tree-sitter) | Perl (tree-sitter) | PHP (tree-sitter) | ColdFusion (tag scanner) | Classic ASP (tokenizer) | VB.NET (scanner) | C++ (tree-sitter) | Fortran (tree-sitter) | T-SQL (tokenizer) |
