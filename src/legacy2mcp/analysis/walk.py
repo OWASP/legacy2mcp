@@ -37,6 +37,9 @@ LANGUAGE_BY_EXT = {
     ".go": "go",
     ".kt": "kotlin",
     ".kts": "kotlin",
+    ".cbl": "cobol",
+    ".cob": "cobol",
+    ".cpy": "cobol",
     ".pks": "plsql",
     ".pkb": "plsql",
     ".sql": "sql",  # plsql or tsql, by content (sql_detection.py)
