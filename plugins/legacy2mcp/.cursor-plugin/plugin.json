@@ -1,6 +1,6 @@
 {
   "name": "legacy2mcp",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Turn a codebase, SOAP/WSDL service, REST API, database or plain website into a safe, typed, audit-logged MCP server: read-only by default, every call audit-logged.",
   "author": {
     "name": "OWASP legacy2mcp"

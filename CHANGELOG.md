@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-30
+
 ### Added
 - **IMAP email adapter (`type: email`)** (#521, #557). Search and read messages
   in allowlisted folders, read-only: UID search and fetch on a read-only
@@ -53,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `pip install "legacy2mcp[db-snowflake]"`.
 
 ### Changed
-- **Excel to MCP is one command: `uvx legacy2mcp init sales.xlsx`.** openpyxl
+- **Excel to MCP is one command: `uvx legacy2mcp init sales.xlsx`** (#580). openpyxl
   is now a core dependency, so Excel files work without
   `pip install "legacy2mcp[spreadsheet]"`. That extra still installs, for
   older instructions. `init` on a spreadsheet now lists the read-only tools it
@@ -62,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   already absolute.
 
 ### Fixed
-- **The MCP client config `init` prints for an Excel file now works.** It runs
+- **The MCP client config `init` prints for an Excel file now works** (#580). It runs
   `uvx legacy2mcp run`, which installed legacy2mcp without openpyxl, so the
   server couldn't open the `.xlsx` it had just been set up for. CSV files were
   unaffected.
