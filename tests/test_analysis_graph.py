@@ -75,7 +75,7 @@ def test_express_cross_module_graph():
 
 
 def test_js_counted_but_not_parsed_without_tree_sitter(monkeypatch):
-    from legacy2mcp.analysis.analyzers import javascript
+    from legacy2mcp.analysis.analyzers.javascript import analyzer as javascript
 
     monkeypatch.setattr(javascript, "available", lambda: False)
     a = run_analysis(FIXTURES / "express_store")

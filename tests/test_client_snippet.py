@@ -52,3 +52,21 @@ def test_embedded_json_blocks_are_valid_json(tmp_path):
     assert len(blocks) == 2
     for block in blocks:
         json.loads(block)
+
+
+def test_cursor_install_link_carries_the_server_entry(tmp_path):
+    import base64
+    from urllib.parse import parse_qs, urlsplit
+
+    from legacy2mcp.client_snippet import cursor_install_link
+
+    config_path = tmp_path / "my config.yaml"
+    link = cursor_install_link(config_path)
+    assert link in render_client_snippets(config_path)
+
+    parts = urlsplit(link)
+    assert (parts.scheme, parts.netloc, parts.path) == ("cursor", "anysphere.cursor-deeplink", "/mcp/install")
+    query = parse_qs(parts.query)
+    assert query["name"] == ["legacy2mcp"]
+    server = json.loads(base64.b64decode(query["config"][0]))
+    assert server == {"command": "uvx", "args": ["legacy2mcp", "run", "--config", str(config_path.resolve())]}

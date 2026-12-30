@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 import urllib.error
 import urllib.request
 
@@ -21,6 +20,7 @@ from legacy2mcp.webui import (
     start_server,
 )
 from tests.mock_rest_service import create_app
+from tests.live_server import serve_app
 
 PORT = 8296
 BASE_URL = f"http://127.0.0.1:{PORT}"
@@ -132,13 +132,8 @@ def test_every_discovered_tool_round_trips_through_its_own_example():
 @pytest.fixture(scope="module", autouse=True)
 def mock_rest_service():
     app = create_app()
-    thread = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-        daemon=True,
-    )
-    thread.start()
-    time.sleep(1)
-    yield
+    with serve_app(app, PORT):
+        yield
 
 
 def _build_app() -> Legacy2McpApp:

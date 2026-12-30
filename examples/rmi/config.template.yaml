@@ -1,0 +1,32 @@
+server:
+  name: inventory
+adapters:
+  - id: stock
+    type: rmi
+    config:
+      host: inventory.example.org
+      registry_port: 1099
+      service_port: 1200  # fixed export port advertised by the stub
+      classpath:
+        - /opt/inventory/gson-2.11.0.jar
+        - /opt/inventory/client.jar
+      dto_classes: [com.example.Item]
+      timeout_seconds: 15
+      allow_write_operations: false
+      methods:
+        - tool: find
+          binding: Inventory
+          interface: com.example.Inventory
+          method: find
+          parameter_types: [java.lang.String]
+          write: false
+        - tool: reserve
+          binding: Inventory
+          interface: com.example.Inventory
+          method: reserve
+          parameter_types: [java.lang.String, int]
+          write: true  # hidden until the global flag is true
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

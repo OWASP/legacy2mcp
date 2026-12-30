@@ -94,6 +94,13 @@ Create `.cursor/mcp.json` in your project, or `~/.cursor/mcp.json` for all proje
 }
 ```
 
+`legacy2mcp init` and `legacy2mcp generate` also print a one-click Cursor
+install link (`cursor://anysphere.cursor-deeplink/mcp/install?...`) with your
+config's absolute path already filled in. Cursor shows the command and asks
+before adding it.
+
+Using a Llama model? See [llama.md](llama.md).
+
 ## VS Code
 
 Create `.vscode/mcp.json`:

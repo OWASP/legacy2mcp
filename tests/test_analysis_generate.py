@@ -2,19 +2,18 @@ from __future__ import annotations
 
 import json
 import re
-import socket
 import sys
 import textwrap
 import threading
-import time
 from pathlib import Path
 
 import pytest
 import requests
 import yaml
+from werkzeug.serving import make_server
 
 from legacy2mcp import cli
-from legacy2mcp.adapters.rest_adapter import RestAdapter
+from legacy2mcp.adapters.rest.adapter import RestAdapter
 from legacy2mcp.analysis.generate import GenerateError, build_config, load_selections
 from legacy2mcp.analysis.pipeline import run_analysis
 from legacy2mcp.config import Legacy2McpConfig, load_config
@@ -277,23 +276,22 @@ APP = textwrap.dedent('''
 ''')
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 @pytest.fixture()
 def live_app(tmp_path):
     src = tmp_path / "app"
     src.mkdir()
-    (src / "app.py").write_text(APP)
+    (src / "app.py").write_text(APP, encoding="utf-8")
     namespace: dict = {"__name__": "__main__", "db": type("DB", (), {"session": type("S", (), {"commit": staticmethod(lambda: None)})})}
     exec(compile(APP, "app.py", "exec"), namespace)
-    port = _free_port()
-    threading.Thread(target=lambda: namespace["app"].run(host="127.0.0.1", port=port, use_reloader=False), daemon=True).start()
-    time.sleep(0.8)
-    return src, f"http://127.0.0.1:{port}"
+    server = make_server("127.0.0.1", 0, namespace["app"], threaded=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield src, f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
 
 
 async def test_analyze_generate_run_end_to_end(live_app, tmp_path, monkeypatch):

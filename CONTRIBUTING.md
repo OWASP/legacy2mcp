@@ -34,6 +34,9 @@ issues, not this file -- but in short, the biggest gaps today are:
   SDKs), and the first analyzer for another language. These are the best
   first contributions: [docs/good-first-issues.md](docs/good-first-issues.md)
   has a list of small, well-scoped ones with exact file pointers.
+  Adding an analyzer with Claude Code? The
+  [`legacy2mcp-add-analyzer`](.claude/skills/legacy2mcp-add-analyzer/SKILL.md)
+  skill walks you through [docs/adding-an-analyzer.md](docs/adding-an-analyzer.md).
 
 Full version-by-version history: [docs/roadmap.md](docs/roadmap.md).
 
@@ -53,10 +56,14 @@ mocked provider). Tests run against an
 in-process mock SOAP service (Flask), an in-process mock REST service
 (Flask), and an in-process SQLite stand-in for the DB adapter -- no network,
 no real Postgres/SQL Server/Oracle required. CI runs the suite on Python
-3.10-3.12 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), plus a
+3.10-3.13 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), plus a
 separate job ([`mcp-compatibility.yml`](.github/workflows/mcp-compatibility.yml))
 that drives a real MCP `tools/list` / `tools/call` against the bundled demo
 through MCP Inspector.
+
+The `wheel-smoke-test` CI job installs the built wheel with `[analyze]` in a
+fresh virtual environment and runs the CLI outside the checkout. This catches
+missing package files that an editable install can hide.
 
 ## Working on `legacy2mcp analyze`
 
@@ -69,7 +76,7 @@ one package per stage, each producing a section of one typed `Analysis`
 
 | You want to... | Edit | Test with |
 |---|---|---|
-| Detect a new framework's routes / jobs / handlers | `analyzers/python.py` (`_decorator_entry_points`, `_call_entry_points`) or `analyzers/javascript.py` (`_call_entry_points`) | a snippet test in `tests/test_analysis_python.py` / `test_analysis_javascript.py` |
+| Detect a new framework's routes / jobs / handlers | `analyzers/python/analyzer.py` (`_decorator_entry_points`, `_call_entry_points`) or `analyzers/javascript/analyzer.py` (`_call_entry_points`) | a snippet test in `tests/analyzers/python/test_analysis_python.py` / `test_analysis_javascript.py` |
 | Recognise a new side effect (an SDK call) | `classify_call` (Python) / `classify_js_call` (JS) / `classify_ruby_call` (Ruby) / `classify_perl_call` (Perl) | same files, `test_side_effects` |
 | Change a risk rule | `risk/rules.py` | `tests/test_analysis_flows.py` |
 | Add a language | a new `analyzers/<lang>.py` implementing the `Analyzer` protocol in `analyzers/base.py`, registered in `analyzers/__init__.py` | a fixture app under `tests/fixtures/analyze/` + golden file |
@@ -102,9 +109,9 @@ queues, ...) are the highest-value contribution. The extension point is
 validation, dispatch, and audit logging for any adapter without changes.
 
 The existing adapters are the reference examples:
-[`soap_adapter.py`](src/legacy2mcp/adapters/soap_adapter.py),
-[`db_adapter.py`](src/legacy2mcp/adapters/db_adapter.py), and
-[`rest_adapter.py`](src/legacy2mcp/adapters/rest_adapter.py). A few
+[`soap/adapter.py`](src/legacy2mcp/adapters/soap/adapter.py),
+[`db/adapter.py`](src/legacy2mcp/adapters/db/adapter.py), and
+[`rest/adapter.py`](src/legacy2mcp/adapters/rest/adapter.py). A few
 conventions they all share, worth keeping for a new one:
 
 - Read-only by default. Anything that mutates state is excluded from

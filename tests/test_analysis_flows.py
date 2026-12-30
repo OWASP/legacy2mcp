@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from legacy2mcp.analysis.analyzers import javascript
+from legacy2mcp.analysis.analyzers.javascript import analyzer as javascript
 from legacy2mcp.analysis.graph.build import resource_for
 from legacy2mcp.analysis.model import RISK_LEVELS, EntryPoint, SideEffect
 from legacy2mcp.analysis.pipeline import run_analysis

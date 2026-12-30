@@ -64,6 +64,15 @@ _SQL_WRITE_RE = re.compile(
     r"(?:TABLE|VIEW|INDEX|SEQUENCE|SCHEMA|DATABASE|TRIGGER|PROCEDURE|PROC|FUNCTION)\b)",
     re.IGNORECASE | re.DOTALL,
 )
+# A statement keyword needs no space before `*`, a quoted name or a comment: `SELECT*FROM t`,
+# `UPDATE[orders]`, `INSERT/*+ APPEND */INTO t`. A bracket or a string can also follow SELECT,
+# but only counts as SQL with a FROM after it, as `select('id')` is common in other code.
+_SQL_GLUED_VERB_RE = re.compile(
+    r"(?:SELECT(?=\*|[(\'].*\bFROM\b)"
+    r"|(?:SELECT|UPDATE|TRUNCATE|WITH)(?=[\"`\[])"
+    r"|(?:SELECT|INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT|TRUNCATE|CREATE|ALTER|DROP|WITH|EXPLAIN|SHOW)(?=/\*|--))",
+    re.IGNORECASE | re.DOTALL,
+)
 # T-SQL needs no `;` between statements: `SET NOCOUNT ON DELETE FROM orders`. Only
 # these openings are searched for one, as "Set a date, then delete from ..." is prose.
 _TSQL_OPENING_RE = re.compile(
@@ -76,7 +85,25 @@ _TSQL_ROUTINE_RE = re.compile(
 )
 # Not the UPDATE of a cursor's `FOR UPDATE`, or part of a name such as @delete.
 _TSQL_NEXT_RE = re.compile(
-    rf"(?<![\w@#$.\[])(?<!\bFOR\s)(?:{_SQL_WRITE_RE.pattern}|SELECT\b)", re.IGNORECASE | re.DOTALL
+    rf"(?<![\w@#$.\[])(?<!\bFOR\s)(?:{_SQL_WRITE_RE.pattern}|(?:SELECT|EXEC(?:UTE)?)\b)", re.IGNORECASE | re.DOTALL
+)
+# A stored procedure call, in `sql_code` output. "Call" and "execute" also start log
+# messages ("Execute order 66"), so a plain name counts only after an upper-case
+# keyword or with parentheses or @parameters, and what follows has to be arguments.
+_SQL_PROC_NAME = rf"{_SQL_PART}(?:\s*\.+{_SQL_PART})*"
+_SQL_PROC_RE = re.compile(
+    # JDBC and ODBC: {call p(?)}, {? = call p}
+    rf"\{{\s*(?:\?\s*=\s*)?(?P<escape>CALL)\s+(?P<escaped>{_SQL_PROC_NAME})"
+    rf"|(?P<call>CALL)\s+(?:(?P<called>{_SQL_PROC_NAME})\s*\("
+    rf"|(?:(?<=(?-i:CALL)\s)|(?=\S*[_.\[]))(?P<bare>{_SQL_PROC_NAME})\s*$)"
+    # EXEC p, EXEC @result = dbo.p @id = 1, EXECUTE prepared(1)
+    r"|(?P<exec>EXEC(?:UTE)?)(?!\s+IMMEDIATE\b)(?:\s+(?:@\w+\s*=\s*)?"
+    rf"(?:(?:(?<=(?-i:EXEC)\s)|(?<=(?-i:EXECUTE)\s)|(?<==)|(?<==\s)|(?=\S*[_.\[])|(?=\S+\s+@))"
+    rf"(?P<executed>{_SQL_PROC_NAME})|@\w+)"
+    r"\s*(?:$|[@?:$%{(\d,-]|N\s|Q\s|(?:NULL|DEFAULT|WITH|SELECT|EXEC|EXECUTE|END|COMMIT)\b)"
+    # dynamic SQL: EXEC (@sql)
+    r"|\s*\([^()]*\)\s*$)",
+    re.IGNORECASE,
 )
 
 
@@ -280,6 +307,12 @@ def _sql_name(sql: str, code: str, position: int) -> str:
     return "".join(parts)
 
 
+def _sql_space_verb(statement: str) -> str:
+    """The statement with a space after its first keyword, when SQL let it be left out."""
+    glued = _SQL_GLUED_VERB_RE.match(statement)
+    return f"{glued.group()} {statement[glued.end():]}" if glued else statement
+
+
 def _select_kind(statement: str, verb: str, bracket_names: bool) -> tuple[str, str]:
     """(verb, op) of a query, which writes when it is a SELECT ... INTO."""
     if sql_select_into(sql_code(statement, bracket_names)) >= 0:
@@ -287,10 +320,28 @@ def _select_kind(statement: str, verb: str, bracket_names: bool) -> tuple[str, s
     return verb, "read"
 
 
+def _sql_procedure_call(statement: str, bracket_names: bool) -> tuple[str, str, str] | None:
+    """The effect of a statement that runs a stored procedure. What the procedure
+    does isn't in the statement, so it can't be called a read."""
+    code = sql_code(statement, bracket_names)
+    match = _SQL_PROC_RE.match(code)
+    if not match:
+        return None
+    verb = (match["escape"] or match["call"] or match["exec"]).upper()
+    name = next((g for g in ("escaped", "called", "bare", "executed") if match[g]), None)
+    if name is None:
+        return "unknown", verb, verb
+    start = match.start(name)
+    end = code.find("(", start)  # the arguments aren't part of the name
+    end = len(code) if end < 0 else end
+    return "unknown", _sql_name(statement[:end], code[:end], start) or verb, verb
+
+
 def _sql_statement_effect(stripped: str, bracket_names: bool) -> tuple[str, str, str] | None:
     """`sql_effect` for one statement with no surrounding whitespace."""
     if not stripped:
         return None
+    stripped = _sql_space_verb(stripped)
     verb = stripped.split(None, 1)[0].upper()
     if verb == "WITH":
         # The CTEs or the statement after them can write.
@@ -316,7 +367,7 @@ def _sql_statement_effect(stripped: str, bracket_names: bool) -> tuple[str, str,
                 return explained
         op = "read"
     else:
-        return None
+        return _sql_procedure_call(stripped, bracket_names)
     if verb == "SELECT INTO":
         code = sql_code(stripped, bracket_names)
         return op, _sql_name(stripped, code, sql_select_into(code)) or verb, verb
@@ -325,7 +376,7 @@ def _sql_statement_effect(stripped: str, bracket_names: bool) -> tuple[str, str,
 
 
 def _tsql_unseparated(code: str) -> Iterator[tuple[int, int]]:
-    """(start, end) of each write or query that follows a T-SQL SET or DECLARE in
+    """(start, end) of each write, query or EXEC that follows a T-SQL SET or DECLARE in
     `sql_code` output with only whitespace between them."""
     if not _TSQL_OPENING_RE.match(code):
         return
@@ -362,7 +413,8 @@ def sql_effect(sql: str) -> tuple[str, str, str] | None:
     detail is the first table named (FROM/INTO/UPDATE/...), falling back to
     the statement verb when no table can be pulled out. When the string holds
     several statements, the most dangerous one is reported: a delete, then any
-    other write, then one that can't be classified, then a read.
+    other write, then one that can't be classified, then a read. A stored procedure
+    call can't be classified; its detail is the procedure's name.
 
     When the first statement isn't recognised (`BEGIN`, `SET ...`), a write after
     it is still reported, also when T-SQL leaves out the `;` between them. A read is
@@ -395,6 +447,7 @@ def _sql_effect(sql: str, bracket_names: bool) -> tuple[str, str, str] | None:
         if effect is None:
             continue
         if first is None:
+            statement_code = _sql_space_verb(statement_code)
             verb = statement_code.split(None, 1)[0].upper()
             if effect[0] == "read" or (verb in SQL_WRITE_VERBS and not _SQL_WRITE_RE.match(statement_code)):
                 continue

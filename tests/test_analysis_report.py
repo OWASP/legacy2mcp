@@ -93,7 +93,8 @@ def _embedded_raw(html: str) -> str:
 def test_hostile_strings_cannot_break_out_of_script(tmp_path):
     (tmp_path / "app.py").write_text(
         'from flask import Flask\napp = Flask(__name__)\n\n@app.get("/x")\n'
-        'def x():\n    """</script><script>alert(1)</script> <!-- &  """\n'
+        'def x():\n    """</script><script>alert(1)</script> <!-- & \u2028"""\n',
+        encoding="utf-8",
     )
     out = render_html(run_analysis(tmp_path))
     assert "<script>alert(1)" not in out
@@ -333,8 +334,10 @@ def test_inline_scripts_parse(html, tmp_path):
     assert len(scripts) == 2  # cytoscape + app
     for i, js in enumerate(scripts):
         path = tmp_path / f"s{i}.js"
-        path.write_text(js)
-        result = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
+        path.write_text(js, encoding="utf-8")
+        result = subprocess.run(
+            ["node", "--check", str(path)], capture_output=True, text=True, encoding="utf-8"
+        )
         assert result.returncode == 0, result.stderr
 
 
@@ -345,7 +348,7 @@ def test_cli_analyze_writes_html_and_report_regenerates(monkeypatch, tmp_path, c
     (tmp_path / "report.html").unlink()
     monkeypatch.setattr(sys, "argv", ["legacy2mcp", "report", str(tmp_path)])
     cli.main()
-    assert "flask_shop" in (tmp_path / "report.html").read_text()
+    assert "flask_shop" in (tmp_path / "report.html").read_text(encoding="utf-8")
     assert "Wrote" in capsys.readouterr().out
 
 
@@ -393,7 +396,7 @@ def _analyze_ktor_app(monkeypatch, tmp_path):
     out = tmp_path / "out"
     source.mkdir()
     out.mkdir()
-    (source / "App.kt").write_text(KTOR_APP_WITH_CREDENTIAL_URL)
+    (source / "App.kt").write_text(KTOR_APP_WITH_CREDENTIAL_URL, encoding="utf-8")
     monkeypatch.setattr(
         sys, "argv", ["legacy2mcp", "analyze", str(source), "--no-ai", "--out", str(out)]
     )
@@ -481,16 +484,17 @@ def test_analysis_json_omits_outbound_url_userinfo(monkeypatch, tmp_path):
     out = _analyze_ktor_app(monkeypatch, tmp_path)
     path = out / "analysis.json"
     assert path.is_file() and path.stat().st_size > 0
-    data = json.loads(path.read_text())
+    raw = path.read_text(encoding="utf-8")
+    data = json.loads(raw)
     _check_saved_analysis_omits_outbound_url_userinfo(data)
-    _assert_no_credentials_or_marker(path.read_text())
+    _assert_no_credentials_or_marker(raw)
 
 
 def test_report_html_omits_outbound_url_userinfo(monkeypatch, tmp_path):
     out = _analyze_ktor_app(monkeypatch, tmp_path)
     path = out / "report.html"
     assert path.is_file() and path.stat().st_size > 0
-    html = path.read_text()
+    html = path.read_text(encoding="utf-8")
     _check_saved_analysis_omits_outbound_url_userinfo(_embedded(html))
     _assert_no_credentials_or_marker(html)
 
@@ -499,6 +503,6 @@ def test_report_html_omits_outbound_url_userinfo(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["legacy2mcp", "report", str(out)])
     cli.main()
     assert path.is_file() and path.stat().st_size > 0
-    html = path.read_text()
+    html = path.read_text(encoding="utf-8")
     _check_saved_analysis_omits_outbound_url_userinfo(_embedded(html))
     _assert_no_credentials_or_marker(html)

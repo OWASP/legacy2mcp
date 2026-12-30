@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from legacy2mcp.adapters.base import ToolDefinition
-from legacy2mcp.adapters.rest_adapter import RestAdapter
-from legacy2mcp.adapters.soap_adapter import SoapAdapter
+from legacy2mcp.adapters.rest.adapter import RestAdapter
+from legacy2mcp.adapters.soap.adapter import SoapAdapter
 from legacy2mcp.capabilities import META_TOOL_NAME, build_describe_capabilities_entry, summarize_capabilities
 from legacy2mcp.config import RestAdapterSettings, SoapAdapterSettings
 from tests import mock_soap_service

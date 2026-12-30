@@ -6,7 +6,7 @@ Used wherever legacy2mcp has to classify an operation/endpoint/procedure as
 read vs. write without a real signal to go on (an HTTP method, an explicit
 db_op flag, ...): SOAP operation names, REST routes discovered by static
 scan, and now stored-procedure names. This was previously copy-pasted
-between discovery/classify.py and adapters/soap_adapter.py, with the copies
+between discovery/classify.py and adapters/soap/adapter.py, with the copies
 drifting slightly (classify.py's was missing "post"); consolidated here so
 there's one list to keep current.
 

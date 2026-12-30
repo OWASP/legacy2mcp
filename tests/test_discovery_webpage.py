@@ -405,3 +405,56 @@ def test_html_file_with_nothing_usable_raises_contract_error(tmp_path):
 
     with pytest.raises(ContractError, match="no <form> elements"):
         contract_from_html_file(page)
+
+
+# ---------------------------------------------------------------- IPv6 host normalization (#486)
+
+
+def test_normalize_host_handles_ipv6_userinfo_trailing_dot_and_malformed():
+    from legacy2mcp.discovery.webpage import _normalize_host
+
+    assert _normalize_host("[::1]:8000") == "::1"
+    assert _normalize_host("[2001:DB8::1]") == "2001:db8::1"
+    assert _normalize_host("user:pass@[::1]:8080") == "::1"
+    assert _normalize_host("WWW.Example.COM.:8443") == "example.com"
+    assert _normalize_host("example.com.") == "example.com"
+    assert _normalize_host("[::1") == ""
+    assert _normalize_host("") == ""
+
+
+def test_crawl_site_enforces_same_site_for_ipv6_origins(monkeypatch):
+    home = (
+        "<html><body>"
+        '<a href="http://[::2]/admin">offsite</a>'
+        '<a href="http://[::1]:8000/ok">same</a>'
+        '<a href="http://[::1/bad">bad</a>'
+        "</body></html>"
+    )
+    ok_page = "<html><body><p>" + ("same host content " * 5) + "</p></body></html>"
+    pages = {
+        "http://[::1]:8000/": home,
+        "http://[::1]:8000/ok": ok_page,
+        "http://[::2]/admin": "<html><body><p>secret</p></body></html>",
+    }
+    calls: list[str] = []
+    monkeypatch.setattr("requests.get", _fake_get_multi(pages, calls))
+
+    contract_from_webpage("http://[::1]:8000/")
+
+    assert "http://[::1]:8000/ok" in calls
+    assert "http://[::2]/admin" not in calls
+    assert "http://[::1/bad" not in calls
+
+
+def test_crawl_site_reports_malformed_start_url(monkeypatch):
+    from legacy2mcp.discovery.webpage import _crawl_site
+
+    home = '<html><body><a href="http://[::1/other">bad</a></body></html>'
+    calls: list[str] = []
+    monkeypatch.setattr("requests.get", _fake_get_multi({"http://[::1/": home}, calls))
+
+    pages, errors = _crawl_site("http://[::1/", timeout=1.0, max_pages=5, max_depth=1)
+
+    assert pages == {}
+    assert calls == []
+    assert any("invalid URL" in err for err in errors)

@@ -90,15 +90,7 @@ MAX_FILE_BYTES = 1_000_000
 WINDOWS_1252_LANGUAGES = {"cfml", "tsql", "vbnet"}
 
 
-def read_source_text(path: Path, language: str) -> str:
-    """A source file as text, decoded the way its language is normally saved.
-
-    UTF-8 first, because that is what a modern file is. A file that is not
-    valid UTF-8 is re-read as Windows-1252 for the languages that are saved
-    that way, and only a file that is not valid in either is read with
-    replacement characters, so one odd byte cannot lose the rest of the file.
-    """
-    raw = path.read_bytes()
+def _decode_source_text(raw: bytes, language: str) -> str:
     if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         # SQL Server Management Studio scripts a database as UTF-16.
         return raw.decode("utf-16", errors="replace")
@@ -112,6 +104,18 @@ def read_source_text(path: Path, language: str) -> str:
         except UnicodeDecodeError:
             pass
     return raw.decode("utf-8", errors="replace")
+
+
+def read_source_text(path: Path, language: str) -> str:
+    """A source file as text, decoded the way its language is normally saved.
+
+    UTF-8 first, because that is what a modern file is. A file that is not
+    valid UTF-8 is re-read as Windows-1252 for the languages that are saved
+    that way, and only a file that is not valid in either is read with
+    replacement characters, so one odd byte cannot lose the rest of the file.
+    """
+    # Normalize CRLF checkouts so multi-line AST/tree-sitter slices match across OSes.
+    return _decode_source_text(path.read_bytes(), language).replace("\r\n", "\n")
 
 IGNORE_FILE = ".legacy2mcpignore"
 

@@ -455,6 +455,95 @@ def test_json_body_with_charset_reaches_the_generated_endpoint():
     assert params["channel"]["enum"] == ["web", "store"]
 
 
+_ALL_OF_SPEC = {
+    "openapi": "3.0.0",
+    "paths": {
+        "/pets": {
+            "post": {
+                "operationId": "addPet",
+                "parameters": [
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "schema": {"allOf": [{"$ref": "#/components/schemas/Limit"}], "description": "Page size"},
+                    }
+                ],
+                "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewPet"}}}},
+                "responses": {"201": {}},
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "Limit": {"type": "integer"},
+            "Status": {"type": "string", "enum": ["available", "sold"]},
+            "Named": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}},
+            "Animal": {
+                "allOf": [
+                    {"$ref": "#/components/schemas/Named"},
+                    {"type": "object", "required": ["age"], "properties": {"age": {"type": "integer"}}},
+                ]
+            },
+            "NewPet": {
+                "allOf": [{"$ref": "#/components/schemas/Animal"}],
+                "required": ["status"],
+                "properties": {
+                    "status": {"allOf": [{"$ref": "#/components/schemas/Status"}], "description": "Sale status"},
+                    "tag": {"type": "string"},
+                },
+            },
+        }
+    },
+}
+
+
+def test_contract_from_spec_merges_all_of():
+    [operation] = contract_from_spec(_ALL_OF_SPEC, "x").operations
+    fields = {f.name: f for f in operation.fields}
+    assert {name: (f.location, f.type, f.required) for name, f in fields.items()} == {
+        "limit": ("query", "integer", False),
+        "name": ("body", "string", True),
+        "age": ("body", "integer", True),
+        "status": ("body", "string", True),
+        "tag": ("body", "string", False),
+    }
+    assert fields["status"].enum == ["available", "sold"]
+    assert fields["status"].description == "Sale status"
+    assert not any(f.needs_review for f in fields.values())
+
+
+def test_all_of_body_reaches_the_generated_endpoint():
+    config, _todos = build_config_from_contract(contract_from_spec(_ALL_OF_SPEC, "x"))
+    Legacy2McpConfig.model_validate(config)
+    [endpoint] = config["adapters"][0]["config"]["endpoints"]
+    assert {p["name"] for p in endpoint["params"] if p["location"] == "body"} == {"name", "age", "status", "tag"}
+
+
+def test_all_of_that_includes_itself_keeps_the_other_fields():
+    spec = {
+        "openapi": "3.0.0",
+        "paths": {
+            "/nodes": {
+                "post": {
+                    "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Node"}}}}
+                }
+            }
+        },
+        "components": {
+            "schemas": {
+                "Node": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/Node"},
+                        {"type": "object", "required": True, "properties": {"label": {"type": "string"}}},
+                    ]
+                }
+            }
+        },
+    }
+    [operation] = contract_from_spec(spec, "x").operations
+    assert [(f.name, f.required) for f in operation.fields] == [("label", False)]
+
+
 def test_unresolvable_ref_parameter_is_skipped():
     spec = {
         "paths": {

@@ -210,7 +210,7 @@ import asyncio
 
 import yaml
 
-from legacy2mcp.adapters.rest_adapter import RestAdapter
+from legacy2mcp.adapters.rest.adapter import RestAdapter
 from legacy2mcp.config import RestAdapterSettings
 
 with open("sap-readonly.yaml") as f:

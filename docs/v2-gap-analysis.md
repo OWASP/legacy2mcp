@@ -18,7 +18,7 @@ analyze → flows → risk → report → generate.
 | LLM call | `discovery/llm.py`: one OpenAI-compatible client over `requests`, only sees flagged routes, fails soft | Becomes the OpenAI provider behind a new provider interface. Anthropic is missing. |
 | Redaction | `discovery/redact.py`: decides by field and header name which *values* never get persisted | Different problem. v2 needs secrets found by *content* (keys, tokens, connection strings) inside source snippets. That is new code. |
 | Static HTML report | `discovery/report.py`, `generate.render_contract_html`: string templates, no JS | Escaping helpers and tone carry over. The interactive report is new. |
-| Safe runtime | `config.py`, `server.py`, `adapters/rest_adapter.py`, `security/`: schema validation, audit log, writes off by default | **The key reuse for `generate`.** An analyzed Flask/FastAPI/Express app is an HTTP service, so approved flows can be emitted as a `type: rest` config and inherit every existing safety default with no new runtime code. |
+| Safe runtime | `config.py`, `server.py`, `adapters/rest/adapter.py`, `security/`: schema validation, audit log, writes off by default | **The key reuse for `generate`.** An analyzed Flask/FastAPI/Express app is an HTTP service, so approved flows can be emitted as a `type: rest` config and inherit every existing safety default with no new runtime code. |
 | Repo resolution | `discovery/repo.py`: local path or shallow clone | Used as-is. |
 
 ## Gaps by milestone

@@ -32,6 +32,7 @@ Verified live against that environment:
 
 Not verified: Business Central, NAV and AX, any Dynamics SOAP endpoint, and
 write operations.
+For the ERP APIs, see [Connect Business Central / NAV and Finance & Operations / AX](dynamics-erp.md).
 
 ## Prerequisites
 

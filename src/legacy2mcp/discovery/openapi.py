@@ -94,12 +94,38 @@ def _resolve_ref(spec: dict, schema: dict | None) -> dict:
     return node if isinstance(node, dict) else {}
 
 
+def _resolve_schema(spec: dict, schema: dict | None, seen: tuple[str, ...] = ()) -> dict:
+    """`_resolve_ref` for a schema, with the parts of an `allOf` merged in.
+    A model that extends another one is written as an `allOf` of the two, and
+    a referenced field with its own description as an `allOf` of one."""
+    ref = schema.get("$ref") if isinstance(schema, dict) else None
+    if ref in seen:  # a schema that includes itself
+        return {}
+    if ref:
+        seen = (*seen, ref)
+    resolved = _resolve_ref(spec, schema)
+    parts = resolved.get("allOf")
+    if not isinstance(parts, list):
+        return resolved
+    merged: dict[str, Any] = {}
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    own = {key: value for key, value in resolved.items() if key != "allOf"}
+    for part in [*(_resolve_schema(spec, part, seen) for part in parts), own]:
+        merged.update(part)
+        if isinstance(part.get("properties"), dict):
+            properties.update(part["properties"])
+        if isinstance(part.get("required"), list):
+            required.extend(part["required"])
+    return {**merged, "properties": properties, "required": required}
+
+
 def _parameter_schema(spec: dict, param: dict) -> dict:
     """OpenAPI 3 puts a parameter's type under `schema`; Swagger 2.0 (what
     `/swagger.json` usually serves) keeps `type`, `enum` and `format` on the
     parameter itself. Read whichever the spec uses."""
     if "schema" in param:
-        return _resolve_ref(spec, param.get("schema"))
+        return _resolve_schema(spec, param.get("schema"))
     return param
 
 
@@ -140,14 +166,14 @@ def _json_body_schema(spec: dict, operation: dict, parameters: list) -> dict:
 
     request_body = _resolve_ref(spec, operation.get("requestBody"))
     raw_schema = _json_media(request_body.get("content")).get("schema", {})
-    return _resolve_ref(spec, raw_schema)
+    return _resolve_schema(spec, raw_schema)
 
 
 def _body_params(spec: dict, schema: dict) -> list[RouteParam]:
     required = set(schema.get("required") or [])
     params = []
     for field_name, field_schema in (schema.get("properties") or {}).items():
-        param_type, needs_review = _param_type(_resolve_ref(spec, field_schema))
+        param_type, needs_review = _param_type(_resolve_schema(spec, field_schema))
         params.append(
             RouteParam(name=field_name, location="body", type=param_type, required=field_name in required, needs_review=needs_review)
         )
@@ -263,7 +289,7 @@ def load_spec_from_file(path: str) -> dict:
 
 
 def _field_enum(spec: dict, schema: dict | None) -> list[str] | None:
-    resolved = _resolve_ref(spec, schema)
+    resolved = _resolve_schema(spec, schema)
     enum = resolved.get("enum")
     if not isinstance(enum, list):
         return None
@@ -325,7 +351,7 @@ def contract_from_spec(spec: dict, source_label: str) -> LegacyInterfaceContract
             body_schema = _json_body_schema(spec, operation, parameters)
             required_body = set(body_schema.get("required") or [])
             for field_name, field_schema in (body_schema.get("properties") or {}).items():
-                resolved_field = _resolve_ref(spec, field_schema)
+                resolved_field = _resolve_schema(spec, field_schema)
                 param_type, needs_review = _param_type(resolved_field)
                 fields.append(
                     ContractField(

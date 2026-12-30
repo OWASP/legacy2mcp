@@ -4,820 +4,99 @@ This document says plainly which protections exist today and which
 do not, so you can make an informed decision about where to point
 this.
 
+The security notes for each adapter (what counts as a write, what is and isn't covered) are on that adapter's own page under [docs/adapters/](adapters/README.md). This page covers what applies to every adapter; the per-adapter headings below are kept so old links still resolve.
+
 ## DB adapter (v0.2)
 
-1. **No arbitrary SQL from the LLM, ever.** This is a hard design
-   constraint, not a configurable option. The LLM can only call
-   `select_<table>` / `insert_<table>` for tables explicitly
-   allowlisted in config, or a named `query_<name>` tool whose SQL
-   text was written by whoever owns the config file -- the LLM only
-   ever supplies the placeholder *values* a named query declares in
-   `params`, never SQL text.
-2. **Columns are introspected from the live schema**, not
-   hand-maintained in config, so a tool's JSON Schema can't silently
-   drift from what the table actually looks like.
-3. **Inserts and write-marked named queries require
-   `allow_write_operations: true`** on top of being explicitly listed
-   -- the same "read-only by default, explicit opt-in for writes"
-   posture as the SOAP adapter's `allow_write_operations` flag.
-4. **Connection strings never live in the config file.** They're read
-   from an environment variable named in `dsn_env`.
-5. **Row counts are capped** (`max_rows` per table/query) and enforced
-   in the adapter after the query runs, as a safety cap against an
-   unexpectedly huge result set -- not a pagination feature. Table
-   selects also send the cap to the database (`LIMIT`, `TOP`, `FIRST`
-   or `FETCH FIRST`) on every dialect except Oracle, which doesn't
-   yet.
-6. **Stored procedures are allowlisted by name in config, and the LLM
-   never names one** (Postgres, SQL Server and Oracle so far). Each entry under
-   `procedures:` is a fixed `proc_<name>` tool. Its name must be a plain
-   identifier, must match exactly one routine in the live catalog (an
-   overloaded name is refused), and is quoted and schema-qualified in the
-   call. Every argument is a bound parameter, keyed by a generated
-   placeholder, never SQL text. Since the catalog can't say what a
-   procedure does, each one counts as a write and needs
-   `allow_write_operations: true` unless config marks it `read_only:
-   true`. A `read_only` call runs in a read-only transaction, so Postgres
-   and Oracle refuse any table write the procedure attempts anyway -- though not
-   every side effect (a sequence's `nextval()`, calls to other systems),
-   so mark a procedure `read_only` only when you know what it does.
-   SQL Server has no read-only transaction, so a `read_only` call there
-   is rolled back instead of committed; a procedure that issues its own
-   `COMMIT` or reaches outside the database (linked servers, mail) can
-   still make a change stick. On SQL Server a parameter name goes into
-   the `EXEC` text unquoted (T-SQL can't delimit one), so only names made
-   of letters, digits and `_` are accepted. Oracle parameter names go into
-   the call's named notation unquoted for the same reason, with the same
-   rule. On Oracle too, a routine that issues its own `COMMIT` (which
-   ends the read-only transaction) or uses an autonomous transaction can
-   still make a change stick from a `read_only` call.
-7. **A SQLite file is opened read-only unless `allow_write_operations:
-   true`.** With writes off, SQLite itself refuses any statement that
-   would change the file, so a named query that writes without being
-   marked `write: true` fails instead of running. The file is never
-   created: a path that doesn't exist is an error.
-8. **A MySQL/MariaDB session is read-only unless
-   `allow_write_operations: true`.** It is set `READ ONLY` when it
-   opens, so the server refuses writes, DDL and temporary tables alike,
-   and a named query that writes without being marked `write: true`
-   fails instead of running. That is a session setting, so SQL that
-   switches it back would get past it: the guard is against a
-   mislabelled query, and the SQL itself stays yours to review. PyMySQL
-   sends one statement per call, so a query can't chain a second one
-   with `;`. Each statement commits on its own, so a failed one never
-   holds locks on the cached connection.
-9. **Access opens in read-only mode by default.** The dialect requests
-   ODBC `SQL_MODE_READ_ONLY` and sets the Microsoft Access driver's
-   `READONLY=TRUE` option. Microsoft's Access driver documentation says
-   `SQL_MODE_READ_ONLY` alone does not prevent updates, so enforce file
-   permissions (and the driver's file read-only setting) when writes must
-   be impossible. `allow_write_operations: true` opts into a writable
-   connection. Keep DSNs and credentials in the environment variable named
-   by `dsn_env`; pyodbc and the Microsoft Access ODBC driver are optional,
-   and the Microsoft driver is primarily available on Windows.
-
-What it does *not* do yet: no column-level data masking (if a column
-is allowlisted, its values are returned as-is), no query timeout
-enforcement beyond the driver's own connect timeout, and the
-SQL Server / Oracle dialects have less real-world testing than
-Postgres (see `src/legacy2mcp/adapters/db_dialects.py`) -- review the
-generated `inspect` output against your actual schema before trusting
-it in production.
+Moved to [Databases (SQL)](adapters/db.md#db-adapter-v02).
 
 ## Cassandra / ScyllaDB adapter
 
-1. **No arbitrary CQL from the LLM, ever.** One `select_<table>` tool per allowlisted
-   table. The statement text is assembled from identifiers read out of
-   `system_schema`, and it is executed as a prepared statement, so the model
-   contributes bound values only -- never CQL text, a table name or a column name.
-2. **The whole partition key is required.** A read that leaves out a partition-key
-   column would need `ALLOW FILTERING` and a cluster-wide scan, so the tool's JSON
-   Schema rejects it before the adapter runs anything. The optional range is limited to
-   the first clustering column, the one shape CQL always accepts.
-3. **Read-only.** The adapter generates no write tools. `allow_write_operations` is
-   accepted for config consistency and has no effect: nothing in this adapter can
-   change state.
-4. **The password never lives in the config file.** `username` may sit in YAML; the
-   password is read from the environment variable named in `password_env`, handed to
-   the driver's auth provider, and never logged.
-5. **Row counts are capped** by `max_rows`, as the statement's `LIMIT` and again in the
-   adapter after the rows come back.
-
-What it does not do yet: no column-level data masking (an allowlisted column is
-returned as-is), no pagination state between calls, and no write support at all.
+Moved to [Apache Cassandra / ScyllaDB](adapters/cassandra.md#cassandra--scylladb-adapter).
 
 ## Queue adapter (RabbitMQ)
 
-1. **The LLM never names a queue.** Each queue listed under `queues:`
-   gets fixed `peek_<queue>` / `publish_<queue>` tools, and no tool takes
-   a queue, exchange or routing key as an argument, so a queue that isn't
-   in config can't be reached. Tool inputs use `additionalProperties:
-   false`.
-2. **Publishing is a write.** A publish tool only exists when the
-   adapter sets `allow_write_operations: true`, and only for queues with
-   `direction: write` or `both`. The body is the tool's arguments as one
-   JSON object, checked against the queue's `fields` and capped at
-   `max_body_bytes`. It goes through the default exchange with the queue
-   name as the routing key, using publisher confirms and `mandatory`, so
-   a message for a queue that doesn't exist on the broker is reported as
-   an error rather than dropped. The adapter never declares (creates) a
-   queue.
-3. **Peek doesn't consume, but it isn't invisible.** A peek takes up to
-   `max_messages` messages with `basic_get(auto_ack=False)` and then
-   returns all of them with `basic_nack(multiple=True, requeue=True)`
-   (closing the connection would requeue them too, if the call fails
-   partway). The queue keeps the same messages in the same order, but:
-   - while a peek runs (at most `timeout_seconds`), those messages are
-     hidden from live consumers;
-   - every peeked message is marked `redelivered`, which a consumer may
-     read as "this may have been processed before";
-   - on a quorum queue with a `delivery-limit`, a requeue can count as
-     a delivery, so repeated peeks could dead-letter a message.
-
-   The peek tool's own description says it requeues, sets `redelivered`
-   and can count toward a `delivery-limit`, so the model and whoever
-   reviews `tools/list` see it, not only readers of this page. Set
-   `peek: false` on a queue where any of this matters: it keeps the
-   publish tool (if any) and drops the peek tool. An adapter's
-   `authorization` patterns can also hide peek tools
-   (`denied_tool_patterns: ["peek_*"]`).
-   Consuming for real (acking a message off the queue) is not offered.
-4. **Every call is bounded.** It opens its own connection, does one
-   operation, and closes it. Connect, socket and peek time are limited
-   by `timeout_seconds`; there are no background consumers.
-5. **The broker URL never lives in the config file.** It's read from the
-   environment variable named in `url_env` when a call is made, and error
-   messages name that variable, never the URL (which carries the
-   password).
-
-What it does *not* do yet: named exchanges, message
-properties beyond `content_type`, `message_id` and persistence, and TLS
-options beyond what an `amqps://` URL gives pika by default. IBM MQ, Kafka,
-Amazon SQS and MSMQ are the other brokers the adapter speaks: see
-[Queue adapter (IBM MQ)](#queue-adapter-ibm-mq),
-[Queue adapter (Kafka)](#queue-adapter-kafka),
-[Queue adapter (Amazon SQS)](#queue-adapter-amazon-sqs) and
-[Queue adapter (MSMQ)](#queue-adapter-msmq).
+Moved to [Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ)](adapters/queue.md#queue-adapter-rabbitmq).
 
 ## Queue adapter (IBM MQ)
 
-The same `queue` adapter speaks MQI to IBM MQ through `pymqi`
-(`broker: ibmmq`, `pip install "legacy2mcp[ibmmq]"`, plus IBM's MQ client
-libraries). The rules have the same shape as the RabbitMQ ones:
-
-1. **The model never names a queue or a queue manager.** Each queue listed
-   under `queues:` gets fixed `browse_<queue>` / `put_<queue>` tools, and the
-   queue manager, channel and listener come from config only, so no tool call
-   can reach anything else. Tool inputs use `additionalProperties: false`.
-2. **Putting is a write.** A put tool only exists when the adapter sets
-   `allow_write_operations: true`, and only for queues with `direction: write`
-   or `both`. The body is the tool's arguments as one JSON object, checked
-   against the queue's `fields` and capped at `max_body_bytes`. It goes out with
-   `MQPMO_NO_SYNCPOINT` and `MQFMT_STRING` at CCSID 1208 (UTF-8), so nothing is
-   left in an uncommitted unit of work. The adapter never creates a queue or a
-   queue manager.
-3. **Browse neither consumes nor redelivers.** The read tool opens the queue
-   with `MQOO_BROWSE` and reads with `MQGMO_BROWSE_FIRST` / `MQGMO_BROWSE_NEXT`.
-   No `MQGET` removes a message, no `MQGMO_SYNCPOINT` is set so no unit of work
-   starts, and no message is marked redelivered or has its backout count
-   changed. The messages come back as a snapshot: a live consumer can still take
-   one the instant after the browse reads it.
-4. **Credentials come from the environment.** `user_env` and `password_env`
-   name the variables; the values are read when a call is made and never appear
-   in config, logs or error messages. An error names the queue manager, the
-   listener and the channel, never the password.
-5. **TLS is per channel, not a URL.** `ssl_cipher_spec` sets the channel's
-   `SSLCIPH` on the MQCD; `ssl_key_repository_env` names the environment
-   variable holding the client key repository directory. The key repository's
-   own password, if it has one, stays MQ's to hold (its stash file or
-   `mqclient.ini`), not this adapter's. Certificate subject checking (`SSLPEER`)
-   is not exposed yet: the client validates the queue manager's certificate
-   against the key repository and nothing more.
-6. **Every call is bounded and closes what it opened.** One connection, one
-   operation, then the queue is closed and the connection disconnected, in a
-   worker thread so the event loop is never blocked. The first browse of a call
-   waits at most `timeout_seconds`; the TCP connect timeout is the MQ client's
-   own (`mqclient.ini`), not this adapter's.
-7. **Bodies are decoded as UTF-8.** The adapter does not ask for
-   `MQGMO_CONVERT`, so a message another application put in a different CCSID
-   comes back with replacement characters rather than being converted. Put JSON
-   as UTF-8 (which this adapter does) and this doesn't arise. Consuming for real
-   (a destructive get) is not offered.
+Moved to [Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ)](adapters/queue.md#queue-adapter-ibm-mq).
 
 ## Queue adapter (Kafka)
 
-The same `queue` adapter reads and writes Kafka topics through
-`confluent-kafka` (`broker: kafka`, `pip install "legacy2mcp[kafka]"`). Each
-queue `name` is a topic. The rules have the same shape as the RabbitMQ ones:
-
-1. **The model never names a topic.** Each topic listed under `queues:` gets
-   fixed `peek_<topic>` / `publish_<topic>` tools, and the brokers come from
-   config only, so no tool call can reach anything else. Tool inputs use
-   `additionalProperties: false`.
-2. **Publishing is a write.** A publish tool only exists when the adapter sets
-   `allow_write_operations: true`, and only for topics with `direction: write`
-   or `both`. The body is the tool's arguments as one JSON object, checked
-   against the queue's `fields` and capped at `max_body_bytes`. It is sent with
-   `acks=all` and waits at most `timeout_seconds` for the acknowledgement; a
-   delivery error or a timeout is an error, and on a timeout the unsent message
-   is purged so it doesn't go out after the call returns. The adapter checks the
-   topic exists first and sets `allow.auto.create.topics=false`, so it never
-   creates a topic.
-3. **Peek commits nothing and moves no consumer group.** The peek consumer gets
-   a fresh random `group.id` (`legacy2mcp-peek-<random>`), with auto commit and
-   offset storing off. It never calls `subscribe`, so it never joins a group and
-   no rebalance happens; it is `assign`ed each partition at
-   `max(low, high - max_messages)` and never calls `commit`. No group offsets are
-   stored, so real consumer groups keep their positions and their lag. A peek
-   removes nothing: Kafka messages stay until retention deletes them.
-4. **Every call is bounded.** It creates one client, does one operation, and
-   closes it, in a worker thread. Metadata, watermark reads and polling share
-   one `timeout_seconds` deadline, and a peek stops at the high watermarks it
-   read at the start, so a busy topic can't keep it reading.
-5. **Bootstrap servers and SASL secrets come from the environment.** `url_env`
-   names the variable holding the bootstrap servers; with a `SASL_*`
-   `security_protocol`, `user_env` and `password_env` name the variables
-   holding the user and password. The values are read when a call is made and
-   never appear in config. Error messages name the variable and the Kafka error
-   code, never the servers or the password, and librdkafka's own log lines go to
-   the `legacy2mcp.queue` logger at debug level with the bootstrap servers
-   replaced by `<bootstrap>`, not to stderr.
-
-What it does not do yet: keys or headers on a publish, a chosen partition,
-OAUTHBEARER or GSSAPI (Kerberos) login, custom CA or client certificate paths
-for `SSL` (librdkafka's defaults apply), and consuming for real (a committing
-consumer group).
+Moved to [Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ)](adapters/queue.md#queue-adapter-kafka).
 
 ## Queue adapter (Amazon SQS)
 
-The same `queue` adapter reads and writes Amazon SQS through `boto3`
-(`broker: sqs`, `pip install "legacy2mcp[queue-sqs]"`). Each queue `name` is an
-allowlisted SQS queue with its own `url`. The rules have the same shape as the
-RabbitMQ ones:
-
-1. **Queue URLs are allowlisted in config.** Each queue entry carries its
-   `url` (`https://`; `http://` only for localhost), required and without
-   embedded credentials, query or fragment. `ListQueues` is never called, and
-   no tool takes a queue name or URL, so no call can reach a queue that isn't
-   listed. Tool inputs use `additionalProperties: false`.
-2. **`depth_<queue>` only reads counts.** It calls `GetQueueAttributes` for
-   the approximate visible, in-flight and delayed counts; no message is read
-   or removed, and the result is marked `"approximate": true`.
-3. **Peek doesn't delete, but SQS still counts the receive.** A peek calls
-   `ReceiveMessage` with `VisibilityTimeout=0` and never calls
-   `DeleteMessage`, so messages return to the queue immediately. However, SQS
-   counts every receive toward a redrive policy's `maxReceiveCount`, so
-   peeking a queue with a redrive policy can eventually move messages to its
-   dead-letter queue. Such a queue refuses peeks unless its config sets
-   `allow_redrive_peek: true`; the tool's description says so too, and
-   `peek: false` drops the tool entirely. `ReceiveMessage` returns at most 10
-   messages, so `max_messages` is capped at 10. Message bodies are decoded as
-   UTF-8, cut at `max_body_bytes` and flagged `body_truncated`; message
-   attributes come back in `headers`, and a message already received before
-   comes back marked `redelivered`.
-4. **Publishing is the same write opt-in.** `publish_<queue>` exists only when
-   `allow_write_operations: true` and the queue's direction is `write` or
-   `both`. The body is the tool's arguments as one UTF-8 JSON object, checked
-   against the queue's `fields` and capped at `max_body_bytes`, sent with
-   `SendMessage`.
-5. **Credentials never live in the config file.** `region` and optional
-   credential env var names (`access_key_id_env`, `secret_access_key_env`,
-   `session_token_env`) are config; the values come from the standard AWS
-   chain or those env vars at call time, and error messages name the variable
-   or AWS error code, never a credential value. `boto3` is imported lazily from
-   the optional `queue-sqs` extra.
-6. **Every call is bounded.** One client per call, with connect/read timeouts
-   from `timeout_seconds` and no retries beyond one attempt. Consuming for
-   real (deleting a message off the queue) is not offered.
+Moved to [Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ)](adapters/queue.md#queue-adapter-amazon-sqs).
 
 ## Queue adapter (MSMQ)
 
-The same `queue` adapter reads and writes Microsoft Message Queuing (MSMQ) on
-Windows through `win32com.client` (`broker: msmq`,
-`pip install "legacy2mcp[msmq]"`). Each queue `name` is an allowlisted queue
-carrying either its `format_name` or `path_name`:
-
-1. **Queue addresses are allowlisted in config.** Each queue entry requires
-   either `format_name` or `path_name` (not both), without control
-   characters. No tool takes a queue address or enumerates queues, and all
-   tool inputs use `additionalProperties: false`.
-2. **Peek never receives or consumes.** `peek_<queue>` opens the queue with
-   `MQ_PEEK_ACCESS` (`32`, never `MQ_RECEIVE_ACCESS`) and walks `PeekCurrent`
-   / `PeekNext`. Nothing is deleted, dequeued or marked redelivered. Bodies
-   are decoded as UTF-8, cut at `max_body_bytes` and flagged `body_truncated`.
-3. **Sending is opt-in and non-transactional.** `send_<queue>` exists only
-   when `allow_write_operations: true` and the queue's direction is `write`
-   or `both`. Arguments are serialized as one UTF-8 JSON object bounded by
-   `max_body_bytes` and sent with `MQ_NO_TRANSACTION`.
-4. **Windows-only lazy import.** `win32com.client` (from the optional `msmq`
-   extra) is imported only when a tool runs; non-Windows hosts raise a clean
-   `AdapterError`, while `inspect` and tool listing work anywhere. Consuming
-   for real (`Receive` / `ReceiveCurrent`) is not offered.
+Moved to [Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ)](adapters/queue.md#queue-adapter-msmq).
 
 ## JMS adapter
 
-The `jms` adapter reaches ActiveMQ and Artemis over STOMP. The model never
-supplies a queue or topic name: each destination in config gets fixed
-`browse_<name>` / `send_<name>` tools.
-
-1. **Allowlisted destinations only.** A destination name cannot come from a
-   tool argument, and tool inputs use `additionalProperties: false`. The
-   adapter builds `/queue/<name>` or `/topic/<name>` from config.
-2. **Sending is a write.** A send tool exists only when
-   `allow_write_operations: true` and the destination has `direction: write`
-   or `both`. Bodies are one JSON object checked against the destination's
-   `fields` and capped at `max_body_bytes`.
-3. **Browsing requeues.** `browse_` subscribes with `ack: client`, collects
-   up to `max_messages`, and disconnects without acknowledging. The broker
-   requeues unacknowledged messages, which can mark them `redelivered` and
-   count toward a delivery limit. The browse tool description says this; set
-   `browse: false` to drop the tool. Browsing topics is not offered because a
-   plain topic subscription only sees messages published after subscribing.
-4. **Bounded calls.** Each call opens its own STOMP connection, performs one
-   operation, and closes it. The connect handshake, browse wait, and send
-   receipt wait are each bounded by `timeout_seconds`; there are no
-   background consumers. A send reports success only after the broker's
-   `RECEIPT`, and surfaces a broker `ERROR` as `AdapterError`.
-5. **Credentials stay in the environment.** The STOMP URL, including any
-   username and password, is read from the variable named by `url_env` at
-   call time. Error messages name the variable and host, never the URL or
-   password. `stomp.py` is imported lazily and only installed with the `jms`
-   extra.
+Moved to [JMS](adapters/jms.md#jms-adapter).
 
 ## MQTT adapter
 
-The `mqtt` adapter reads telemetry from an MQTT 3.1.1 broker through
-paho-mqtt. The model never supplies a topic: each topic in config gets fixed
-`latest_<name>` / `publish_<name>` tools.
-
-1. **Allowlisted topics only.** A topic cannot come from a tool argument, and
-   tool inputs use `additionalProperties: false`. Unknown config keys are an
-   error, so a typo can't silently change what is exposed.
-2. **No wildcard subscription by accident.** A topic containing `+` or `#` is
-   rejected unless its entry sets `wildcard: true`, and the filter must be
-   well formed. A wildcard topic can only be read, never published to.
-3. **Publishing is a write, twice opted in.** Topics are `direction: read`
-   unless they say otherwise, and a publish tool exists only for a `write` or
-   `both` topic when the adapter also sets `allow_write_operations: true`. A
-   control topic is therefore read-only by default. The payload is one JSON
-   object checked against the topic's `fields` and capped at
-   `max_payload_bytes`; with QoS 1 a publish succeeds only after `PUBACK`.
-   `retain` is off unless the topic sets it.
-4. **Reads hold nothing open.** Each call connects with a random client id
-   and a clean session, subscribes to the one topic, collects up to
-   `max_messages` messages or waits `wait_seconds` (at most 60), then
-   disconnects. The broker keeps no session for the adapter and there are no
-   background subscriptions. Reading does not change a retained value.
-   Received payloads over `max_payload_bytes` are cut short and flagged.
-5. **Credentials stay in the environment.** The broker URL, including any
-   username and password, is read from the variable named by `url_env` at
-   call time, and TLS CA, certificate and key paths from their own variables.
-   Error messages name the variable and host, never the URL or password.
-   paho-mqtt is imported lazily and only installed with the `mqtt` extra.
-
-What it does *not* do yet: MQTT 5 properties, QoS 2, persistent sessions,
-and WebSocket transport.
+Moved to [MQTT](adapters/mqtt.md#mqtt-adapter).
 
 ## OPC UA adapter
 
-The `opcua` adapter reads allowlisted variables from an OPC UA server through
-asyncua. The model never supplies a node id: each node in config gets one
-fixed `read_<name>` tool.
-
-1. **Allowlisted nodes only.** A node id cannot come from a tool argument,
-   and tool inputs are empty objects with `additionalProperties: false`.
-   Node ids are checked for the standard text form when the config loads.
-   Unknown config keys are an error, so a typo can't silently change what is
-   exposed.
-2. **Read-only, with no switch to flip.** The adapter only reads the Value
-   attribute. There is no write, method-call, browse or subscription path,
-   and `allow_write_operations` is rejected as an unknown key rather than
-   ignored.
-3. **Reads hold nothing open.** Each call opens a session, reads one node
-   and closes it, all within `timeout_seconds` (at most 60). A connection
-   that fails halfway is closed too. Reading does not change anything on
-   the server.
-4. **Credentials stay in the environment.** The endpoint URL, including any
-   username and password, is read from the variable named by `url_env` at
-   call time. The credentials go to the session, not into the URL asyncua
-   sees, so they don't end up in its logs. Certificate and key paths come
-   from their own variables. Error messages name the variable and host,
-   never the URL or password. asyncua is imported lazily and only installed
-   with the `opcua` extra.
-5. **No credentials over an unsecured channel.** With `security_policy:
-   None`, listing the tools logs a warning that reads are neither signed nor
-   encrypted, and a username and password in the URL are refused at call
-   time, because they would cross the network in the clear. Setting
-   `allow_insecure_credentials: true` lifts the refusal, for a lab or an
-   isolated network only. Without `server_cert_env` the server's certificate
-   is not pinned, so for production set it to the certificate you expect.
-
-What it does *not* do yet: writes, method calls, browsing, subscriptions,
-reading several nodes in one tool, and certificate-based user identity.
+Moved to [OPC UA](adapters/opcua.md#opc-ua-adapter).
 
 ## SWIFT MT adapter
 
-The `swift_mt` adapter reads MT103 payments and MT940 statements from files in
-allowlisted folders. It has no network code: it can't reach SWIFT, a bank or
-anything else.
-
-1. **Files are only read.** There is no tool that writes, moves or sends, and
-   `allow_write_operations: true` is a config error.
-2. **No path from the model.** Tools take a configured folder name and a file
-   name. The file name is only compared with the folder's own listing, so `..`,
-   absolute paths and Windows stream names match nothing. Subfolders are not
-   read, and a link is skipped when it leads out of the folder or to a file
-   without an allowed extension.
-3. **Refuse, don't guess.** An unknown block layout, a missing, repeated or
-   misplaced field, or a value that isn't in the standard's format is an error
-   for that message. `list_messages` shows such a message with its error, so it
-   is not overlooked. A statement that reads fine but doesn't add up is returned
-   with `balance_check.ok: false`.
-4. **Account numbers are masked** to their last four characters by default, in
-   both tools. That covers the account fields, IBANs anywhere in text, IBANs and
-   numbers of eight digits or more in file names (dates stay), and every repeat of a message's own accounts in references and
-   free text, also when it is spaced, wrapped, or only the account part of the
-   IBAN. Passport numbers, birth dates and similar identifiers in `:50F:` and
-   `:59F:` are masked completely.
-5. **No message content in errors or the audit log.** Errors name the field and
-   the reason. The audit log has the folder, file name and position, and a file
-   name holding an unmasked account is refused before it is logged. With
-   `mask_accounts: false` file names are not logged.
-
-Not masked: names, addresses, amounts, references, and an account number that is
-neither an IBAN nor in one of the message's account fields, because nothing
-tells it apart from an invoice number. The text in a message comes from whoever
-sent the payment, so treat it as untrusted input to the model.
+Moved to [SWIFT MT](adapters/swift_mt.md#swift-mt-adapter).
 
 ## File drop adapter (SFTP and FTP)
 
-The `file_drop` adapter lists and reads CSV and fixed-width files in allowlisted
-folders on an SFTP, FTPS or FTP server, and can deliver new ones when that is
-switched on.
-
-1. **No path from the model.** Tools take a file name for one configured folder.
-   A name with a slash, backslash or control character, a hidden file, and a name
-   outside the drop's `patterns` are refused before anything is sent. It must
-   then match a regular file in the folder's own listing exactly. What the server
-   reports as a link is not listed, read or replaced. Some FTP servers report a
-   link as the file it leads to, and a file can be swapped for a link between the
-   check and the read, so also limit on the server what the login can reach.
-2. **The SFTP server's key is always checked.** `known_hosts_env` or
-   `host_key_env` is required. Only the key types listed there are asked for. An
-   unknown or changed key ends the call before the login is sent, and there is no
-   switch to skip the check. A known_hosts file with `@revoked` or
-   `@cert-authority` lines is refused, because paramiko ignores them. The SSH
-   agent and keys in `~/.ssh` are never tried.
-3. **FTPS checks the certificate and encrypts data too.** If the server doesn't
-   offer TLS, the call ends before the login; it never falls back to plain FTP.
-4. **Plain FTP is unencrypted.** Listing its tools logs a warning, and a username
-   or password in the URL is refused at call time unless
-   `allow_insecure_credentials: true`, for a lab or an isolated network only.
-5. **Limits.** A read stops at `max_file_bytes` whatever size the server reports,
-   and `timeout_seconds` covers the whole call.
-6. **Writes need two switches,** `allow_write_operations: true` and `write: true`
-   on the drop. A put only creates files: it checks that the name is free,
-   ignoring case, uploads under a hidden temporary name and renames. On SFTP the
-   rename itself fails if the name was taken meanwhile. FTP has no such rename,
-   so the adapter looks again just before it, which leaves a short gap in which
-   another client's file could be replaced. If the connection drops during the
-   rename, the error says that the file may have been delivered. A connection
-   lost or a timeout earlier can leave the temporary `.<random>.part` file
-   behind.
-7. **Secrets stay in the environment.** The URL, keys and passphrase come from
-   variables named in config. Errors name the variable or `host:port`, never the
-   URL or password. For a put, the audit log has the file name and not the rows.
-
-What a file says comes from whoever dropped it, so treat it as untrusted input to
-the model. Values are not masked, and a put writes them as they are: a CSV value
-that starts with `=` is a formula to a spreadsheet.
-
-What it does *not* do yet: delete, move or archive files, read subfolders,
-compressed or encrypted files, implicit FTPS, FTPS client certificates, and SFTP
-logins with a second factor.
+Moved to [SFTP / FTP file drops](adapters/file_drop.md#file-drop-adapter-sftp-and-ftp).
 
 ## Redis adapter
 
-The `redis` adapter turns an allowlisted set of Redis keys into MCP tools. The
-model never supplies a key name: a key's `key_pattern` placeholders are the only
-arguments its tools accept, so `user:{id}:profile` can read `user:42:profile`
-and nothing else.
-
-- **Read-only by default.** `SET` and `DEL` exist only when the adapter has
-  `allow_write_operations: true` *and* that key has `writes: true`; `set_` is
-  only offered for `string` keys, `delete_` for any write-enabled key.
-- **No escape hatches.** `KEYS`, `SCAN`, `EVAL`, `CONFIG` and `FLUSH*` are not
-  implemented. Wildcards in a key pattern are rejected when the config loads,
-  because they could only ever match a literal key name here.
-- **Bounded reads.** A list or set read returns at most `max_items` (a key's own
-  cap can only lower the adapter's), a hash read returns at most `max_items`
-  fields, and every string, hash value, or list/set element is cut at
-  `max_value_bytes` with `truncated: true`. `SMEMBERS` and `HGETALL` still read
-  the whole set or hash server-side before the output is capped, so a very large
-  set or hash costs Redis work; prefer `list` keys where that matters.
-- **Secrets.** The URL comes from the environment variable named by `url_env`,
-  never from the YAML, and connection errors never echo it.
-- **Failures** surface as `AdapterError` with the Redis exception class name, not
-  a stack trace, and every call is audit-logged by the server core like any other
-  adapter's.
+Moved to [Redis](adapters/redis.md#redis-adapter).
 
 ## HL7 v2 (MLLP) adapter
 
-The `hl7` adapter sends allowlisted query messages to an MLLP endpoint and parses
-what comes back. Everything it handles is protected health information (PHI).
-
-1. **Read-only, and no way to send anything else.** Only the query message types
-   QBP and QRY can be configured; ADT, ORM and every other type is rejected when
-   the config loads. A query message asks for data and changes nothing on the
-   receiving system. v1 has no write tool, so `allow_write_operations` is
-   accepted but turns nothing on. A write would be a new tool behind that flag
-   *and* its own allowlist entry.
-2. **The model never writes message text.** Each query is a fixed template from
-   config. The model supplies parameter values only, one per field, and a value
-   containing an HL7 separator (`| ^ ~ \ &`) or a control character (including
-   the segment terminator and the MLLP framing bytes) is refused, so a value
-   cannot add a field, segment or second message. The adapter checks this again
-   where the message is built, after the schema check, and a parameter's
-   `pattern` must match the whole value.
-3. **The endpoint is the one in config.** Each call opens one connection to
-   `host:port`, sends one message, reads one reply and closes. The reply must
-   carry an MSA segment accepting the query (`AA` or `CA`) with this query's
-   control id in MSA-2, so a reply without one, or to another message, is
-   refused rather than returned. The time for the whole exchange
-   (`timeout_seconds`) and the reply size (`max_response_bytes`) are bounded, and
-   segments returned are capped by `max_segments`. MLLP has no login, so there is
-   no credential to hold.
-4. **Encryption is opt-in, and its absence is loud.** MLLP is plaintext. With
-   `tls: true` the server's certificate and host name are verified before the query
-   is sent, and there is no setting to skip that. The paths of a private CA bundle
-   and of a client certificate and key come from environment variables. Without
-   TLS, `inspect` and `run` warn that patient data travels unencrypted: keep such a
-   link on a trusted network.
-5. **Masked fields, and everything else is visible.** The social security number
-   fields (`PID-19`, `NK1-37`, `GT1-12`, `IN2-2`) are returned as `[masked]` unless
-   `mask_ssn: false`, and `mask_fields` adds paths such as `PID-11`. **Every field
-   that is not masked is visible to the AI client**, and to the model and whatever
-   that client keeps: name, date of birth, address and results included, by default.
-   Masking goes by segment and field number, so text in which those cannot be
-   trusted is refused: line feeds mixed with carriage-return segment ends, or a
-   line that starts with neither a standard segment name nor a `Z` one, or an
-   `ADD` segment, which continues the one before it. That
-   catches most stray line breaks inside a segment, but not one where the rest of
-   the line happens to start with a valid segment name (or a `Z` word such as
-   `ZIP`).
-   It does not search values: a social security number sent somewhere
-   else, such as an `SS` identifier in `PID-3`, free text in `NTE-3`, or a query
-   parameter the reply repeats in `QPD`, is not recognised, so mask those fields
-   if your system does that.
-6. **Audit log.** The server logs each call's tool, identity, time and outcome.
-   By default (`redact_audit_arguments: true`) the argument *names* are logged and
-   the *values* are replaced with `[redacted]`: patient identifiers in a query,
-   and the whole message given to `parse_message`. Only a valid
-   `limit` is logged as-is. The call is logged before the schema check rejects it,
-   so a `limit` that is not one is redacted, and arguments the tool does not
-   declare are only counted, under `[undeclared]`. A schema-validation failure is
-   logged without the message text, which would quote the value. Error messages
-   never contain message content. With `redact_audit_arguments: false` the
-   values are logged as-is, like any other adapter.
-7. **What is not covered.** The audit log is still an unencrypted local file, so
-   keep it access-controlled. The tests use a fake MLLP endpoint: no real HL7
-   engine (Mirth, Rhapsody, Cloverleaf or any other) has been tested, so try it
-   against a test system of your own first. Replies must be
-   valid UTF-8: anything else fails with an error rather than being returned with
-   altered text, so an endpoint using another character set in MSH-18 is not
-   supported. Query messages go out as UTF-8 with MSH-18 left empty, which a
-   receiver may read as ASCII: give a parameter a `pattern` such as
-   `[A-Za-z0-9 -]+` when the endpoint expects plain ASCII. An encrypted client
-   key is not supported.
+Moved to [HL7 v2 (MLLP)](adapters/hl7.md#hl7-v2-mllp-adapter).
 
 ## ISO 8583 adapter
 
-The `iso8583` adapter decodes captured card-payment messages; it has no
-network client and no send tool.
-
-1. **Local specs only.** `specs` is an explicit allowlist of named local JSON
-   files. The model can select one of those names, never a path or URL. Files
-   are size-bounded and validated when the adapter is built.
-2. **Read-only by construction.** `decode_message` is the only tool; no write
-   operation exists even if `allow_write_operations` is set.
-3. **Sensitive data is masked before output.** PAN (`2`), track data
-   (`35`/`36`/`45`), PIN block (`52`) and EMV data (`55`) are masked by
-   default. The spec file can add sensitive fields and config can add more,
-   but config cannot remove the built-in or spec-file entries. PAN and track
-   values keep only the last four characters; the other sensitive fields are
-   fully masked.
-4. **Raw captures stay out of audit logs.** `decode_message` declares
-   `audit_log_arguments: ["spec"]`, so the server records the allowlisted spec
-   name and redacts other argument values. Schema validation failures for a
-   redacting tool log only that validation failed, and unexpected errors log
-   only the exception type. Decoder errors report only the field, position and
-   safe error message.
-5. **Bounded input and optional framing.** Input is limited by
-   `max_message_bytes` and must be an even-length hexadecimal string. A spec
-   can declare a `2byte_binary` or `4digit_ascii` length prefix; a prefix
-   that disagrees with the body is rejected.
-6. **Optional dependency.** `pyiso8583` is imported lazily and installed only
-   with the `iso8583` extra (`pip install "legacy2mcp[iso8583]"`).
+Moved to [ISO 8583](adapters/iso8583.md#iso-8583-adapter).
 
 ## GraphQL adapter
 
-1. **The LLM never sends query text.** Each operation under `operations:`
-   stores its whole GraphQL document in config. A tool call supplies only
-   values for the variables that document declares, checked against a
-   schema built from its variable definitions (`additionalProperties:
-   false`), so a model can't add fields, run introspection, or reach an
-   operation that isn't in config.
-2. **The document is parsed, not pattern-matched.** graphql-core parses
-   each document once when the config is loaded. The operation type
-   decides read vs write: a `mutation` is a write even if nothing in the
-   config says so, and a `subscription` is rejected. A document with more
-   than one operation must name the one to run in `operation_name`, and
-   only that operation and the document's fragments are sent: anything
-   else stored beside it, such as a mutation, never reaches the server,
-   whether or not the server honours `operationName`. Unknown config keys
-   are an error, so a typo or a `write:` flag can't be silently ignored.
-3. **Mutations are hidden by default.** A mutation's tool only exists with
-   `allow_write_operations: true` on the adapter.
-4. **No free-form inputs.** Variables map from GraphQL's built-in scalars
-   (`Int` keeps its 32-bit range) and lists of them. A custom scalar must
-   be mapped to a JSON type under `scalars:`; an input object or enum
-   variable fails config validation rather than becoming an unchecked
-   `object`.
-5. **Any GraphQL error fails the call.** A response with an `errors` array
-   is an error even when it also carries partial `data`, so a half-answer
-   is never returned as a success. Error text is cut to the first few
-   messages.
-6. **Secrets stay in the environment.** `auth` is the REST adapter's block
-   (`basic` with `password_env`, `bearer` with `token_env`).
-
-What it does *not* do yet: input-object and enum variables, OAuth2,
-`init --graphql-url` (drafting operations from introspection), and
-subscriptions.
+Moved to [GraphQL](adapters/graphql.md#graphql-adapter).
 
 ## MongoDB adapter
 
-1. **The LLM never sends a query document.** Each collection under
-   `collections:` becomes one fixed `find_<collection>` tool. Its arguments
-   are the fields marked `filter: equality` (one scalar each) and
-   `filter: range` (`<name>_gte` / `<name>_lte`), plus `limit`, with
-   `additionalProperties: false`. The adapter builds the filter itself and
-   picks the operator (`$eq` by value, `$gte`, `$lte`); there is no way to
-   pass `$where`, `$expr`, `$function`, an aggregation pipeline or any
-   other operator.
-2. **Operator injection is refused twice.** The schema only admits scalar
-   types, and the adapter checks again before querying: a dict or list
-   value (such as `{"$ne": null}`) or a `$`-prefixed key is an error, never
-   part of a query. Field names in config are plain top-level identifiers
-   (no `$`, no dotted paths), and unknown config keys are an error.
-3. **Only allowlisted fields come back.** The projection is always the
-   field allowlist (`_id` is excluded unless listed), and each returned
-   document is filtered against it again, so a field missing from config
-   is never returned, even if the server ignored the projection.
-4. **Every query is bounded.** `limit` is capped at the collection's
-   `max_rows` in the adapter as well as in the schema, and each query
-   carries `max_time_ms` from `timeout_seconds`, which also bounds
-   connect and server selection.
-5. **Read-only.** There are no insert, update or delete tools in this
-   release; `allow_write_operations` is reserved for a later,
-   allowlisted write path. `system.*` collections can't be listed.
-6. **The connection string never lives in the config file.** It's read
-   from the environment variable named in `dsn_env` on the first call.
-   Error messages name that variable and the driver's error type, never
-   the URI or the driver's message, which can carry credentials.
+Moved to [MongoDB](adapters/mongodb.md#mongodb-adapter).
 
-What it does *not* do yet: writes, nested (dotted) fields, `$in` / list
-filters, sorting, and drafting the field list from sampled documents at
-`init`.
+## LDAP adapter
+
+Moved to [LDAP / Active Directory](adapters/ldap.md#ldap-adapter).
 
 ## gRPC adapter
 
-1. **Only listed methods can become tools.** Each entry under `operations:`
-   names a service and a method. An empty list exposes no tools. Without a
-   `descriptor_set`, discovery calls the server's reflection service to look up
-   listed methods. Every listed method must exist and be unary at startup,
-   even if the write gate hides it.
-2. **Writes are hidden by default.** A method whose name doesn't start with a
-   read verb as a whole word (`Get`, `List`, `Read`, `Fetch`, `Find`,
-   `Search`, `Describe`) is a write, and its tool exists only with
-   `allow_write_operations: true`. A hidden write is never registered, so it
-   can't be called through the server or by calling the adapter directly.
-   `write: true` forces a read-named method like `GetAndResetBalance` to be a
-   write.
-3. **`read_only: true` bypasses the write gate.** It is a human assertion that
-   a method changes nothing, and the adapter can't check it. Review a
-   `read_only` entry the way you'd review enabling a write: the method is
-   exposed even with `allow_write_operations: false`. A warning is logged when
-   the method's name looks like a write.
-4. **Arguments are checked against the real message type.** The input schema
-   is built from the method's request descriptor, with every object closed by
-   `additionalProperties: false`, at most one member per `oneof`, typed map keys
-   and bounded integers. For exposed methods, recursive messages, groups and
-   well-known types other than `google.protobuf.Empty` in the request cause
-   startup to fail. Hidden writes skip request schema generation.
-   Types are loaded into a descriptor pool of the adapter's own, so one
-   adapter's types can't affect another's.
-5. **TLS by default; a token needs TLS.** The channel uses TLS verified
-   against the system roots or `ca_bundle_env`. Plaintext needs
-   `insecure: true` and logs a warning at startup. `token_env` with
-   `insecure: true` is a config error, so a bearer token is never sent in the
-   clear. The token and CA bundle are read from the environment at startup;
-   an error names the variable, never its value or the file's path.
-6. **Every call is bounded and sent once.** Each call has a deadline of
-   `timeout_seconds`, and server reflection has one deadline for all of its
-   requests. Responses and reflection answers over `max_response_bytes` are
-   refused. Retries are off at the channel level, so neither the adapter nor
-   a service config sent by the server can repeat a write.
-7. **Backend error details are never returned or logged.** A gRPC status
-   error gives a fixed message with the status code name, such as
-   `banking_GetAccount: backend returned PERMISSION_DENIED.`. Local conversion
-   failures have no gRPC status code. The server's status details,
-   `debug_error_string`, the peer address, metadata, and
-   protobuf conversion errors are not put in the error, the audit log or the
-   application log at any level, and the original exception isn't chained.
-   `RESOURCE_EXHAUSTED` names no cause, since it can come from the server's
-   own quota or from `max_response_bytes`. Under server reflection, error
-   messages don't echo type or field names from the server.
-8. **Arguments are audit-logged before they are validated.** As with every
-   adapter, the call's arguments are written to the audit log before schema
-   validation. If a request message carries sensitive business fields
-   (account numbers, personal data), review the audit log's handling
-   separately; the adapter doesn't redact fields.
-9. **Authorization is the server's job.** `adapters[].authorization` patterns
-   are applied by the server's dispatch to the tools the adapter returns.
-   They can only narrow what the write gate exposes; the adapter itself does
-   no per-caller checks.
+Moved to [gRPC](adapters/grpc.md#grpc-adapter).
 
-What it does *not* do yet: streaming RPCs, mutual TLS, servers that offer
-only `grpc.reflection.v1` (use `descriptor_set`), and `init --grpc-target`.
+## ONC RPC adapter
+
+Moved to [ONC RPC (Sun RPC)](adapters/oncrpc.md#onc-rpc-adapter).
+
+## Java RMI
+
+Moved to [Java RMI](adapters/rmi.md#java-rmi).
 
 ## SAP RFC / BAPI adapter
 
-1. **Only explicitly named function modules are reachable.** Every tool is
-   bound to one `functions[].name` entry. There is no generic tool that takes
-   an RFC name. A defense-in-depth blocklist refuses known arbitrary-code,
-   OS-command, generic-table-read, and transaction-helper functions even when
-   configured. That list is only a backstop: you still have to review every
-   function in the allowlist and confirm that it is safe for agent use.
-2. **The first release is read only.** Every function must declare `write`
-   explicitly. A `write: true` entry is accepted but never exposed, even if
-   `allow_write_operations: true`. Commit and rollback support is deferred
-   until it can be tested against a live SAP system. The adapter never calls
-   `BAPI_TRANSACTION_COMMIT`, so uncommitted changes from a mislabeled BAPI
-   are discarded when its per-call connection closes. A custom function
-   module that runs `COMMIT WORK` internally can still persist changes, so
-   `write: false` remains a promise made by the config author, not something
-   the adapter can verify.
-3. **Schemas come from SAP metadata.** Import, changing, export, structure,
-   and table metadata is turned into closed JSON schemas. Namespaced SAP
-   names are made MCP safe, and config is rejected when two names would
-   collide after that mapping.
-4. **Connections are isolated.** Discovery and each call use a fresh PyRFC
-   connection and close it afterward. Tool calls pass `timeout_seconds` to
-   the RFC call timeout. A connection is never shared across concurrent
-   calls.
-5. **Credentials stay out of YAML and errors.** User, password, client,
-   application host, and system number come from environment variables named
-   in config. Backend exceptions become clean `AdapterError` messages without
-   connection details.
-6. **BAPI return errors are failures.** A read BAPI that reports `A`, `E`, or
-   `X` in `RETURN` raises `AdapterError`. Warning, information, and success
-   messages remain in the result.
-
-The adapter has not yet been tested against a live SAP system. Its fixtures
-are hand written from the function metadata shapes documented by SAP's
-archived PyRFC project. PyRFC is archived and the NW RFC SDK must be installed
-separately by the user; review the dependency and generated schemas before
-using this adapter in production.
+Moved to [SAP RFC / BAPI](adapters/sap_rfc.md#sap-rfc--bapi-adapter).
 
 ## REST adapter + `legacy2mcp init`
 
-1. **There is no live schema for a plain REST API** the way there is a
-   WSDL or a database catalog -- the `rest` adapter trusts its config's
-   endpoint list, method, path, and param shapes as-is. Nothing about a
-   hand-written or `legacy2mcp init`-generated `config.yaml` is verified
-   against the real backend until you actually call it.
-2. **`legacy2mcp init`'s read/write classification is a heuristic, not
-   semantic analysis**, same caveat as the SOAP adapter's write-verb
-   check: it defaults to "non-`GET` is a write", optionally refined by an
-   LLM's best guess from the route name/path/params. A `GET` endpoint
-   that mutates state, or a `POST` that's actually a search, would not be
-   caught. Review every `write:` flag in the generated file -- it only
-   ever controls what *could* be exposed; `allow_write_operations` always
-   generates as `false`.
-3. **Parameter types the scanner couldn't confidently infer default to
-   `string`** and are left as a `# TODO` in the generated file, not
-   silently guessed as something more specific.
-4. **The LLM step, when enabled, sends only the already-detected
-   endpoint names/paths/params it flagged as ambiguous** to the
-   configured OpenAI-compatible API -- never a dump of the repo's
-   source. It's still a third-party API call; use `--scan-only` if that
-   repo's structure itself shouldn't leave your machine.
-5. **The LLM API key and any GitHub token are read from an environment
-   variable name, or typed at a hidden interactive prompt** -- never as
-   a plain CLI argument, and never written to the generated config or
-   to disk.
-6. **`legacy2mcp init` clones the target repo and parses it with `ast`
-   only** -- it never executes any code from the scanned repo.
+Moved to [REST APIs](adapters/rest.md#rest-adapter--legacy2mcp-init).
 
 ## `legacy2mcp discover`
 
@@ -1063,7 +342,7 @@ allow/deny glob patterns, for every caller or per role (see
 - **The optional LLM-assist step sends only already-detected, ambiguous fragments — never your repo.** It only runs on the GitHub/source-code path of `legacy2mcp init`, only if you provide an API key, and only sends the specific route names/paths/params the static scan already flagged as ambiguous, not a dump of your source. Skip it entirely with `--scan-only`.
 - **`legacy2mcp discover` reads local files, except `--stored-procs` and `--webpage-url`.** Postman, OpenAPI, HAR, queue and `--html-file` sources never touch the network — they read a file you passed. `--stored-procs` connects to the DSN in the env var you named, the same way the `db` adapter does, only to read the procedure/function catalog. `--webpage-url` fetches the URL you passed and same-site pages linked from it, following HTTP redirects. No raw secret or sampled value is ever written into the resulting `contract.yaml` — see [docs/security.md](security.md).
 - **Secrets never live in `config.yaml`.** Passwords, DSNs, broker URLs, MQ user names and passwords, key repository paths and API tokens are all referenced by environment-variable name (`password_env`, `dsn_env`, `url_env`, `token_env`, `user_env`, `ssl_key_repository_env`) and read at runtime — the YAML stays safe to commit. Fresh analysis artifacts, derived tool descriptions, and AI request structure omit userinfo taken from recorded absolute URL effect details. Source-code scan YAML and HTML also omit userinfo from detected absolute SOAP WSDL URLs. This does not remove secrets from URL paths, queries, or fragments, nor does it repair older files. Only a URL at the start of a recorded string is cleaned; a URL that follows other text in the same string is left unchanged.
-- **The audit log stays local and is not encrypted at rest.** Every tool call is appended as one JSON line to `security.audit.path`. Arguments are logged as-is, except those a tool marks sensitive (the HL7 adapter does, by default; see [HL7 adapter](#hl7-v2-mllp-adapter)).
+- **The audit log stays local and is not encrypted at rest.** Every tool call is appended as one JSON line to `security.audit.path`. Arguments are logged as-is, except those a tool marks sensitive (the HL7 adapter does, by default; see [HL7 adapter](adapters/hl7.md#hl7-v2-mllp-adapter)).
 
 ## Reporting a vulnerability
 

@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-PY_FRAMEWORKS = {"flask", "fastapi", "django", "celery"}
+PY_FRAMEWORKS = {"flask", "fastapi", "litestar", "django", "celery"}
 JS_FRAMEWORKS = {"express": "express", "next": "nextjs", "fastify": "fastify"}
 JAVA_FRAMEWORKS = {
     "io.ktor": "ktor",

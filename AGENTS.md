@@ -7,6 +7,11 @@ code or hand-maintained schemas.
 
 Common commands:
 
+- Not sure what kind of system it is? Let legacy2mcp work it out -- give it a
+  URL, a git repo URL, a folder, a WSDL/OpenAPI/Postman/HAR file, or the NAME of
+  an env var holding a DB connection string (never the string itself):
+    legacy2mcp init "https://service.example.com/Legacy.asmx" --out config.yaml
+  It prints "Detected: <technology> -- <why>"; the flags below force a choice.
 - Point at a live WSDL (no API key needed; zeep introspects it live):
     legacy2mcp init --wsdl-url "https://service.example.com/Legacy?wsdl" --out config.yaml
 - Point at a live REST API (tries OpenAPI/Swagger discovery, no API key needed):
@@ -44,3 +49,6 @@ absolute path to config.yaml):
 
 Full docs: https://github.com/OWASP/legacy2mcp
 
+Contributing a new language or framework to `analyze`? Follow
+.claude/skills/legacy2mcp-add-analyzer/SKILL.md (Claude Code loads it as the
+`/legacy2mcp-add-analyzer` skill; other agents can read it directly).

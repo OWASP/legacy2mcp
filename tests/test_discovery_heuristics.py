@@ -48,7 +48,7 @@ def test_read_only_names_that_start_with_a_write_verb_are_treated_as_writes(name
 
 
 def test_include_operations_does_not_override_the_write_check():
-    from legacy2mcp.adapters.soap_adapter import SoapAdapter
+    from legacy2mcp.adapters.soap.adapter import SoapAdapter
     from legacy2mcp.config import SoapAdapterSettings
 
     read_only = SoapAdapter(

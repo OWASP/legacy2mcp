@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from legacy2mcp.adapters.db_dialects import AccessDialect
+from legacy2mcp.adapters.db.dialects import AccessDialect
 from legacy2mcp.discovery.contract import ContractError
 from legacy2mcp.discovery.dbtables import discover_db_tables
 from tests.sqlite_dialect import SqliteTestDialect

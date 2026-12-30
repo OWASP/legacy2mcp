@@ -190,4 +190,4 @@ def test_demo_opens_the_saved_file_not_the_live_url(tmp_path, monkeypatch):
 
     assert len(opened) == 1
     assert opened[0].startswith("file://")
-    assert str(out_path.resolve()) in opened[0]
+    assert out_path.resolve().as_uri() in opened[0]

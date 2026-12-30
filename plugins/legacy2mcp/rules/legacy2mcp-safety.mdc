@@ -1,0 +1,25 @@
+---
+description: Safety rules for legacy2mcp configs (config.yaml with adapters:) and the legacy2mcp CLI. Apply when generating, editing or wiring a legacy2mcp MCP server.
+alwaysApply: false
+---
+
+When working with legacy2mcp (`legacy2mcp init`, `analyze`, `generate`,
+`inspect`, or a `config.yaml` with `server:` and `adapters:`):
+
+- Keep writes off. Never set `allow_write_operations: true` or pass
+  `--allow-writes` unless the user asks for it in this conversation, and say
+  which tools it exposes before doing it.
+- Secrets live in environment variables. Put only the variable's name in the
+  config or on the command line (`--db-dsn-env`, `password_env`,
+  `token_env`), never the value.
+- Database access is the generated table/column allowlist. Don't add raw SQL
+  or widen the allowlist without the user.
+- Run `legacy2mcp inspect --config <path>` and read the config's `# TODO`
+  comments before calling the server ready. Tools from `--webpage-url` are
+  low confidence until reviewed.
+- Point generated servers at staging, not production, unless the user says
+  otherwise.
+- Don't start `legacy2mcp run` by hand: the MCP client launches it. Wire it
+  with an absolute path to `config.yaml`.
+- Every tool call is audit-logged to `./legacy2mcp-audit.log`. Don't disable
+  or redirect the audit log.

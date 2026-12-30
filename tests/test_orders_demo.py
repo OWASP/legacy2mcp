@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import threading
-import time
 from pathlib import Path
 
 import pytest
 
 from legacy2mcp.config import AdapterConfig, AuditConfig, Legacy2McpConfig, SecurityConfig, ServerConfig
 from legacy2mcp.server import Legacy2McpApp
+from tests.live_server import serve_app
 
 PORT = 8198
 SOAP_DIR = Path(__file__).resolve().parents[1] / "examples" / "soap"
@@ -27,12 +26,8 @@ def _load_orders_module():
 @pytest.fixture(scope="module", autouse=True)
 def orders_service():
     app = _load_orders_module().create_app()
-    threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-        daemon=True,
-    ).start()
-    time.sleep(1)
-    yield
+    with serve_app(app, PORT):
+        yield
 
 
 def _build_app(tmp_path, allow_write_operations: bool = False) -> Legacy2McpApp:

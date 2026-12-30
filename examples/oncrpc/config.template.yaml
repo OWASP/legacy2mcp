@@ -1,0 +1,39 @@
+# ---------------------------------------------------------------------------
+# Template: exposing an ONC RPC (Sun RPC) service to an AI agent as an MCP
+# server. Copy it with billing.x, or point `definition` at your own .x file.
+#
+# Each exposed procedure becomes one tool, <id>_<procedure>. Procedures without
+# a read verb (get, list, read, fetch, find, search, describe) are writes, and
+# writes stay hidden until allow_write_operations is true.
+#
+# ONC RPC here is plain TCP with AUTH_NONE: not encrypted, not authenticated.
+#
+#     legacy2mcp inspect --config config.template.yaml   # reads only the .x file
+# ---------------------------------------------------------------------------
+
+server:
+  name: "billing-oncrpc"
+
+adapters:
+  - id: billing
+    type: oncrpc
+    config:
+      host: rpc.example.internal
+      port: 20049                  # remove to ask the host's portmapper (port 111)
+      definition: ./billing.x      # relative to this file
+      program: BILLING_PROG
+      version: BILLING_VERS
+      timeout_seconds: 15
+      max_response_bytes: 1048576  # 1 MiB
+      allow_write_operations: false
+      procedures:
+        - name: GET_BALANCE
+        - name: LIST_ACCOUNTS
+        - name: LOOKUP_ACCOUNT
+          read_only: true          # a read without a read verb
+        - name: POST_PAYMENT       # a write, so hidden
+
+security:
+  audit:
+    enabled: true
+    path: "./legacy2mcp-audit.log"

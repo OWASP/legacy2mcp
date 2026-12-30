@@ -42,9 +42,16 @@ app.
 
 **Cursor and Grok Build**
 
-Both read the Agent Plugins format in this folder. Install it from their
-plugin marketplace once it's listed there. Until then, for Cursor, clone this
-repo and symlink this folder into `~/.cursor/plugins/local/`.
+Both read this folder: `.cursor-plugin/plugin.json` adds a rule
+(`rules/legacy2mcp-safety.mdc`) next to the skills, and the repository root's
+`.cursor-plugin/marketplace.json` lists the plugin. Install it from the
+marketplace once it's listed there. Until then, clone this repo and symlink
+this folder into `~/.cursor/plugins/local/`, then reload the window.
+
+To add a generated server to Cursor in one click, use the
+`cursor://anysphere.cursor-deeplink/mcp/install?...` link that
+`legacy2mcp init` and `generate` print next to the JSON snippets. Cursor
+shows the command and asks before adding it.
 
 **Gemini CLI and Antigravity CLI**
 
@@ -55,6 +62,12 @@ gemini extensions install https://github.com/OWASP/legacy2mcp
 This installs the repository root's `gemini-extension.json`, which loads
 `GEMINI.md` as context.
 
+**Llama models**
+
+Meta has no plugin system or MCP client to install into. See
+[docs/llama.md](../../docs/llama.md) for using legacy2mcp with a local Llama,
+OGX (formerly Llama Stack) or Meta's hosted API.
+
 **OpenClaw**
 
 The skills follow the Agent Skills format, so they can be published to
@@ -62,7 +75,8 @@ ClawHub (`clawhub skill publish ./skills/legacy2mcp`) and installed from there.
 
 ## Versions
 
-`plugin.json`, `.claude-plugin/plugin.json`, the root
-`.claude-plugin/marketplace.json` and `gemini-extension.json` carry the same
+`plugin.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`,
+the root `.claude-plugin/marketplace.json` and `.cursor-plugin/marketplace.json`,
+and `gemini-extension.json` carry the same
 version as the Python package. `tests/test_plugin_manifests.py` fails if they
 drift apart.

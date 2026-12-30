@@ -31,7 +31,7 @@ operation lands at confidence="low" / needs_review=True, the same posture
 discovery/har.py uses for sampled traffic. One caveat is specific to form
 operations and called out per-operation: HTML forms normally submit
 non-GET requests as `application/x-www-form-urlencoded`, but
-adapters/rest_adapter.py always sends a JSON body -- that mismatch is
+adapters/rest/adapter.py always sends a JSON body -- that mismatch is
 flagged as a note for a human to check, not silently papered over.
 
 contract_from_html_file() runs the same extraction over one saved page (a
@@ -425,7 +425,11 @@ def _operations_from_page(
 
 
 def _normalize_host(netloc: str) -> str:
-    host = netloc.rsplit("@", 1)[-1].split(":")[0].lower()
+    try:
+        host = urlsplit(f"//{netloc}").hostname or ""
+    except ValueError:
+        return ""
+    host = host.rstrip(".").lower()
     return host[4:] if host.startswith("www.") else host
 
 
@@ -457,7 +461,11 @@ def _crawl_site(
     forms/content extraction the caller does afterwards."""
     import requests
 
-    start_host = _normalize_host(urlsplit(start_url).netloc)
+    try:
+        start_parts = urlsplit(start_url)
+    except ValueError:
+        return {}, [f"{start_url}: invalid URL"]
+    start_host = _normalize_host(start_parts.netloc)
     pages: dict[str, tuple[str, _PageParser]] = {}
     errors: list[str] = []
     seen = {_normalize_url(start_url)}
@@ -486,11 +494,15 @@ def _crawl_site(
             continue
 
         for href in parser.links:
-            link = urljoin(url, href)
-            link_parts = urlsplit(link)
+            try:
+                link = urljoin(url, href)
+                link_parts = urlsplit(link)
+            except ValueError:
+                continue
             if link_parts.scheme not in ("http", "https"):
                 continue
-            if _normalize_host(link_parts.netloc) != start_host:
+            link_host = _normalize_host(link_parts.netloc)
+            if not link_host or link_host != start_host:
                 continue  # same-site only -- never crawl off to a different host
             normalized = _normalize_url(link)
             if normalized in seen:

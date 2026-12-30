@@ -11,7 +11,9 @@ import textwrap
 
 import pytest
 
-from legacy2mcp.analysis.analyzers import go, java, javascript
+from legacy2mcp.analysis.analyzers.go import analyzer as go
+from legacy2mcp.analysis.analyzers.java import analyzer as java
+from legacy2mcp.analysis.analyzers.javascript import analyzer as javascript
 from legacy2mcp.analysis.pipeline import run_analysis
 
 PYTHON = {

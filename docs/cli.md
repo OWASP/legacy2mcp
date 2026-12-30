@@ -86,6 +86,7 @@ Microsoft Dataverse, which stores Dynamics 365 CRM data, describes its Web API i
 OData CSDL rather than OpenAPI. See
 [Connect Microsoft Dynamics 365](connecting/dynamics.md) for converting it, the
 access token, and a tested read-only allowlist.
+For the ERP products, see [Connect Business Central / NAV and Finance & Operations / AX](connecting/dynamics-erp.md) for local-fixture-tested configurations and a live-tenant checklist.
 
 A live database has a flag of its own (no menu entry): `--db-dialect`
 (`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, or `informix`) with `--db-dsn-env`, the environment
@@ -258,18 +259,19 @@ A few things worth knowing:
 - **Queue descriptions become a `queue` (RabbitMQ) config.** `init
   --from-contract` turns a `--queue-config` contract into a `type: queue`
   adapter with `url_env: LEGACY_AMQP_URL` and writes off (see
-  [configuration.md](configuration.md#point-it-at-a-rabbitmq-queue)).
+  [configuration.md](adapters/queue.md#point-it-at-a-rabbitmq-queue)).
   `discover`'s auto-demo for it waits until that variable is set. A
   contract that mixes REST and queue operations converts the REST ones and
   skips the queues with a TODO to convert them in their own run.
-- **Stored procedures are documented, not converted yet.** `--stored-procs`
-  still produces real contract entries, but `init --from-contract` skips
-  them with a clear TODO rather than pretending they work: a stored
-  procedure is called by listing it under a `db` adapter's `procedures:` by
-  hand (Postgres, SQL Server and Oracle so far, see [configuration.md](configuration.md)).
-  Same reason `discover`'s auto-demo (above) has nothing to launch for a
-  contract made up only of those -- it says so and just exits with the
-  contract already written, rather than failing the whole command.
+- **Stored procedures become a `db` config (Postgres, SQL Server, Oracle).**
+  `init --from-contract` turns a `--stored-procs` contract for `postgres`,
+  `mssql`, or `oracle` into a `type: db` adapter with `dsn_env: LEGACY_DB_DSN`,
+  `procedures:`, and `allow_write_operations: false` (`read_only: false` by
+  default; see [configuration.md](configuration.md)). `discover`'s auto-demo
+  waits until `LEGACY_DB_DSN` is set. A contract that mixes REST and `db_proc`
+  operations converts the REST ones and skips the stored procedures with a TODO
+  to convert them in their own run. Other dialects and Oracle packaged routines
+  are not supported yet.
 - **Every generated server also gets a `describe_capabilities` tool** for
   free -- a connected agent can call it to ask "what can this system do?"
   (every tool's description, side effect, confidence, required fields,

@@ -9,14 +9,14 @@ shows where everything lives.
 ## Entry points
 
 1. **Detect `argparse` sub-commands as CLI entry points.** `parser.add_subparsers()`
-   followed by `.set_defaults(func=handler)`. *File:* `analyzers/python.py`,
+   followed by `.set_defaults(func=handler)`. *File:* `analyzers/python/analyzer.py`,
    `_call_entry_points`. *Test:* a snippet in `test_analysis_python.py`.
    (legacy2mcp's own CLI is a good real-world check.)
 2. **Flask `add_url_rule()` and `MethodView` classes.** `app.add_url_rule("/x", view_func=f)`
-   and `X.as_view("name")`. *File:* `analyzers/python.py`.
+   and `X.as_view("name")`. *File:* `analyzers/python/analyzer.py`.
 3. **FastAPI `app.include_router(router, prefix="/v1")`** should prefix that
    router's routes, the way Django `include()` already does via `Mount`.
-4. ~~**Koa / koa-router routes** (`router.get("/x", handler)`). *File:* `analyzers/javascript.py`.~~ Done (#326).
+4. ~~**Koa / koa-router routes** (`router.get("/x", handler)`). *File:* `analyzers/javascript/analyzer.py`.~~ Done (#326).
 5. **NestJS controllers.** `@Controller("orders")` + `@Get(":id")` decorators
    in TypeScript.
 6. ~~**Next.js server actions.** Functions in files starting with `"use server"`

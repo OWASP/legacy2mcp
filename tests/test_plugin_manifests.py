@@ -57,6 +57,7 @@ def test_claude_plugin_manifest_matches_the_agent_plugin_manifest():
 @pytest.mark.parametrize("path, keys", [
     ("plugins/legacy2mcp/plugin.json", ["version"]),
     ("plugins/legacy2mcp/.claude-plugin/plugin.json", ["version"]),
+    ("plugins/legacy2mcp/.cursor-plugin/plugin.json", ["version"]),
     ("gemini-extension.json", ["version"]),
     ("server.json", ["version"]),
 ])
@@ -108,3 +109,31 @@ def test_there_are_skills_and_each_is_valid():
         assert 0 < len(front["description"]) <= 1024, f"{skill.name}: description must be 1-1024 characters"
         assert text[match.end():].strip(), f"{skill.name}: SKILL.md has no body"
 
+
+
+def test_cursor_plugin_manifest_and_marketplace():
+    agent = _json(PLUGIN / "plugin.json")
+    cursor = _json(PLUGIN / ".cursor-plugin" / "plugin.json")
+    assert AGENT_PLUGIN_NAME.fullmatch(cursor["name"])
+    for field in ("name", "version", "description", "license", "repository", "homepage"):
+        assert cursor[field] == agent[field], field
+    assert set(cursor["author"]) <= {"name", "email"}
+
+    market = _json(ROOT / ".cursor-plugin" / "marketplace.json")
+    assert {"name", "owner", "plugins"} <= set(market) and market["owner"]["name"]
+    [entry] = market["plugins"]
+    assert entry["name"] == cursor["name"] and entry["version"] == VERSION
+    assert not entry["source"].startswith("/") and ".." not in entry["source"]
+    assert (ROOT / entry["source"]).resolve() == PLUGIN
+
+
+def test_cursor_rules_have_frontmatter():
+    rules = sorted((PLUGIN / "rules").glob("*.mdc"))
+    assert rules
+    for rule in rules:
+        text = rule.read_text(encoding="utf-8")
+        match = re.match(r"---\n(.*?)\n---\n", text, re.S)
+        assert match, f"{rule.name}: no frontmatter"
+        front = yaml.safe_load(match.group(1))
+        assert front["description"] and isinstance(front.get("alwaysApply", False), bool)
+        assert text[match.end():].strip()

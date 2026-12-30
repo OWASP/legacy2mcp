@@ -1,0 +1,5 @@
+order_id,customer,amount,status,ordered_on
+1001,Acme Corp,250.50,paid,2026-11-02
+1002,Globex,99.00,open,2026-11-15
+1003,Initech,1200.00,paid,2026-12-01
+1004,Acme Corp,75.25,refunded,2026-12-20

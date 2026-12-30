@@ -7,7 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-30
+
 ### Added
+- **Spreadsheet adapter: Excel and CSV files (`type: spreadsheet`)** (#525).
+  `legacy2mcp init sales.xlsx` (or a `.csv`/`.tsv`) detects the file and writes
+  a read-only config. Each sheet becomes a `<id>_<sheet>_rows` tool with column
+  filters (`eq`, `ne`, `contains`, `gt`, `gte`, `lt`, `lte`), a column
+  selection and paging, and `<id>_describe` lists the sheets, columns,
+  inferred types and row counts. Formulas are never evaluated, macros never
+  run, and file size and rows are capped. The file is re-read when it changes.
+  Excel needs `pip install "legacy2mcp[spreadsheet]"`; CSV needs nothing extra.
+  The first adapter of the [Anything → MCP roadmap](https://github.com/OWASP/legacy2mcp/issues/526).
+
+## [0.14.0] - 2026-12-30
+
+### Added
+- **`legacy2mcp init <anything>` detects the technology for you** (#510).
+  Give it a URL, a git repo URL, a source folder, a file, or the name of an
+  environment variable holding a database connection string. It tries, in
+  order: `?wsdl` in the URL, the page itself being a WSDL or OpenAPI spec,
+  `<url>?wsdl`, the usual OpenAPI paths, and finally a website crawl. Files are
+  recognised by content (WSDL, OpenAPI/Swagger, Postman, HAR, contract.yaml,
+  saved HTML), and env vars by connection-string scheme (Postgres, MySQL, SQL
+  Server, Oracle, SQLite, Db2, MongoDB, ...). It prints `Detected: <technology>
+  -- <why>` and then runs the same code the explicit flags do, so safety
+  defaults and review TODOs are unchanged. A raw connection string on the
+  command line is refused, and an env var's value is never printed. The
+  existing flags still force a choice.
+- **`analyze` finds Litestar routes.** The Python analyzer now reads Litestar's
+  bare route decorators (`@get("/users/{user_id:int}")`, imported from
+  `litestar`, with no app or router receiver), the `path=` keyword form, the
+  list form `@get(["/a", "/b"])`, and `{param:type}` path converters. Router
+  and Controller prefixes are joined, including nested routers and controllers
+  listed in a router's `route_handlers`, so `Router(path="/v1", ...)` around a
+  `Controller(path="/users")` reports `/v1/users/...`. Detected entry points
+  carry `framework="litestar"`, and `litestar` is treated as a Python web
+  framework when the report groups them.
+- **A contributor skill for adding an analyzer.** Claude Code users working in
+  a clone get `/legacy2mcp-add-analyzer`
+  (`.claude/skills/legacy2mcp-add-analyzer/SKILL.md`), which walks through
+  `docs/adding-an-analyzer.md`: the claim and design note, the files to touch,
+  the rules reviewers check, tests, the golden file and the PR. The guide no
+  longer says only Python, JS/TS and Java are supported.
+- **Java RMI adapter** (#119): expose explicitly approved remote signatures
+  as typed tools through a packaged Java source helper. Writes require
+  explicit opt in. Tested offline with a loopback RMI registry.
+- **LDAP / Active Directory adapter, read-only** (#101): a new `type: ldap`
+  adapter with up to four tools, only those listed under `operations`:
+  `find_user`, `find_group`, `user_groups` and a paged, capped
+  `group_members`. Their arguments are the `search_attributes` (exact
+  values); the adapter escapes each value (RFC 4515) and builds every
+  filter, so the model never sends filter text. Only `return_attributes`
+  come back, and password and key attributes (`userPassword`, `unicodePwd`,
+  LAPS passwords, ...) are dropped from both lists and every result. Every
+  search carries a size and time limit, a password bind needs `ldaps://` or
+  StartTLS unless `allow_insecure_credentials: true`, and the URL and bind
+  credentials come from environment variables. `ldap3` is an optional extra
+  (`legacy2mcp[ldap]`).
+- **Real-world OpenAPI/Swagger corpus test** (#439): 24 licensed specs
+  covering Swagger 2.0, OpenAPI 3.0 and 3.1 now run through offline discovery,
+  config generation, model validation, and MCP tool-schema validation.
+- **Cursor plugin rule and one-click install.** The agent plugin now has a
+  Cursor manifest (`.cursor-plugin/plugin.json`) with a safety rule (writes
+  off, secrets in environment variables, inspect before trusting), and the
+  repository root has a Cursor marketplace file. `init` and `generate` print
+  a `cursor://` install link for the generated server next to the JSON
+  snippets.
+- **[docs/llama.md](docs/llama.md):** using legacy2mcp with a local Llama,
+  OGX (formerly Llama Stack) and Meta's hosted API.
+- **Python 3.13 is tested and declared as supported** (#430): CI runs the full
+  suite on 3.13 alongside 3.10-3.12, and the package classifiers list it.
 - **legacy2mcp is now an agent plugin.** `plugins/legacy2mcp/` follows the
   open Agent Plugins format (Codex, Cursor, Grok Build) and also carries a
   Claude Code manifest; the repository root has a Claude Code marketplace
@@ -21,6 +91,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   variables. The skill moved from `skill/legacy2mcp/` to
   `plugins/legacy2mcp/skills/legacy2mcp/`; a test keeps every manifest's
   version equal to `pyproject.toml`'s.
+- **MongoDB `init` sampling** (#97): `legacy2mcp init --mongo-dsn-env VAR`
+  samples up to 100 documents per collection and writes a read-only
+  `type: mongodb` config of field names and inferred types. Sampled values are
+  never written. Fields seen with mixed types are marked `needs_review: true`,
+  and secret-looking or nested fields are left out for review.
+- **ONC RPC (Sun RPC) adapter (`type: oncrpc`).** One tool per allowlisted
+  procedure of a `.x` file, over TCP with `AUTH_NONE`, with the port from the
+  config or the host's portmapper. Read-only by default; standard library only.
+  Traffic is not encrypted, and recursive types aren't supported. (#121)
+
+### Changed
+- **Each adapter now has its own folder** (`src/legacy2mcp/adapters/<type>/`)
+  holding its code (`adapter.py`), its config model (`settings.py`, moved out
+  of the 3,300-line `config.py`) and a README linking its tests, example
+  configs and docs. Tests moved to `tests/adapters/<type>/`, and `server.py`
+  looks adapters up in `adapters/registry.py` instead of a 22-branch `if`
+  chain. Nothing changes for users: config files, tool names and logger names
+  are the same. Old import paths (`legacy2mcp.adapters.soap_adapter`,
+  `from legacy2mcp.config import SoapAdapterSettings`, ...) still work and
+  give the same objects. `tests/test_adapter_layout.py` keeps new adapters in
+  this shape.
+- **Each language analyzer has its own folder too**
+  (`src/legacy2mcp/analysis/analyzers/<language>/analyzer.py`, with a README
+  linking its tests, sample apps and golden files). Tests moved to
+  `tests/analyzers/<language>/`; shared code (`base.py`, `common.py`,
+  `jvm.py`) stays at the top level. `analyze` output is unchanged, and the old
+  module paths still expose the same analyzer classes.
+  `tests/test_analyzer_layout.py` keeps new analyzers in this shape.
+- **Docs are split per technology too.** Each adapter has one page,
+  `docs/adapters/<type>.md`, with its setup guide, every config key and its
+  security notes, gathered from what used to be scattered through
+  `docs/configuration.md` (2,361 lines) and `docs/security.md`. Those two pages
+  now hold only what applies to every adapter. The old headings stay as short
+  "Moved to" pointers so existing links still resolve, and every link in the
+  repo that pointed at a moved section now goes to the new page.
+  `tests/test_docs_layout.py` checks there's a page per adapter and that every
+  relative link and anchor in the docs resolves.
+
+### Fixed
+- **Stored-procedure `NUMBER`/`NUMERIC`/`DECIMAL` parameters are numbers**
+  (#506, #509). They were typed as integers, so `19.99` was rejected. A failed
+  connection during stored-procedure discovery also no longer quotes the
+  driver's message, which can contain the DSN; only the exception type is
+  reported, as `dbtables` already did.
+- **EDIFACT: a joined interchange that changes the segment terminator is
+  refused** (#505). The second interchange used to be dropped with no error.
+- **A clear error for a private CA without `keyUsage`** (#468, #504). Python
+  3.13's strict X.509 verification rejects such CAs; the HL7 and FTPS adapters
+  now say what's wrong and how to reissue the certificate, and strict
+  verification stays on.
+- **REST tools send booleans as `true`/`false` in the URL** (#494). Query and
+  path arguments were written as Python's `True`/`False`, which some backends
+  don't read as booleans (Rails reads `"False"` as true).
+- **OpenAPI discovery keeps fields defined with `allOf`** (#497). Request
+  bodies and parameters built from `allOf` (a model extending another, or a
+  referenced field with its own description) lost their fields, type and enum.
+  Re-run `init`/`discover` to pick them up.
+- **`analyze` no longer reports a stored procedure call as read-only.** Python's
+  `cursor.callproc()`, Java and Kotlin's `prepareCall()`, and `CALL p()`,
+  `EXEC p` or `{call p()}` in a call that otherwise reads (`db.run`,
+  `queryForList`, or after `SELECT 1;`) had no effect recorded, so the tool of
+  such a route was selected by default. They are now `db`/`unknown`, a low-risk
+  write to review, with the procedure's name. Re-run `analyze`, then `generate`.
+- **`analyze` rates PHP that runs another program** (#63): `exec`, `system`,
+  `shell_exec`, `passthru`, `popen`, `proc_open`, `pcntl_exec` and backticks are
+  now `process` effects, as in the other languages, instead of unresolved calls.
+  A command that isn't made only of string literals is high-risk.
+- **The `edi` adapter rejects damaged files it used to read in part or wrongly**
+  (#435). These are now errors: a message without its closing `SE`/`UNT`, an
+  interchange without its `IEA`/`UNZ` trailer, a closing control number that
+  doesn't match its opening one, content outside an interchange, a misaligned
+  `ISA` header, a broken `UNA`, and joined interchanges with different
+  delimiters. `list_documents` skips such files, as it does other unreadable
+  ones. An EDIFACT `BGM` segment with no elements no longer crashes the parser,
+  a control character (0x1c-0x1f) set as the release character in `UNA` is no
+  longer ignored, and an `encoding` that isn't a text encoding gives a clean
+  error. Property-based tests cover random delimiters, cut-off and damaged files.
+- **REST tool errors include a short, redacted excerpt of the response body**
+  (capped at 200 characters, stripped of control characters, with configured auth
+  secrets redacted before truncation), while keeping response bodies out of the
+  audit log.
 
 ## [0.13.0] - 2026-12-28
 

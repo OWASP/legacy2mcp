@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from legacy2mcp.adapters.db_dialects import OracleDialect, ProcedureInfo, ProcedureParamInfo
+from legacy2mcp.adapters.db.dialects import OracleDialect, ProcedureInfo, ProcedureParamInfo
 from legacy2mcp.discovery.contract import ContractError
 from legacy2mcp.discovery.storedproc import _operation_from_procedure, contract_from_stored_procedures
 
@@ -68,11 +68,37 @@ def test_contract_from_stored_procedures_end_to_end():
 def test_contract_from_stored_procedures_wraps_connection_failure():
     class _FailingDialect:
         def connect(self, dsn, timeout_seconds):
-            raise RuntimeError("connection refused")
+            raise RuntimeError(f"connection refused for {dsn}")
 
     with patch("legacy2mcp.discovery.storedproc.build_dialect", return_value=_FailingDialect()):
-        with pytest.raises(ContractError):
-            contract_from_stored_procedures("postgres", "postgresql://x")
+        with pytest.raises(ContractError, match="RuntimeError") as exc_info:
+            contract_from_stored_procedures("postgres", "postgresql://user:s3cr3t@host/db")
+    assert "s3cr3t" not in str(exc_info.value)
+    assert "postgresql://" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("sql_type", ["NUMBER", "NUMERIC", "DECIMAL", "number", "numeric", "decimal"])
+def test_operation_from_procedure_maps_fixed_point_types_to_number(sql_type):
+    proc = ProcedureInfo(
+        name="charge",
+        kind="procedure",
+        params=[ProcedureParamInfo(name="amount", sql_type=sql_type, mode="IN")],
+    )
+    field = _operation_from_procedure(proc).fields[0]
+    assert field.type == "number"
+    assert field.needs_review is False
+
+
+@pytest.mark.parametrize("sql_type", ["int", "INTEGER", "smallint", "bigint"])
+def test_operation_from_procedure_keeps_integer_types(sql_type):
+    proc = ProcedureInfo(
+        name="get_item",
+        kind="procedure",
+        params=[ProcedureParamInfo(name="item_id", sql_type=sql_type, mode="IN")],
+    )
+    field = _operation_from_procedure(proc).fields[0]
+    assert field.type == "integer"
+    assert field.needs_review is False
 
 
 def test_contract_from_stored_procedures_rejects_unknown_dialect():

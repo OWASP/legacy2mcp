@@ -1,0 +1,21 @@
+# A read-only MCP server over a spreadsheet. Try it:
+#   legacy2mcp inspect --config examples/spreadsheet/config.template.yaml
+# Or skip this file entirely: `legacy2mcp init your-file.xlsx` writes one for you.
+server:
+  name: spreadsheet-demo
+
+adapters:
+  - id: orders
+    type: spreadsheet
+    config:
+      # An .xlsx/.xlsm workbook or a .csv/.tsv file. Relative paths are
+      # resolved from where `legacy2mcp run` is started.
+      path: examples/spreadsheet/orders.csv
+      # Excel only: expose just these sheets (default: every sheet).
+      # sheets: [Orders, Customers]
+      # CSV only: the delimiter is sniffed (, ; tab |) unless you set it.
+      # delimiter: ";"
+      # encoding: utf-8-sig        # e.g. cp1252 for files saved by older Excel
+      max_rows_per_call: 200
+      # max_rows_loaded: 100000    # rows read per sheet; more are cut, and describe says so
+      # max_file_bytes: 52428800

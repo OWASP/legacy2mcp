@@ -1,10 +1,26 @@
 # Adding an adapter for a legacy technology
 
-An **adapter** lets a generated MCP server talk to one kind of backend. legacy2mcp
-ships SOAP/WSDL, databases (Postgres, SQL Server, Oracle, SQLite, MySQL/MariaDB), REST, queues
-(RabbitMQ, IBM MQ, Kafka), read-only MongoDB, and read-only SAP RFC/BAPI. If your organisation runs something else (a mainframe transaction, an
-IBM i program, an LDAP directory, files on an SFTP drop, another message broker), an adapter is how it
-becomes a safe set of MCP tools.
+An **adapter** lets a generated MCP server talk to one kind of backend. Each
+one lives in its own folder under
+[`src/legacy2mcp/adapters/`](../src/legacy2mcp/adapters/), one per technology
+(`soap/`, `db/`, `rest/`, `queue/`, `ldap/`, `hl7/`, `rmi/`, ...), and each
+folder's README lists its code, tests, example configs and docs. If your
+organisation runs something else (a mainframe transaction, an IBM i program,
+another message broker), an adapter is how it becomes a safe set of MCP tools.
+
+## Where everything for one adapter lives
+
+| What | Where |
+|---|---|
+| The adapter | `src/legacy2mcp/adapters/<type>/adapter.py` |
+| Its config model | `src/legacy2mcp/adapters/<type>/settings.py` |
+| An overview with links | `src/legacy2mcp/adapters/<type>/README.md` |
+| Registration | one line in [`adapters/registry.py`](../src/legacy2mcp/adapters/registry.py) |
+| Tests | `tests/adapters/<type>/test_*.py` |
+| Example config | `examples/<type>/config.template.yaml` |
+| User docs | a page [`docs/adapters/<type>.md`](adapters/README.md): setup, config keys, security notes |
+
+`tests/test_adapter_layout.py` checks every adapter type has this shape.
 
 You only write the part that knows your technology. The server core already does
 tool registration, JSON Schema validation, the `describe_capabilities` tool,
@@ -18,7 +34,7 @@ maintainer can agree the config shape with you.
 ## How an adapter fits in
 
 ```text
-config.yaml ──► AdapterConfig (config.py) ──► build_adapter() (server.py)
+config.yaml ──► AdapterConfig (config.py) ──► build_adapter() (server.py, via adapters/registry.py)
                                                    │
                                                    ▼
                                     YourAdapter(BaseAdapter)
@@ -40,12 +56,16 @@ The contract is in [`adapters/base.py`](../src/legacy2mcp/adapters/base.py):
 
 ### 1. Add a settings model
 
-In [`config.py`](../src/legacy2mcp/config.py), add a Pydantic model for your
-adapter's `config:` block, next to `SoapAdapterSettings`, `DbAdapterSettings`
-and `RestAdapterSettings`. Then:
+Create `src/legacy2mcp/adapters/<type>/` with an `__init__.py` and a
+`settings.py` holding a Pydantic model for your adapter's `config:` block (see
+[`adapters/rest/settings.py`](../src/legacy2mcp/adapters/rest/settings.py)).
+Shared building blocks (auth blocks, `PositiveFiniteFloat`) come from
+[`config_base.py`](../src/legacy2mcp/config_base.py). Then, in
+[`config.py`](../src/legacy2mcp/config.py):
 
+- import your model next to the other adapters' (it's re-exported from there);
 - add your type name to `AdapterConfig.type`'s `Literal[...]`;
-- add an accessor like `rest_settings()` that validates `self.config` into your model.
+- add an accessor `<type>_settings()` that validates `self.config` into your model.
 
 Rules for the settings model:
 
@@ -58,7 +78,7 @@ Rules for the settings model:
 
 ### 2. Write the adapter
 
-Create `src/legacy2mcp/adapters/<name>_adapter.py`. A minimal read-only example
+Create `src/legacy2mcp/adapters/<type>/adapter.py`. A minimal read-only example
 for a hypothetical "export files on disk" backend:
 
 ```python
@@ -69,7 +89,7 @@ from pathlib import Path
 from typing import Any
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
-from legacy2mcp.config import CsvAdapterSettings  # your model from step 1
+from legacy2mcp.adapters.csv.settings import CsvAdapterSettings  # your model from step 1
 
 
 class CsvAdapter(BaseAdapter):
@@ -118,12 +138,14 @@ redacts every other value.
 
 ### 3. Register it
 
-In [`server.py`](../src/legacy2mcp/server.py), add a branch to `build_adapter()`:
+Add one line to `ADAPTERS` in
+[`adapters/registry.py`](../src/legacy2mcp/adapters/registry.py):
 
 ```python
-if adapter_config.type == "csv":
-    return CsvAdapter(adapter_config.id, adapter_config.csv_settings())
+"csv": CsvAdapter,
 ```
+
+`build_adapter()` then calls `CsvAdapter(adapter_id, adapter_config.csv_settings())`.
 
 If the backend needs a third-party client library, import it **inside** the
 adapter (lazily, like the database drivers). Add a `pyproject.toml` optional
@@ -134,8 +156,9 @@ and let the user install a suitable build, as the SAP RFC adapter does.
 
 ### 4. Test it without the real system
 
-Tests must run offline and in CI, with no real mainframe or vendor service. Follow
-[`tests/test_rest_adapter.py`](../tests/test_rest_adapter.py) and
+Put the tests in `tests/adapters/<type>/` (with an empty `__init__.py`).
+They must run offline and in CI, with no real mainframe or vendor service. Follow
+[`tests/adapters/rest/test_rest_adapter.py`](../tests/adapters/rest/test_rest_adapter.py) and
 [`tests/mock_soap_service.py`](../tests/mock_soap_service.py): stand up an
 in-process fake (or a temp directory, or SQLite) and cover at least:
 
@@ -153,11 +176,15 @@ pytest tests/ -q
 
 ### 5. Document it
 
-- A section in [`docs/configuration.md`](configuration.md): a `config.yaml`
-  example and a table of every key.
+- A `README.md` in the adapter's folder: what it connects to, and links to its
+  files, tests, example and docs (copy one from another adapter).
+- A page `docs/adapters/<type>.md` (copy one from another adapter) with three
+  sections: `## Setup` (a `config.yaml` example), `## Config keys` (a table of
+  every key) and `## Security` (what's a write, what isn't covered). Add a row
+  for it to [`docs/adapters/README.md`](adapters/README.md), and link it from
+  the adapter's `README.md`. `tests/test_docs_layout.py` checks the page exists
+  and that every link and anchor in the docs resolves.
 - A commented template under `examples/<name>/config.template.yaml`.
-- Anything security-relevant (what's a write, what isn't covered) in
-  [`docs/security.md`](security.md).
 - A line in [`CHANGELOG.md`](../CHANGELOG.md) under the unreleased version.
 
 ## Safety checklist

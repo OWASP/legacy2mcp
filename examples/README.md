@@ -30,8 +30,8 @@ legacy2mcp inspect --config examples/soap/config.calculator.yaml
 Or with Docker:
 
 ```bash
-docker compose up demo-soap-service -d
-docker compose run --rm legacy2mcp legacy2mcp inspect \
+docker compose -f examples/soap/docker-compose.yml up demo-soap-service -d
+docker compose -f examples/soap/docker-compose.yml run --rm legacy2mcp legacy2mcp inspect \
   --config examples/soap/config.calculator.docker.yaml
 ```
 
@@ -259,6 +259,21 @@ Without server reflection on the backend, build a descriptor set with
 and place `banking.protoset` beside the YAML file. Uncomment
 `descriptor_set: ./banking.protoset` in the template. Streaming RPCs aren't supported.
 
+## ONC RPC (Sun RPC)
+
+| File | What it shows |
+|------|---------------|
+| [`oncrpc/config.template.yaml`](oncrpc/config.template.yaml) | Allowlisted procedures of [`oncrpc/billing.x`](oncrpc/billing.x), a `read_only` override, a write kept hidden, and audit logging |
+
+`inspect` only reads the `.x` file, so the template works as it is:
+
+```bash
+legacy2mcp inspect --config examples/oncrpc/config.template.yaml
+```
+
+Before `run`, replace `rpc.example.internal` and use your service's own `.x`
+file. ONC RPC traffic is neither encrypted nor authenticated.
+
 ## SAP RFC / BAPI
 
 | File | What it shows |
@@ -267,7 +282,7 @@ and place `banking.protoset` beside the YAML file. Uncomment
 
 The SAP adapter needs SAP's NW RFC SDK and a user-provided module exposing the
 `pyrfc.Connection` API. It has not yet been tested against a live SAP system.
-See [the configuration guide](../docs/configuration.md#sap-rfc--bapi) before
+See [the configuration guide](../docs/adapters/sap_rfc.md#sap-rfc--bapi) before
 using the template.
 
 ## ISO 8583
@@ -286,5 +301,5 @@ pip install "legacy2mcp[iso8583]"
 legacy2mcp inspect --config examples/iso8583/config.template.yaml
 ```
 
-See [the configuration guide](../docs/configuration.md#decode-captured-iso-8583-messages)
+See [the configuration guide](../docs/adapters/iso8583.md#decode-captured-iso-8583-messages)
 for the spec format and masking rules.

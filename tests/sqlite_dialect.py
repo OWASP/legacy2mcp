@@ -2,7 +2,7 @@
 Test-only DbDialect backed by stdlib sqlite3.
 
 Not shipped in src/, and not the SQLite dialect legacy2mcp supports in
-config: that is SqliteDialect in adapters/db_dialects.py, tested in
+config: that is SqliteDialect in adapters/db/dialects.py, tested in
 test_db_dialect_sqlite.py. This one stands in for any dialect (it opens
 the file read-write and ignores the schema) so test_db_adapter.py can
 exercise DbAdapter's allowlisting, schema generation, limit enforcement
@@ -16,7 +16,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from legacy2mcp.adapters.db_dialects import ColumnInfo, DbDialect, ProcedureInfo
+from legacy2mcp.adapters.db.dialects import ColumnInfo, DbDialect, ProcedureInfo
 
 
 class SqliteTestDialect(DbDialect):

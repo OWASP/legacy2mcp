@@ -19,20 +19,18 @@ be turned on.
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import urlsplit
 
-from legacy2mcp.config import has_malformed_operation_name_characters
+from legacy2mcp.config import PROCEDURE_NAME_PATTERN, has_malformed_operation_name_characters
 from legacy2mcp.discovery.contract import ContractError, ContractOperation, LegacyInterfaceContract
 from legacy2mcp.discovery.heuristics import looks_like_write
 from legacy2mcp.discovery.llm import OpenAiLlmClient
 from legacy2mcp.discovery.scan import DbFinding, RouteFinding, ScanResult, SoapFinding
 
 # source_kind values that `init --from-contract` can actually turn into a
-# runnable adapter today. db_proc entries aren't converted yet (the db
-# adapter can call a Postgres procedure listed by hand under its
-# `procedures:`) -- they get skipped with an explanatory TODO rather than
-# silently dropped.
-_INVOCABLE_SOURCE_KINDS = {"rest", "queue"}
+# runnable adapter today.
+_INVOCABLE_SOURCE_KINDS = {"rest", "queue", "db_proc"}
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +39,11 @@ logger = logging.getLogger(__name__)
 _SIDE_EFFECT_TO_QUEUE_DIRECTION = {"read": "read", "write": "write"}
 _QUEUE_FIELD_TYPES = ("string", "integer", "number", "boolean", "object", "array")
 _QUEUE_URL_ENV = "LEGACY_AMQP_URL"
+_DB_DSN_ENV = "LEGACY_DB_DSN"
+_SUPPORTED_DB_PROC_DIALECTS = ("postgres", "mssql", "oracle")
+_DB_LABEL_DIALECT_RE = re.compile(r"^([a-z0-9_]+)\s+database\b", re.IGNORECASE)
+_DB_LABEL_SCHEMA_RE = re.compile(r"(?:postgres|mssql|oracle) database \(([^()]+)\)", re.IGNORECASE)
+_VALID_PROC_NAME_RE = re.compile(PROCEDURE_NAME_PATTERN)
 
 
 def build_config(
@@ -465,25 +468,24 @@ def build_config_from_contract(contract: LegacyInterfaceContract) -> tuple[dict,
     path through this module (SOAP/DB/REST are always one adapter each)."""
     todos: list[str] = list(contract.notes)
     invocable = [op for op in contract.operations if op.source_kind in _INVOCABLE_SOURCE_KINDS]
-    skipped = [op for op in contract.operations if op.source_kind not in _INVOCABLE_SOURCE_KINDS]
-
-    for op in skipped:
-        reason = "; ".join(op.notes) or "no runtime adapter yet"
-        todos.append(f"Skipped '{op.name}' ({op.source_kind}): {reason}.")
 
     kinds_present = {op.source_kind for op in invocable}
-    if {"rest", "queue"} <= kinds_present:
-        # One adapter per run: the REST operations still convert, and the
-        # queue ones are left for a separate run rather than failing both.
-        for op in invocable:
-            if op.source_kind == "queue":
-                todos.append(
-                    f"Skipped '{op.name}' (queue): this contract also has REST operations, and "
-                    f"`init --from-contract` builds one adapter per run. Put the queues in their "
-                    f"own `discover --queue-config` contract and convert that separately."
-                )
-        invocable = [op for op in invocable if op.source_kind != "queue"]
-        kinds_present.discard("queue")
+    # One adapter per run: keep the REST operations and leave queues / stored
+    # procedures for their own conversion rather than failing the whole file.
+    for other_kind, flag, noun in (
+        ("queue", "--queue-config", "queues"),
+        ("db_proc", "--stored-procs", "stored procedures"),
+    ):
+        if {"rest", other_kind} <= kinds_present:
+            for op in invocable:
+                if op.source_kind == other_kind:
+                    todos.append(
+                        f"Skipped '{op.name}' ({other_kind}): this contract also has REST operations, and "
+                        f"`init --from-contract` builds one adapter per run. Put the {noun} in their "
+                        f"own `discover {flag}` contract and convert that separately."
+                    )
+            invocable = [op for op in invocable if op.source_kind != other_kind]
+            kinds_present.discard(other_kind)
     if len(kinds_present) > 1:
         raise ContractError(
             f"This contract mixes invocable source kinds {sorted(kinds_present)} -- "
@@ -492,12 +494,12 @@ def build_config_from_contract(contract: LegacyInterfaceContract) -> tuple[dict,
         )
     if not invocable:
         raise ContractError(
-            "This contract has no operations `init --from-contract` can turn into a runnable "
-            "tool yet (db_proc has no runtime adapter of its own -- its entries go under a db "
-            "adapter's procedures: by hand, see docs/configuration.md)."
+            "This contract has no operations `init --from-contract` can turn into a runnable tool."
         )
     if kinds_present == {"queue"}:
         return _queue_config_from_contract(invocable, todos)
+    if kinds_present == {"db_proc"}:
+        return _db_proc_config_from_contract(contract, invocable, todos)
 
     names = _dedupe_names(invocable)
     endpoints = []
@@ -587,6 +589,129 @@ def _queue_config_from_contract(operations: list[ContractOperation], todos: list
                     "url_env": _QUEUE_URL_ENV,
                     "allow_write_operations": False,
                     "queues": queues,
+                },
+            }
+        ],
+        "security": {"audit": {"enabled": True, "path": "./legacy2mcp-audit.log"}},
+    }
+    return config, todos
+
+
+def _db_proc_config_from_contract(
+    contract: LegacyInterfaceContract, operations: list[ContractOperation], todos: list[str]
+) -> tuple[dict, list[str]]:
+    """A `type: db` config from a `discover --stored-procs` contract.
+    Mirrors `_queue_config_from_contract`: `dsn_env` is a placeholder env var
+    name and writes stay off until someone explicitly opts in."""
+    label = (contract.source_label or "").strip()
+    dialect_match = _DB_LABEL_DIALECT_RE.match(label)
+    if dialect_match:
+        dialect = dialect_match.group(1).lower()
+        if dialect not in _SUPPORTED_DB_PROC_DIALECTS:
+            raise ContractError(
+                f"Stored-procedure conversion supports {', '.join(_SUPPORTED_DB_PROC_DIALECTS)}, "
+                f"not '{dialect}'."
+            )
+    else:
+        dialect = "postgres"
+        todos.append(
+            f"Set adapters[0].config.dialect to your database dialect "
+            f"({', '.join(_SUPPORTED_DB_PROC_DIALECTS)}) -- defaulted to '{dialect}'."
+        )
+
+    default_schema: str | None = None
+    schema_match = _DB_LABEL_SCHEMA_RE.fullmatch(label)
+    if schema_match:
+        candidate = schema_match.group(1).strip()
+        if candidate and candidate.lower() != "default schema":
+            default_schema = candidate
+
+    procedures = []
+    seen_names: set[str] = set()
+    skipped_reasons: list[str] = []
+    for op in operations:
+        raw_object = (op.db_object or op.name).strip()
+        if dialect == "oracle" and "." in raw_object:
+            reason = (
+                f"Skipped '{raw_object}' (db_proc): only standalone Oracle routines are supported yet "
+                f"(omit the schema prefix for standalone routines)."
+            )
+            todos.append(reason)
+            skipped_reasons.append(reason)
+            continue
+        if raw_object.count(".") > 1:
+            reason = (
+                f"Skipped '{raw_object}' (db_proc): only 'schema.procedure' or 'procedure' names are supported."
+            )
+            todos.append(reason)
+            skipped_reasons.append(reason)
+            continue
+        if "." in raw_object:
+            schema, proc_name = raw_object.rsplit(".", 1)
+            schema = schema.strip() or default_schema
+            proc_name = proc_name.strip()
+        else:
+            schema = default_schema
+            proc_name = raw_object
+
+        if not _VALID_PROC_NAME_RE.fullmatch(proc_name):
+            reason = (
+                f"Skipped '{raw_object}' (db_proc): '{proc_name}' is not a valid procedure identifier "
+                f"(must match {PROCEDURE_NAME_PATTERN})."
+            )
+            todos.append(reason)
+            skipped_reasons.append(reason)
+            continue
+
+        if proc_name in seen_names:
+            todos.append(f"Skipped duplicate stored procedure '{proc_name}' (already listed in procedures:).")
+            continue
+        seen_names.add(proc_name)
+
+        entry: dict = {
+            "name": proc_name,
+            "read_only": op.side_effect == "read",
+        }
+        if schema:
+            entry["schema"] = schema
+        if op.description:
+            entry["description"] = op.description
+        procedures.append(entry)
+
+        if op.needs_review:
+            todos.append(f"Review stored procedure '{proc_name}' -- flagged needs_review by the contract.")
+
+    if not procedures:
+        detail = "; ".join(skipped_reasons[:3])
+        if len(skipped_reasons) > 3:
+            detail += f"; ... (+{len(skipped_reasons) - 3} more)"
+        raise ContractError(
+            f"No convertible stored procedures left after skipping {len(skipped_reasons)} entry(ies)"
+            + (f": {detail}" if detail else ".")
+        )
+
+    write_count = sum(1 for p in procedures if not p["read_only"])
+    if write_count:
+        todos.append(
+            f"{write_count} procedure(s) are not marked read_only, so they stay hidden "
+            f"unless you set allow_write_operations: true (or mark safe ones read_only: true)."
+        )
+    todos.append(
+        f"Set the {_DB_DSN_ENV} environment variable to your database connection string before running "
+        f"`legacy2mcp run` (dsn_env just names the variable, never the value)."
+    )
+
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {
+                "id": "legacy",
+                "type": "db",
+                "config": {
+                    "dialect": dialect,
+                    "dsn_env": _DB_DSN_ENV,
+                    "allow_write_operations": False,
+                    "procedures": procedures,
                 },
             }
         ],

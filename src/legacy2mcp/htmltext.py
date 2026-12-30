@@ -3,7 +3,7 @@ Minimal HTML -> plain text extraction, shared by:
 
 - discovery/webpage.py, to turn a crawled page into a short description
   and the text content a "read this page" tool should return.
-- adapters/rest_adapter.py, so a REST endpoint that happens to return an
+- adapters/rest/adapter.py, so a REST endpoint that happens to return an
   HTML page (a legacy app with no real JSON API, or exactly the kind of
   content page discovery/webpage.py turns into a tool) comes back to the
   calling agent as readable text instead of raw markup.

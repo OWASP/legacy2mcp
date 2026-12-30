@@ -11,12 +11,42 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  rmi-integration:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the wheel and prepare the Java classpath
+        run: |
+          python -m pip wheel --no-deps . -w dist
+          python -m pip install dist/*.whl pytest pytest-asyncio
+          mvn -B dependency:get -Dartifact=com.google.code.gson:gson:2.11.0
+          echo "RMI_GSON_JAR=$HOME/.m2/repository/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar" >> "$GITHUB_ENV"
+      - name: Compile the packaged helper and test the loopback registry
+        working-directory: ${{ runner.temp }}
+        run: |
+          helper=$(python -c 'from legacy2mcp.adapters.rmi.adapter import _HELPER; print(_HELPER)')
+          javac -cp "$RMI_GSON_JAR" -d . "$helper"
+          python -m pytest -q "$GITHUB_WORKSPACE/tests/adapters/rmi/test_rmi_integration.py"
+
+  test:
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
 
     steps:
       - uses: actions/checkout@v7
@@ -29,26 +59,145 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,analyze]"
+          pip install -e ".[dev,analyze,cassandra]"
 
       - name: Lint (ruff)
         run: ruff check .
 
+      - name: Run test suite with coverage (Python 3.12)
+        if: matrix.python-version == '3.12'
+        # Lower tracing overhead than ctrace on 3.12 so timing-sensitive tests stay reliable.
+        env:
+          COVERAGE_CORE: sysmon
+        run: pytest tests/ -v --cov=legacy2mcp --cov-report=term-missing --cov-report=html
+
       - name: Run test suite
+        if: matrix.python-version != '3.12'
         run: pytest tests/ -v
+
+      - name: Upload coverage HTML report
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: htmlcov/
+          if-no-files-found: error
 
       - name: Verify tool discovery (WSDL -> MCP tools) still works
         run: |
-          python examples/soap/run_mock_calculator.py &
-          sleep 3
-          legacy2mcp inspect --config examples/soap/config.calculator.yaml
+          python -c '
+          import subprocess, sys, threading
+          from werkzeug.serving import make_server
+          sys.path.insert(0, ".")
+          from tests.mock_soap_service import create_app
+          srv = make_server("127.0.0.1", 8123, create_app("http://127.0.0.1:8123/calculator"), threaded=True)
+          t = threading.Thread(target=srv.serve_forever, daemon=True)
+          t.start()
+          try:
+              subprocess.run(["legacy2mcp", "inspect", "--config", "examples/soap/config.calculator.yaml"], check=True)
+          finally:
+              srv.shutdown()
+              t.join()
+              srv.server_close()
+          '
 
       - name: Verify the Orders and Petstore demo configs still generate tools
         run: |
-          python examples/soap/mock_orders_service.py &
-          sleep 3
-          legacy2mcp inspect --config examples/soap/config.orders.yaml
-          legacy2mcp inspect --config examples/rest/config.petstore.yaml
+          python -c '
+          import importlib.util, subprocess, threading
+          from werkzeug.serving import make_server
+          spec = importlib.util.spec_from_file_location("mock_orders_service", "examples/soap/mock_orders_service.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          srv = make_server("127.0.0.1", 8124, mod.create_app(), threaded=True)
+          t = threading.Thread(target=srv.serve_forever, daemon=True)
+          t.start()
+          try:
+              subprocess.run(["legacy2mcp", "inspect", "--config", "examples/soap/config.orders.yaml"], check=True)
+              subprocess.run(["legacy2mcp", "inspect", "--config", "examples/rest/config.petstore.yaml"], check=True)
+          finally:
+              srv.shutdown()
+              t.join()
+              srv.server_close()
+          '
+
+  postgres-tests:
+    # Runs the live Postgres recovery tests, which are skipped
+    # in other jobs because they have no database.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,db-postgres]"
+
+      - name: Run Postgres recovery tests
+        env:
+          LEGACY2MCP_TEST_POSTGRES_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+        run: pytest tests/adapters/db/test_db_postgres_recovery.py -v -rs
+
+  wheel-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build and install the wheel with the analyze extra in a clean venv
+        run: |
+          python -m pip install build flask
+          python -m build
+          python -m venv "$RUNNER_TEMP/wheel-venv"
+          wheels=(dist/*.whl)
+          "$RUNNER_TEMP/wheel-venv/bin/python" -m pip install "${wheels[0]}[analyze]"
+
+      - name: Smoke-test the installed CLI outside the checkout
+        run: |
+          # Run the mock with the build interpreter, keeping Flask out of the wheel venv.
+          mock_port=5050
+          python -m flask --app tests.mock_rest_service run --port "$mock_port" &
+          mock_pid=$!
+          trap 'kill "$mock_pid"' EXIT
+
+          source "$RUNNER_TEMP/wheel-venv/bin/activate"
+          unset PYTHONPATH
+          cd "$(mktemp -d)"
+          legacy2mcp --help
+
+          # Check readiness separately: REST inspect reads the config without making requests.
+          mock_url="http://127.0.0.1:$mock_port"
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$mock_url/health"
+          config=examples/rest/config.petstore.yaml
+          mkdir -p examples/rest
+          sed -E "s|^( +base_url:).*|\1 $mock_url|" "$GITHUB_WORKSPACE/$config" > "$config"
+          grep -Fq "base_url: $mock_url" "$config"
+          legacy2mcp inspect --config "$config" > tools.json
+          grep -Fq '"petstore_get_pet_by_id"' tools.json
+
+          legacy2mcp analyze "$GITHUB_WORKSPACE/tests/fixtures/analyze/flask_shop" --no-ai --out analysis
+          test -s analysis/report.html
 
   report-smoke:
     # Loads every fixture's HTML report in headless Chromium: no console
@@ -89,4 +238,4 @@ jobs:
       - name: Run SOAP WS-Security tests
         run: |
           python -c "import xmlsec; print(xmlsec.__version__)"
-          pytest tests/test_soap_wsse_mtls.py tests/test_soap_wsse_signature.py -v
+          pytest tests/adapters/soap/test_soap_wsse_mtls.py tests/adapters/soap/test_soap_wsse_signature.py -v

@@ -413,3 +413,41 @@ def test_init_db_dialect_shares_the_source_group(monkeypatch, capsys):
 
     assert excinfo.value.code == 2
     assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_init_from_db_proc_contract_writes_config_and_html_report(tmp_path, monkeypatch, capsys):
+    contract_path = tmp_path / "contract.yaml"
+    contract_path.write_text(
+        "\n".join([
+            "source_label: mssql database (sales)",
+            "generated_at: '2026-01-01T00:00:00+00:00'",
+            "operations:",
+            "  - name: apply_discount",
+            "    source_kind: db_proc",
+            "    db_object: dbo.apply_discount",
+            "    side_effect: write",
+            "    description: Apply a discount.",
+            "  - name: get_total",
+            "    source_kind: db_proc",
+            "    db_object: get_total",
+            "    side_effect: read",
+        ]) + "\n"
+    )
+    out_path = tmp_path / "config.yaml"
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+
+    _cmd_init(_args(from_contract=str(contract_path), out=str(out_path), no_html_report=False))
+
+    err = capsys.readouterr().err
+    assert "db adapter, 2 tool source(s) detected" in err
+
+    config = load_config(str(out_path))
+    assert config.adapters[0].type == "db"
+    assert [p.name for p in config.adapters[0].db_settings().procedures] == ["apply_discount", "get_total"]
+
+    html = (tmp_path / "config.html").read_text()
+    assert "2</strong> stored procedure(s)" in html
+    assert "apply_discount" in html
+    assert "get_total" in html
+    assert "read-only" in html
+    assert "No tables" not in html

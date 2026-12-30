@@ -4,7 +4,7 @@ A tiny hand-rolled SOAP 1.1 service, used two ways:
 1. As a pytest fixture (spun up on localhost) so the adapter test suite
    doesn't depend on any external network access.
 2. As the "sample SOAP service" shipped in the Docker image / examples,
-   so `docker compose up` gives a real WSDL to point legacy2mcp at
+   so `docker compose -f examples/soap/docker-compose.yml up` gives a real WSDL to point legacy2mcp at
    without needing an internet connection.
 
 It intentionally mirrors the shape of the well-known public

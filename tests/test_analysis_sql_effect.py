@@ -23,6 +23,30 @@ def test_plain_statements_and_read_only_ctes(sql, expected):
 
 
 @pytest.mark.parametrize("sql, expected", [
+    ("select*from orders", ("read", "orders", "SELECT")),
+    ("SELECT(id) FROM orders", ("read", "orders", "SELECT")),
+    ("SELECT'x' FROM orders", ("read", "orders", "SELECT")),
+    ('SELECT"id" FROM orders', ("read", "orders", "SELECT")),
+    ("SELECT/*+ INDEX(orders) */ * FROM orders", ("read", "orders", "SELECT")),
+    ("UPDATE[orders] SET paid = 1", ("write", "orders", "UPDATE")),
+    ("UPDATE`orders` SET paid = 1", ("write", "orders", "UPDATE")),
+    ("INSERT/*+ APPEND */INTO orders VALUES (1)", ("write", "orders", "INSERT")),
+    ("DELETE/**/FROM orders", ("write", "orders", "DELETE")),
+    ("DELETE--old rows\nFROM orders", ("write", "orders", "DELETE")),
+    ("WITH[old] AS (SELECT id FROM src) DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT 1; DELETE/**/FROM orders", ("write", "orders", "DELETE")),
+    ("SET NOCOUNT ON; UPDATE[orders] SET paid = 1", ("write", "orders", "UPDATE")),
+])
+def test_a_keyword_without_a_space_after_it(sql, expected):
+    assert sql_effect(sql) == expected
+
+
+@pytest.mark.parametrize("text", ["select('id')", "select(option)", "update('orders')", "delete(order)", "create-order"])
+def test_a_function_call_is_not_sql(text):
+    assert sql_effect(text) is None
+
+
+@pytest.mark.parametrize("sql, expected", [
     ("WITH old AS (SELECT id FROM orders) DELETE FROM invoices USING old", ("write", "invoices", "DELETE")),
     ("with s as (select 1) insert into audit select * from s", ("write", "audit", "INSERT")),
     ("WITH s AS (SELECT id FROM src) UPDATE orders SET paid = 1", ("write", "orders", "UPDATE")),
@@ -295,7 +319,7 @@ def test_a_write_after_an_unrecognised_first_statement_is_reported(sql, expected
     "BEGIN; COMMIT",
     "SET search_path TO shop",
     # the unrecognised statement could write, so the string isn't called a read
-    "CALL purge_orders(); SELECT * FROM orders",
+    "VACUUM orders; SELECT * FROM orders",
     "BEGIN; SELECT * FROM orders; COMMIT",
     "SET @note = '; DELETE FROM orders'; COMMIT",
     "BEGIN; -- DELETE FROM orders",
@@ -346,8 +370,6 @@ def test_a_write_after_a_tsql_set_or_declare_needs_no_semicolon(sql, expected):
 @pytest.mark.parametrize("sql", [
     "SET NOCOUNT ON",
     "SET NOCOUNT ON SELECT * FROM orders",
-    "SET NOCOUNT ON EXEC purge_orders",
-    "SET @sql = 'DELETE FROM orders' EXEC (@sql)",
     "SET NOCOUNT ON -- DELETE FROM orders",
     "SET @delete = 1 SELECT @delete FROM orders",
     "SET @c = CURSOR FOR SELECT id FROM orders FOR UPDATE OPEN @c SET @n = 1",
@@ -358,6 +380,125 @@ def test_a_write_after_a_tsql_set_or_declare_needs_no_semicolon(sql, expected):
 ])
 def test_a_set_or_declare_without_a_write_stays_unclassified(sql):
     assert sql_effect(sql) is None
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("CALL purge_orders()", ("unknown", "purge_orders", "CALL")),
+    ("call shop.purge_orders(%s, %s)", ("unknown", "shop.purge_orders", "CALL")),
+    ("call purge(1)", ("unknown", "purge", "CALL")),
+    ("CALL purge", ("unknown", "purge", "CALL")),
+    ('CALL "Purge Orders"(1)', ("unknown", "Purge Orders", "CALL")),
+    ("{call purge_orders(?)}", ("unknown", "purge_orders", "CALL")),
+    ("{ ? = call shop.purge(?, ?) }", ("unknown", "shop.purge", "CALL")),
+    ("{call purge}", ("unknown", "purge", "CALL")),
+    ("EXEC PurgeOrders", ("unknown", "PurgeOrders", "EXEC")),
+    ("exec dbo.PurgeOrders @days = 30", ("unknown", "dbo.PurgeOrders", "EXEC")),
+    ("exec PurgeOrders @days", ("unknown", "PurgeOrders", "EXEC")),
+    ("Execute [dbo].[Purge Orders] 'all', 1", ("unknown", "dbo.Purge Orders", "EXECUTE")),
+    ("EXEC @result = purge_orders ?", ("unknown", "purge_orders", "EXEC")),
+    ("EXEC sp_executesql N'DELETE FROM orders'", ("unknown", "sp_executesql", "EXEC")),
+    ("EXEC ('DELETE FROM ' + @name)", ("unknown", "EXEC", "EXEC")),
+    ("EXEC @procedure", ("unknown", "EXEC", "EXEC")),
+    # next to other statements, with and without a semicolon
+    ("SELECT 1; EXEC purge_orders", ("unknown", "purge_orders", "EXEC")),
+    ("CALL purge_orders(); SELECT * FROM orders", ("unknown", "purge_orders", "CALL")),
+    ("SET NOCOUNT ON EXEC purge_orders", ("unknown", "purge_orders", "EXEC")),
+    ("SET NOCOUNT ON; EXEC purge_orders @days = 30", ("unknown", "purge_orders", "EXEC")),
+    ("SET @sql = 'DELETE FROM orders' EXEC (@sql)", ("unknown", "EXEC", "EXEC")),
+    ("BEGIN TRAN EXEC purge_orders COMMIT", ("unknown", "purge_orders", "EXEC")),
+    # a write that can be read from the string is still the one reported
+    ("EXEC log_run; DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("INSERT INTO audit EXEC list_orders", ("write", "audit", "INSERT")),
+])
+def test_a_stored_procedure_call_is_unknown_not_a_read(sql, expected):
+    assert sql_effect(sql) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "Call the support team",
+    "Call support",
+    "call failed",
+    "call",
+    "Execute order 66",
+    "execute query",
+    "exec failed: no such file",
+    "EXEC format error",
+    "EXECUTE IMMEDIATE 'DELETE FROM orders'",  # dynamic SQL, which each analyzer reports itself
+    "Executing purge_orders",
+    "executed (3 rows)",
+    "{called: true}",
+    "SET @exec = 1",
+])
+def test_prose_about_calls_is_not_a_stored_procedure_call(text):
+    assert sql_effect(text) is None
+
+
+def test_a_long_text_after_a_call_keyword_is_read_quickly():
+    start = time.perf_counter()
+    for text in ("EXEC " + "a." * 20_000, "CALL " + "a" * 40_000 + " b", "{call " + "a .." * 10_000,
+                 "SET NOCOUNT ON " + "EXEC a " * 5_000):
+        sql_effect(text)
+    assert time.perf_counter() - start < 10
+
+
+def _analyze(tmp_path, name, source):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / name).write_text(textwrap.dedent(source), encoding="utf-8")
+    out = tmp_path / "out"
+    assert main(["analyze", str(repo), "--no-ai", "--out", str(out)]) in (None, 0)
+    return json.loads((out / "analysis.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("name, grammar, source", [
+    ("app.py", None, """
+        from flask import Flask
+
+        app = Flask(__name__)
+
+        @app.get("/run")
+        def run():
+            cur = conn.cursor()
+            cur.callproc("purge_orders", [30])
+            return ""
+    """),
+    ("app.js", "tree_sitter_javascript", """
+        const app = require("express")();
+        app.get("/run", (req, res) => { db.run("CALL purge_orders()"); res.json({}); });
+    """),
+    ("Orders.java", "tree_sitter_java", """
+        @RestController
+        public class Orders {
+          private Connection connection;
+          @GetMapping("/run")
+          public String run() { connection.prepareCall("{call purge_orders()}").execute(); return ""; }
+        }
+    """),
+    ("Built.java", "tree_sitter_java", """
+        @RestController
+        public class Built {
+          private Connection connection;
+          @GetMapping("/run")
+          public String run() { connection.prepareCall(sql).execute(); return ""; }
+        }
+    """),
+    ("Orders.kt", "tree_sitter_kotlin", """
+        import java.sql.Connection
+        import org.springframework.web.bind.annotation.*
+
+        @RestController
+        class Orders(private val connection: Connection) {
+            @GetMapping("/run")
+            fun run(): String { connection.prepareCall("{call purge_orders()}").execute(); return "" }
+        }
+    """),
+])
+def test_a_route_that_calls_a_stored_procedure_is_not_exposed_by_default(tmp_path, name, grammar, source):
+    if grammar:
+        pytest.importorskip(grammar)
+    analysis = _analyze(tmp_path, name, source)
+    assert [f["risk"] for f in analysis["flows"]] == ["low_risk_write"]
+    assert analysis["tools"] and not any(t["include"] for t in analysis["tools"])
 
 
 @pytest.mark.parametrize("sql", [

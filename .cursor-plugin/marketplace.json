@@ -1,0 +1,17 @@
+{
+  "name": "legacy2mcp",
+  "owner": {
+    "name": "OWASP legacy2mcp"
+  },
+  "metadata": {
+    "description": "Turn legacy services, databases and codebases into safe, audit-logged MCP servers."
+  },
+  "plugins": [
+    {
+      "name": "legacy2mcp",
+      "source": "plugins/legacy2mcp",
+      "description": "Turn a codebase, SOAP/WSDL service, REST API, database or plain website into a safe, typed, audit-logged MCP server: read-only by default, every call audit-logged.",
+      "version": "0.15.0"
+    }
+  ]
+}

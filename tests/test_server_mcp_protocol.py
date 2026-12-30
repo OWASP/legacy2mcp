@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
-import time
 
 import pytest
 from mcp.client.session import ClientSession
@@ -23,6 +21,7 @@ from mcp.shared.memory import create_client_server_memory_streams
 from legacy2mcp.config import AdapterConfig, AuditConfig, Legacy2McpConfig, SecurityConfig, ServerConfig
 from legacy2mcp.server import Legacy2McpApp
 from tests.mock_rest_service import create_app
+from tests.live_server import serve_app
 
 PORT = 8295
 BASE_URL = f"http://127.0.0.1:{PORT}"
@@ -31,13 +30,8 @@ BASE_URL = f"http://127.0.0.1:{PORT}"
 @pytest.fixture(scope="module", autouse=True)
 def mock_rest_service():
     app = create_app()
-    thread = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-        daemon=True,
-    )
-    thread.start()
-    time.sleep(1)
-    yield
+    with serve_app(app, PORT):
+        yield
 
 
 def _build_app() -> Legacy2McpApp:

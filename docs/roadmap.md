@@ -112,7 +112,7 @@
   25/2, never leaving the starting host) instead of reading only the one
   page given. A page with no `<form>` but real text content becomes a
   read-only "get this page" tool instead of making discovery error out on
-  a plain content site. `adapters/rest_adapter.py` also strips HTML to
+  a plain content site. `adapters/rest/adapter.py` also strips HTML to
   plain text (`legacy2mcp/htmltext.py`) instead of returning raw markup
   when a REST response isn't JSON but is HTML.
 
@@ -206,13 +206,13 @@ milestone by milestone in [v2-gap-analysis.md](v2-gap-analysis.md):
 ## Unscheduled ideas
 
 - **Queue adapter, the rest of it** (`type: queue`): RabbitMQ publish and
-  peek tools ship today (see [configuration.md](configuration.md#point-it-at-a-rabbitmq-queue)),
+  peek tools ship today (see [configuration.md](adapters/queue.md#point-it-at-a-rabbitmq-queue)),
   IBM MQ browse and put tools ship alongside them
-  ([configuration.md](configuration.md#point-it-at-an-ibm-mq-queue)), so do
+  ([configuration.md](adapters/queue.md#point-it-at-an-ibm-mq-queue)), so do
   Kafka peek and publish tools
-  ([configuration.md](configuration.md#point-it-at-a-kafka-topic)) and Amazon
+  ([configuration.md](adapters/queue.md#point-it-at-a-kafka-topic)) and Amazon
   SQS depth, peek and publish tools
-  ([configuration.md](configuration.md#point-it-at-an-amazon-sqs-queue)), and
+  ([configuration.md](adapters/queue.md#point-it-at-an-amazon-sqs-queue)), and
   `init --from-contract` turns a `discover --queue-config` contract into a
   RabbitMQ one. Still to do: named exchanges, MQ message properties and `SSLPEER` on the
   IBM MQ side, and consuming for real (ack/commit) as a write behind
@@ -222,8 +222,7 @@ milestone by milestone in [v2-gap-analysis.md](v2-gap-analysis.md):
   `db` adapter can call a Postgres, SQL Server or Oracle procedure or
   function listed under `procedures:` (see [configuration.md](configuration.md)).
   Still to do: Oracle packaged routines and `REF CURSOR` results, SQL
-  Server table-valued parameters, overloaded procedures, and letting `init --from-contract` turn a `discover
-  --stored-procs` contract into a `procedures:` list instead of skipping it.
+  Server table-valued parameters, and overloaded procedures.
 - Multi-step workflow composition with human-in-the-loop approval
   gates (chain several tools into one guarded operation).
 - OpenTelemetry tracing export (spans per tool call) alongside the

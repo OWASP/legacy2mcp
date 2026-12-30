@@ -34,9 +34,9 @@ def test_analysis_matches_golden(project):
     golden_path = GOLDEN / f"{project}.json"
     if os.environ.get("UPDATE_GOLDEN"):
         golden_path.parent.mkdir(parents=True, exist_ok=True)
-        golden_path.write_text(json.dumps(actual, indent=2) + "\n")
+        golden_path.write_text(json.dumps(actual, indent=2) + "\n", encoding="utf-8")
     assert golden_path.exists(), f"missing golden file; run with UPDATE_GOLDEN=1 to create {golden_path}"
-    assert actual == json.loads(golden_path.read_text())
+    assert actual == json.loads(golden_path.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("project", PROJECTS)

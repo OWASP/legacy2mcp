@@ -1,0 +1,81 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: read-only lookups in an LDAP directory or
+# Active Directory for an AI agent, as an MCP server.
+#
+# The LLM never writes a filter: each operation listed below gets one fixed
+# tool whose arguments are the search_attributes (exact values) plus limit,
+#   <id>_find_user      user entries that match
+#   <id>_find_group     group entries that match
+#   <id>_user_groups    the groups of the one user that matches
+#   <id>_group_members  the users in the one group that matches (paged, capped)
+# and only the return_attributes come back. Password and key attributes
+# (userPassword, unicodePwd, LAPS passwords, ...) are never searched on or
+# returned, even if listed.
+#
+#     pip install "legacy2mcp[ldap]"
+#     export CORP_LDAP_URL='ldaps://dc1.corp.example:636'
+#     export CORP_LDAP_BIND_DN='CN=svc-legacy2mcp,OU=Service Accounts,DC=corp,DC=example'
+#     export CORP_LDAP_PASSWORD='...'
+#     legacy2mcp inspect --config config.yaml   # dry-run: list the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: corp
+    type: ldap
+    enabled: true
+    config:
+      # Server URL, read from this environment variable on the first call --
+      # never put it in this file.
+      url_env: CORP_LDAP_URL
+
+      # Bind DN and password, from environment variables. Prefer an account
+      # that can only read the attributes listed below. Leave both out for an
+      # anonymous bind.
+      bind_dn_env: CORP_LDAP_BIND_DN
+      bind_password_env: CORP_LDAP_PASSWORD
+
+      # A password bind needs ldaps:// or StartTLS. For an ldap:// URL, set
+      # start_tls: true. allow_insecure_credentials: true lifts this for a lab
+      # or isolated network only.
+      start_tls: false
+      # ca_file_env: CORP_LDAP_CA_FILE   # CA bundle path, if not in the system store
+      allow_insecure_credentials: false
+
+      base_dn: DC=corp,DC=example
+
+      # Only these lookups become tools.
+      operations: [find_user, find_group, user_groups, group_members]
+
+      # Active Directory values. On OpenLDAP use person / inetOrgPerson and
+      # groupOfNames; group_members needs the memberof overlay there.
+      user_object_class: user
+      group_object_class: group
+      member_attribute: member
+      member_of_attribute: memberOf
+
+      # What the model may match on (exact values only) ...
+      search_attributes: [sAMAccountName, mail, cn]
+      # ... and what comes back for each entry, besides its dn.
+      return_attributes:
+        - sAMAccountName
+        - mail
+        - displayName
+        - title
+        - department
+        - manager
+        - userAccountControl   # bit 2 set means the account is disabled
+        - cn
+        - description
+
+      # No write tools exist; keep this false.
+      allow_write_operations: false
+
+      max_results: 50          # most entries per find_user / find_group / user_groups call
+      max_group_members: 200   # most members per group_members call
+      page_size: 100           # members read per page
+      timeout_seconds: 10      # connect, receive, and each search's time limit

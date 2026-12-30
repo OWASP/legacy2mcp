@@ -19,7 +19,7 @@ should be a choice, not a default.
 
 from __future__ import annotations
 
-from legacy2mcp.adapters.db_dialects import DbDialect, build_dialect
+from legacy2mcp.adapters.db.dialects import DbDialect, build_dialect
 from legacy2mcp.discovery.contract import ContractError
 from legacy2mcp.discovery.scan import DbFinding, DbTableFinding
 

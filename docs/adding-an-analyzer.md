@@ -1,13 +1,25 @@
 # Adding a language or framework to `legacy2mcp analyze`
 
-`legacy2mcp analyze` understands Python, JavaScript/TypeScript and Java today. Many
-legacy systems are written in something else: C#, PHP, Ruby, Go, VB6, COBOL.
-Each new language analyzer lets those teams map their business flows and generate
-a safe MCP server the same way.
+`legacy2mcp analyze` already understands many languages (the "What it finds"
+table in [analyze.md](analyze.md) lists them). Many legacy systems are written
+in something else: COBOL, RPG, Delphi, PowerBuilder, Progress ABL. Each new
+language analyzer lets those teams map their business flows and generate a safe
+MCP server the same way.
+
+> **Using Claude Code?** This repo ships a contributor skill,
+> [`legacy2mcp-add-analyzer`](../.claude/skills/legacy2mcp-add-analyzer/SKILL.md),
+> that walks you through this guide step by step: the claim and design note,
+> the files to touch, the rules reviewers check, tests and the PR. Open Claude
+> Code in your clone and ask it to add an analyzer, or run
+> `/legacy2mcp-add-analyzer`. Other coding agents can read the same file.
 
 Before you start, open a
 [New language or framework](https://github.com/OWASP/legacy2mcp/issues/new?template=new-analyzer.yml)
 issue (or comment on an existing one) so the work isn't duplicated.
+Wait to be assigned, and for a new language agree a short design note on the
+issue (parser, first-PR scope, entry points, side effects, what stays
+unresolved, offline tests) before writing code. Each contributor has one open
+claim at a time.
 
 ## Smaller first: a new framework in an existing language
 
@@ -15,7 +27,7 @@ Most contributions start here, and they're a good way to learn the pipeline.
 
 | You want to... | Edit | Test with |
 |---|---|---|
-| Detect a framework's routes, jobs or handlers | `analyzers/python.py` (`_decorator_entry_points`, `_call_entry_points`), `analyzers/javascript.py` (`_call_entry_points`) or `analyzers/java.py` | a snippet test in `tests/test_analysis_python.py` / `test_analysis_javascript.py` / `test_analysis_java.py` |
+| Detect a framework's routes, jobs or handlers | `analyzers/python/analyzer.py` (`_decorator_entry_points`, `_call_entry_points`), `analyzers/javascript/analyzer.py` (`_call_entry_points`) or `analyzers/java/analyzer.py` | a snippet test in `tests/analyzers/python/test_analysis_python.py` / `test_analysis_javascript.py` / `test_analysis_java.py` |
 | Recognise a new side effect (an SDK call that writes, sends or pays) | `classify_call` (Python) / `classify_js_call` (JS) / `classify_ruby_call` (Ruby) / `classify_perl_call` (Perl) | same files, `test_side_effects` |
 | Change a risk rule | `risk/rules.py` | `tests/test_analysis_flows.py` |
 
@@ -32,8 +44,12 @@ Add the extensions to `LANGUAGE_BY_EXT` in
 
 ### 2. Implement the `Analyzer` protocol
 
-Create `src/legacy2mcp/analysis/analyzers/<language>.py`.
-[`analyzers/java.py`](../src/legacy2mcp/analysis/analyzers/java.py) is a
+Create a folder `src/legacy2mcp/analysis/analyzers/<language>/` with the code in
+`analyzer.py`, an `__init__.py` and a `README.md` (copy both from another
+language's folder; the README links the analyzer's tests and sample apps).
+Each language has its own folder; only shared code (`base.py`, `common.py`,
+`jvm.py`) sits at the top level, and `tests/test_analyzer_layout.py` checks this.
+[`analyzers/java/analyzer.py`](../src/legacy2mcp/analysis/analyzers/java/analyzer.py) is a
 complete tree-sitter example to follow. The protocol is in
 [`analyzers/base.py`](../src/legacy2mcp/analysis/analyzers/base.py):
 
@@ -62,13 +78,21 @@ Rules:
   tree-sitter grammars for JS/TS). Never import, compile or run the scanned code.
 - If the parser is a third-party package, import it lazily and add it to the
   `analyze` extra, with an `available()` check like
-  [`analyzers/javascript.py`](../src/legacy2mcp/analysis/analyzers/javascript.py).
+  [`analyzers/javascript/analyzer.py`](../src/legacy2mcp/analysis/analyzers/javascript/analyzer.py).
 - A file that fails to parse sets `Module.parse_error`; it must not crash the run.
+- Anything that can't be resolved (a handler, a callee, an include, an SQL
+  string) is recorded as an `unresolved` effect or an `unknown` op, never
+  dropped, so the flow can't come out `read_only`.
+- SQL text goes through `sql_effect()` in
+  [`analyzers/common.py`](../src/legacy2mcp/analysis/analyzers/common.py), and
+  running another program is the shared `process` kind (`verb="dynamic"` unless
+  the command is only string literals).
 
 ### 3. Register it
 
 Add it to `default_analyzers()` in
-[`analyzers/__init__.py`](../src/legacy2mcp/analysis/analyzers/__init__.py).
+[`analyzers/__init__.py`](../src/legacy2mcp/analysis/analyzers/__init__.py),
+importing it from `legacy2mcp.analysis.analyzers.<language>.analyzer`.
 
 ### 4. Add a fixture app and golden file
 

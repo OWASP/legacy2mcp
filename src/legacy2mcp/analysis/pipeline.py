@@ -18,8 +18,8 @@ from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis import frameworks as fw_detect
 from legacy2mcp.analysis.analyzers import Analyzer, FileResult, Mount, default_analyzers
 from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
-from legacy2mcp.analysis.analyzers.php import link_php
-from legacy2mcp.analysis.analyzers.python import join_route, normalize_path
+from legacy2mcp.analysis.analyzers.php.analyzer import link_php
+from legacy2mcp.analysis.analyzers.python.analyzer import join_route, normalize_path
 from legacy2mcp.analysis.flows import trace_flows
 from legacy2mcp.analysis.graph import Resolver, build_graph
 from legacy2mcp.analysis.orchestration import build_orchestration, find_multimodal

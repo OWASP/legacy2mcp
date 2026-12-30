@@ -9,6 +9,7 @@ without touching the MCP server core in server.py.
 
 from __future__ import annotations
 
+import ssl
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -31,6 +32,10 @@ class ToolDefinition:
 
 class AdapterError(Exception):
     """Raised for adapter-level failures (connection, invocation, mapping)."""
+
+    def __init__(self, message: str, *, audit_message: str | None = None):
+        super().__init__(message)
+        self.audit_message = audit_message
 
 
 class BaseAdapter(ABC):
@@ -59,3 +64,18 @@ class BaseAdapter(ABC):
     def close(self) -> None:
         """Optional cleanup hook (closing connections, etc.). No-op by default."""
         return None
+
+
+def missing_ca_key_usage_message(
+    exc: ssl.SSLCertVerificationError,
+    endpoint: str,
+) -> str | None:
+    """Explain OpenSSL's VERIFY_X509_STRICT missing-CA-keyUsage failure, or return None."""
+    detail = exc.verify_message or str(exc)
+    if "ca cert does not include key usage extension" not in detail.lower():
+        return None
+    return (
+        f"TLS verification failed for {endpoint}: the CA certificate has no keyUsage "
+        "extension (rejected under strict X.509 verification). Reissue the CA certificate "
+        "with keyUsage = critical, keyCertSign, cRLSign."
+    )

@@ -104,45 +104,95 @@ def _rest_section(adapter_cfg: dict) -> str:
 def _db_section(adapter_cfg: dict) -> str:
     dialect = adapter_cfg.get("dialect", "unknown")
     tables = adapter_cfg.get("tables", [])
+    procedures = adapter_cfg.get("procedures", [])
     write_enabled = adapter_cfg.get("allow_write_operations", False)
+
+    if procedures and not tables:
+        summary = f"<strong>{len(procedures)}</strong> stored procedure(s)"
+        note = (
+            "Parameter names and types are read from the live database catalog "
+            "every time the server starts."
+        )
+    elif procedures and tables:
+        summary = (
+            f"<strong>{len(tables)}</strong> table(s) and "
+            f"<strong>{len(procedures)}</strong> stored procedure(s)"
+        )
+        note = (
+            "The exact columns and procedure parameters are confirmed against the live "
+            "database schema every time the server starts."
+        )
+    else:
+        summary = f"<strong>{len(tables)}</strong> table(s)"
+        note = (
+            "The exact columns are confirmed against the live database schema "
+            "every time the server starts &mdash; the list below is what the static scan of the "
+            "source code found, and may be refined at startup."
+        )
 
     intro = (
         f"<p>This server connects to a <strong>{_esc(dialect)}</strong> database. "
-        f"It can expose <strong>{len(tables)}</strong> table(s) as tools an AI agent can query.</p>"
-        "<p class=\"note\">The exact columns are confirmed against the live database schema "
-        "every time the server starts &mdash; the list below is what the static scan of the "
-        "source code found, and may be refined at startup.</p>"
+        f"It can expose {summary} as tools an AI agent can query.</p>"
+        f"<p class=\"note\">{note}</p>"
     )
 
-    if not tables:
-        return intro + "<p><em>No tables were detected.</em></p>"
+    if not tables and not procedures:
+        return intro + "<p><em>No tables or stored procedures were detected.</em></p>"
 
-    rows = []
-    for t in tables:
-        ops = t.get("operations", ["select"])
-        can_write = "insert" in ops
-        ops_label = ", ".join(ops)
-        columns = ", ".join(t.get("columns") or []) or "<em>all columns</em>"
-        action = (
-            f"Lets an agent read rows from <code>{_esc(t['name'])}</code>"
-            + (", and insert new rows" if can_write else "")
-            + "."
+    parts = [intro]
+    if tables:
+        rows = []
+        for t in tables:
+            ops = t.get("operations", ["select"])
+            can_write = "insert" in ops
+            ops_label = ", ".join(ops)
+            columns = ", ".join(t.get("columns") or []) or "<em>all columns</em>"
+            action = (
+                f"Lets an agent read rows from <code>{_esc(t['name'])}</code>"
+                + (", and insert new rows" if can_write else "")
+                + "."
+            )
+            if can_write and not write_enabled:
+                action += " <span class=\"note\">(inserts disabled until allow_write_operations: true)</span>"
+            rows.append(
+                "<tr>"
+                f"<td><code>{_esc(t['name'])}</code></td>"
+                f"<td>{action}</td>"
+                f"<td>{_esc(ops_label)}</td>"
+                f"<td>{_esc(columns)}</td>"
+                "</tr>"
+            )
+        parts.append(
+            "<table><thead><tr><th>Table</th><th>What it does</th><th>Operations</th>"
+            "<th>Columns</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
         )
-        if can_write and not write_enabled:
-            action += " <span class=\"note\">(inserts disabled until allow_write_operations: true)</span>"
-        rows.append(
-            "<tr>"
-            f"<td><code>{_esc(t['name'])}</code></td>"
-            f"<td>{action}</td>"
-            f"<td>{_esc(ops_label)}</td>"
-            f"<td>{_esc(columns)}</td>"
-            "</tr>"
+
+    if procedures:
+        proc_rows = []
+        for p in procedures:
+            is_read_only = bool(p.get("read_only", False))
+            if is_read_only:
+                status = "read-only"
+            elif write_enabled:
+                status = "write (enabled)"
+            else:
+                status = "write (disabled until allow_write_operations: true)"
+            schema = _esc(p["schema"]) if p.get("schema") else "<em>default</em>"
+            desc = _esc(p.get("description") or "") or "<em>none</em>"
+            proc_rows.append(
+                "<tr>"
+                f"<td><code>{_esc(p['name'])}</code></td>"
+                f"<td>{status}</td>"
+                f"<td>{schema}</td>"
+                f"<td>{desc}</td>"
+                "</tr>"
+            )
+        parts.append(
+            "<table><thead><tr><th>Procedure</th><th>Access</th><th>Schema</th>"
+            "<th>Description</th></tr></thead><tbody>" + "".join(proc_rows) + "</tbody></table>"
         )
-    table = (
-        "<table><thead><tr><th>Table</th><th>What it does</th><th>Operations</th>"
-        "<th>Columns</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
-    )
-    return intro + table
+
+    return "".join(parts)
 
 
 def _soap_section(adapter_cfg: dict) -> str:
@@ -202,11 +252,44 @@ def _queue_section(adapter_cfg: dict) -> str:
     return intro + table
 
 
+def _mongodb_section(adapter_cfg: dict) -> str:
+    collections = adapter_cfg.get("collections", [])
+    intro = (
+        f"<p>This server reads the MongoDB database <strong>{_esc(adapter_cfg.get('database', ''))}</strong>. "
+        f"It exposes <strong>{len(collections)}</strong> collection(s) as read-only find tools.</p>"
+        "<p class=\"note\">Field names and types were inferred from a small sample of documents. "
+        "No sampled values were stored. Review the fields before trusting them.</p>"
+    )
+    if not collections:
+        return intro + "<p><em>No collections were detected.</em></p>"
+    rows = []
+    for c in collections:
+        fields = ", ".join(
+            f"{_esc(f['name'])} ({_esc(f.get('type', 'string'))}"
+            + (", needs review" if f.get("needs_review") else "")
+            + ")"
+            for f in c.get("fields", [])
+        )
+        rows.append(
+            "<tr>"
+            f"<td><code>{_esc(c['name'])}</code></td>"
+            f"<td>Lets an agent find documents in <code>{_esc(c['name'])}</code>.</td>"
+            f"<td>{fields}</td>"
+            "</tr>"
+        )
+    return intro + (
+        "<table><thead><tr><th>Collection</th><th>What it does</th><th>Fields</th></tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table>"
+    )
+
+
 _SECTION_BUILDERS = {
     "rest": _rest_section,
     "db": _db_section,
     "soap": _soap_section,
     "queue": _queue_section,
+    "mongodb": _mongodb_section,
 }
 
 
@@ -273,6 +356,7 @@ _OVERVIEW_BY_TYPE = {
     "db": "It was generated from a scan of {source} and talks directly to a database.",
     "soap": "It was generated from a scan of {source} and wraps a SOAP web service.",
     "queue": "It was generated from {source} and talks to a message broker.",
+    "mongodb": "It was generated from {source} and reads a MongoDB database.",
 }
 
 

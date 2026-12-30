@@ -26,7 +26,7 @@
   <br />
 
   <br />
-  <a href="demo/legacy2mcp-one-command-demo.mp4" rel="dofollow"><strong>Watch the 33-second demo »</strong></a>
+  <a href="#-see-legacy2mcp-in-action" rel="dofollow"><strong>Watch the 33-second demo »</strong></a>
   <br />
 </p>
 
@@ -63,7 +63,7 @@
   <img alt="GraphQL" title="GraphQL" src="https://cdn.simpleicons.org/graphql" width="32">
   <img alt="OpenAPI / REST" title="OpenAPI / REST" src="https://cdn.simpleicons.org/openapiinitiative" width="32">
 </div>
-<p align="center"><sub>…plus SOAP/WSDL, IBM MQ, Amazon SQS, JMS, gRPC, OPC UA, HL7 v2, SWIFT MT, ISO 8583, EDI, SFTP/FTP file drops and plain websites.</sub></p>
+<p align="center"><sub>…plus SOAP/WSDL, IBM MQ, Amazon SQS, JMS, gRPC, ONC RPC, OPC UA, HL7 v2, SWIFT MT, ISO 8583, EDI, SFTP/FTP file drops and plain websites.</sub></p>
 
 <p align="center"><strong>Understand the code behind them:</strong></p>
 <div class="flex" align="center">
@@ -97,9 +97,9 @@
 ## 🔌 See legacy2mcp in action
 
 <p align="center">
-  <a href="demo/legacy2mcp-one-command-demo.mp4" target="_blank">
-    <img alt="One legacy2mcp init command against openIMIS insurance data in Postgres, then questions answered from the live MCP server (33 seconds)" src="assets/demo-video.png" />
-  </a>
+  <img alt="One legacy2mcp init command against openIMIS insurance data in Postgres, then questions answered from the live MCP server (33 seconds)" src="assets/demo.gif" width="100%" />
+  <br />
+  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-one-command-demo.mp4">legacy2mcp-one-command-demo.mp4</a> (33 s, 360 KB)</sub>
 </p>
 
 ## ✨ Features
@@ -133,13 +133,17 @@ legacy2mcp start
 
 `legacy2mcp start` asks what you have and runs the right command. No install? `uvx legacy2mcp start` runs it without installing anything. If something doesn't work, `legacy2mcp doctor` checks your install and prints the exact fix.
 
+Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, or the *name* of an env var holding a database connection string) and prints what it detected and why.
+
 | You have | Run |
 |---|---|
+| Anything below, and you'd rather not choose | `legacy2mcp init <url, path, or ENV_VAR name>` |
 | A codebase on your computer | `legacy2mcp analyze ./my-app --no-ai` |
 | A SOAP service (WSDL URL) | `legacy2mcp init --wsdl-url <url>` |
 | A REST API | `legacy2mcp init --rest-url <url>` |
 | A website or web app | `legacy2mcp init --webpage-url <url>` |
 | A database | `legacy2mcp init --db-dialect <dialect> --db-dsn-env <ENV_VAR>` |
+| An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` (needs `pip install "legacy2mcp[spreadsheet]"` for Excel) |
 
 For a codebase, open `legacy2mcp-analysis/report.html`, tick the tools you want (read-only tools are ticked for you), export `selections.json`, then:
 

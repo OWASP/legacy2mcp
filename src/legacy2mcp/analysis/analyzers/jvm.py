@@ -93,6 +93,9 @@ def classify(
                 verb=verb,
             )
 
+    if method_name == "prepareCall":  # a stored procedure whose call isn't a literal
+        return SideEffect(kind="db", op="unknown", call=display_call, line=line, verb=method_name)
+
     is_http_session = receiver_type in ("HttpSession", "Session") and "servlet" in receiver_fqn
     is_db_type = (
         not is_http_session

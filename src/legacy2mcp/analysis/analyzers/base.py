@@ -9,7 +9,7 @@ from legacy2mcp.analysis.model import EntryPoint, Module
 from legacy2mcp.analysis.walk import SourceFile
 
 if TYPE_CHECKING:
-    from legacy2mcp.analysis.analyzers.php import PhpUnit
+    from legacy2mcp.analysis.analyzers.php.analyzer import PhpUnit
 
 
 @dataclass

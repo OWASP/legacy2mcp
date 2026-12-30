@@ -4,29 +4,31 @@ Interface Contract -- `legacy2mcp discover`'s one live-introspection
 source. Confidence is "high" (it's read straight from the database's own
 system catalog, same epistemic status as the db adapter's table/column
 introspection), but every operation here is unconditionally flagged
-`needs_review=True` for a different reason: `init --from-contract` can't
-turn one into a tool yet, so it skips these operations with a clear
-explanation rather than silently dropping them or pretending they're
-runnable. On Postgres, the db adapter can call one listed by hand under
-its `procedures:` (see docs/configuration.md).
+`needs_review=True` because the catalog cannot tell whether a routine
+mutates data: `init --from-contract` converts Postgres, SQL Server, and
+Oracle contracts into a `type: db` config with `read_only: false` by
+default (so routines stay hidden until reviewed or
+`allow_write_operations: true` is set). Other dialects and Oracle packaged
+routines are not yet supported (see docs/configuration.md).
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from legacy2mcp.adapters.db_dialects import ProcedureInfo, build_dialect
+from legacy2mcp.adapters.db.dialects import ProcedureInfo, build_dialect
 from legacy2mcp.discovery.contract import ContractError, ContractField, ContractOperation, LegacyInterfaceContract
 from legacy2mcp.discovery.heuristics import looks_like_write
 
 _NOT_CONVERTED_NOTE = (
-    "init --from-contract can't convert stored procedures yet -- on Postgres, list it under a "
-    "db adapter's procedures: by hand (see docs/configuration.md)."
+    "init --from-contract converts Postgres, SQL Server, and Oracle stored procedures into a db "
+    "adapter's procedures: (read_only: false by default). Other dialects and Oracle packaged "
+    "routines aren't supported yet -- see docs/configuration.md."
 )
 _SQL_TYPE_FALLBACK = "string"
-_INT_TYPES = {"int", "integer", "smallint", "bigint", "number", "numeric", "decimal"}
+_INT_TYPES = {"int", "integer", "smallint", "bigint"}
 _BOOL_TYPES = {"boolean", "bit"}
-_NUMBER_TYPES = {"float", "real", "double", "double precision"}
+_NUMBER_TYPES = {"float", "real", "double", "double precision", "number", "numeric", "decimal"}
 
 
 def _field_type(sql_type: str) -> str:
@@ -76,7 +78,8 @@ def contract_from_stored_procedures(dialect_name: str, dsn: str, db_schema: str 
     try:
         conn = dialect.connect(dsn, timeout_seconds)
     except Exception as exc:
-        raise ContractError(f"Could not connect to the {dialect_name} database: {exc}") from exc
+        # The driver's message can quote the DSN/credentials; report the exception type only.
+        raise ContractError(f"Could not connect to the {dialect_name} database: {type(exc).__name__}") from exc
 
     try:
         procedures = dialect.introspect_stored_procedures(conn, db_schema)

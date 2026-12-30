@@ -68,7 +68,9 @@ def test_header_value_never_persisted_only_a_note(tmp_path):
 def test_body_field_value_never_persisted_except_as_gated_enum(tmp_path):
     entries = [_entry("POST", "https://api.example.com/orders", body={"total": 42.5, "note": "a one-off secret-ish note"})]
     contract = contract_from_har(_write_har(tmp_path, entries))
-    rendered = contract.model_dump_json()
+    # Exclude generated_at so timestamp seconds/microseconds (e.g. 42.546839)
+    # cannot collide with the sample numeric value.
+    rendered = contract.model_dump_json(exclude={"generated_at"})
     assert "42.5" not in rendered
     assert "secret-ish" not in rendered
 

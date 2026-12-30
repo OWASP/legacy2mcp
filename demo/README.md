@@ -22,6 +22,18 @@ Outputs:
 - `demo/legacy2mcp-one-command-demo.mp4` — a 33-second clip, not made with VHS: one
   `legacy2mcp init` against openIMIS insurance data in Postgres, linked from the root README
 
+## Spreadsheet demo (Excel → MCP)
+
+A 40-second clip: `legacy2mcp init sales-2026.xlsx`, the tools it makes, a real
+MCP tool call (`mcp_call.py` starts `legacy2mcp run` and calls the tool over
+stdio, the way an AI agent does), and the audit log line it leaves.
+
+```bash
+pip install -e ".[dev,spreadsheet]"
+python demo/make_sales_workbook.py   # writes demo/sales-2026.xlsx
+vhs demo/spreadsheet.tape            # writes demo/legacy2mcp-spreadsheet.mp4 and .gif
+```
+
 Tweak pacing/size/theme at the top of [`demo.tape`](demo.tape)
 (`Set TypingSpeed`, `Set Width/Height`, `Set Theme`).
 

@@ -34,36 +34,28 @@ def test_builds_rest_config_from_invocable_operations():
     Legacy2McpConfig.model_validate(config)
 
 
-def test_skipped_operations_produce_todos_not_silent_drops():
+def test_mixed_rest_and_db_proc_contract_converts_rest_and_skips_db_proc_with_a_todo():
     contract = _contract(
         ContractOperation(name="get_order", source_kind="rest", method="GET", path="/orders"),
         ContractOperation(name="update_status", source_kind="db_proc", notes=["No runtime adapter supports stored procedures yet."]),
     )
     config, todos = build_config_from_contract(contract)
 
-    endpoints = config["adapters"][0]["config"]["endpoints"]
-    assert len(endpoints) == 1
-    assert any("update_status" in t and "db_proc" in t for t in todos)
+    assert config["adapters"][0]["type"] == "rest"
+    assert [e["name"] for e in config["adapters"][0]["config"]["endpoints"]] == ["get_order"]
+    [todo] = [t for t in todos if "update_status" in t]
+    assert "also has REST operations" in todo
+    assert "--stored-procs" in todo
+    assert "No runtime adapter" not in todo
 
 
 def test_mixed_invocable_source_kinds_rejected():
-    # Not reachable today (rest + queue is handled by skipping the queue
-    # operations), but the guard must still hold for any other pair of
-    # invocable kinds added later -- exercise it directly against the
-    # internal set rather than waiting for that to happen.
-    import legacy2mcp.discovery.classify as classify_module
-
-    original = classify_module._INVOCABLE_SOURCE_KINDS
-    classify_module._INVOCABLE_SOURCE_KINDS = {"rest", "db_proc"}
-    try:
-        contract = _contract(
-            ContractOperation(name="a", source_kind="rest", method="GET", path="/a"),
-            ContractOperation(name="b", source_kind="db_proc"),
-        )
-        with pytest.raises(ContractError):
-            build_config_from_contract(contract)
-    finally:
-        classify_module._INVOCABLE_SOURCE_KINDS = original
+    contract = _contract(
+        _queue_op("order-events", "write"),
+        ContractOperation(name="apply_discount", source_kind="db_proc"),
+    )
+    with pytest.raises(ContractError, match="mixes invocable source kinds"):
+        build_config_from_contract(contract)
 
 
 def _queue_op(name, side_effect, fields=(), **kwargs) -> ContractOperation:
@@ -125,9 +117,153 @@ def test_mixed_rest_and_queue_contract_converts_rest_and_skips_queues_with_a_tod
     assert "No runtime adapter" not in todo  # a stale note from an old contract isn't repeated
 
 
+def test_db_proc_contract_builds_a_db_config_with_writes_off():
+    contract = LegacyInterfaceContract(
+        source_label="mssql database (sales)",
+        generated_at="2026-01-01T00:00:00+00:00",
+        operations=[
+            ContractOperation(
+                name="apply_discount",
+                source_kind="db_proc",
+                db_object="dbo.apply_discount",
+                side_effect="write",
+                description="Applies a discount.",
+                needs_review=True,
+            ),
+            ContractOperation(
+                name="get_total",
+                source_kind="db_proc",
+                db_object="get_total",
+                side_effect="read",
+            ),
+            ContractOperation(
+                name="sync_orders",
+                source_kind="db_proc",
+                db_object="sync_orders",
+                side_effect="unknown",
+            ),
+            ContractOperation(
+                name="apply_discount_dup",
+                source_kind="db_proc",
+                db_object="sales.apply_discount",
+                side_effect="write",
+            ),
+        ],
+    )
+    config, todos = build_config_from_contract(contract)
+
+    adapter = config["adapters"][0]
+    assert adapter["type"] == "db"
+    assert adapter["config"]["dialect"] == "mssql"
+    assert adapter["config"]["dsn_env"] == "LEGACY_DB_DSN"
+    assert adapter["config"]["allow_write_operations"] is False
+
+    by_name = {p["name"]: p for p in adapter["config"]["procedures"]}
+    assert list(by_name) == ["apply_discount", "get_total", "sync_orders"]
+    assert by_name["apply_discount"]["schema"] == "dbo"
+    assert by_name["apply_discount"]["read_only"] is False
+    assert by_name["apply_discount"]["description"] == "Applies a discount."
+    assert by_name["get_total"]["schema"] == "sales"
+    assert by_name["get_total"]["read_only"] is True
+    assert by_name["sync_orders"]["read_only"] is False  # unknown -> hidden by default
+
+    assert any("LEGACY_DB_DSN" in t for t in todos)
+    assert any("2 procedure(s)" in t for t in todos)
+    assert any("duplicate stored procedure 'apply_discount'" in t for t in todos)
+    assert any("Review stored procedure 'apply_discount'" in t for t in todos)
+
+    settings = Legacy2McpConfig.model_validate(config).adapters[0].db_settings()
+    assert settings.dialect == "mssql"
+    assert [p.name for p in settings.procedures] == ["apply_discount", "get_total", "sync_orders"]
+
+
+def test_db_proc_contract_with_unknown_source_label_defaults_dialect_with_todo():
+    contract = _contract(ContractOperation(name="apply_discount", source_kind="db_proc"))
+    config, todos = build_config_from_contract(contract)
+
+    assert config["adapters"][0]["config"]["dialect"] == "postgres"
+    assert any("config.dialect" in t for t in todos)
+    Legacy2McpConfig.model_validate(config)
+
+
+@pytest.mark.parametrize("label", ["mysql database (shop)", "db2 database (default schema)"])
+def test_db_proc_contract_rejects_unsupported_dialect(label):
+    contract = LegacyInterfaceContract(
+        source_label=label,
+        generated_at="2026-01-01T00:00:00+00:00",
+        operations=[ContractOperation(name="apply_discount", source_kind="db_proc")],
+    )
+    with pytest.raises(ContractError, match="postgres, mssql, oracle"):
+        build_config_from_contract(contract)
+
+
+def test_db_proc_skips_oracle_packaged_and_invalid_procedure_names():
+    contract = LegacyInterfaceContract(
+        source_label="oracle database (FINANCE)",
+        generated_at="2026-01-01T00:00:00+00:00",
+        operations=[
+            ContractOperation(name="GET_BALANCE", source_kind="db_proc", db_object="GET_BALANCE", side_effect="read"),
+            ContractOperation(name="FINANCE.PAY", source_kind="db_proc", db_object="FINANCE.PAY"),
+            ContractOperation(name="BILLING.APPLY_PAYMENT", source_kind="db_proc", db_object="BILLING.APPLY_PAYMENT"),
+            ContractOperation(name="BILLING.FIND#1", source_kind="db_proc", db_object="BILLING.FIND#1"),
+            ContractOperation(name="bad-name", source_kind="db_proc", db_object="bad-name"),
+        ],
+    )
+    config, todos = build_config_from_contract(contract)
+
+    procs = config["adapters"][0]["config"]["procedures"]
+    assert procs == [{"name": "GET_BALANCE", "read_only": True, "schema": "FINANCE"}]
+    assert any("FINANCE.PAY" in t and "standalone Oracle" in t for t in todos)
+    assert any("BILLING.APPLY_PAYMENT" in t and "standalone Oracle" in t for t in todos)
+    assert any("BILLING.FIND#1" in t and "standalone Oracle" in t for t in todos)
+    assert any("bad-name" in t and "not a valid procedure identifier" in t for t in todos)
+    Legacy2McpConfig.model_validate(config)
+
+
+def test_db_proc_skips_multi_dot_names():
+    contract = LegacyInterfaceContract(
+        source_label="mssql database (sales)",
+        generated_at="2026-01-01T00:00:00+00:00",
+        operations=[
+            ContractOperation(name="get_total", source_kind="db_proc", db_object="get_total", side_effect="read"),
+            ContractOperation(name="apply_discount", source_kind="db_proc", db_object="erp.dbo.apply_discount"),
+        ],
+    )
+    config, todos = build_config_from_contract(contract)
+
+    procs = config["adapters"][0]["config"]["procedures"]
+    assert [p["name"] for p in procs] == ["get_total"]
+    assert any("erp.dbo.apply_discount" in t and "schema.procedure" in t for t in todos)
+    Legacy2McpConfig.model_validate(config)
+
+
+def test_db_proc_all_skipped_raises_contract_error():
+    contract = LegacyInterfaceContract(
+        source_label="oracle database (BILLING)",
+        generated_at="2026-01-01T00:00:00+00:00",
+        operations=[
+            ContractOperation(name="BILLING.APPLY_PAYMENT", source_kind="db_proc", db_object="BILLING.APPLY_PAYMENT"),
+        ],
+    )
+    with pytest.raises(ContractError, match="No convertible stored procedures"):
+        build_config_from_contract(contract)
+
+
+@pytest.mark.parametrize("label", ["postgres database (sales) (prod)", "postgres (copy)"])
+def test_db_proc_ignores_ambiguous_parentheses_in_source_label(label):
+    contract = LegacyInterfaceContract(
+        source_label=label,
+        generated_at="2026-01-01T00:00:00+00:00",
+        operations=[ContractOperation(name="get_total", source_kind="db_proc", side_effect="read")],
+    )
+    config, _ = build_config_from_contract(contract)
+    assert "schema" not in config["adapters"][0]["config"]["procedures"][0]
+    Legacy2McpConfig.model_validate(config)
+
+
 def test_no_invocable_operations_raises_with_clear_message():
-    contract = _contract(ContractOperation(name="proc", source_kind="db_proc"))
-    with pytest.raises(ContractError, match="no runtime adapter"):
+    contract = _contract()
+    with pytest.raises(ContractError, match="no operations"):
         build_config_from_contract(contract)
 
 

@@ -24,7 +24,7 @@ flowchart LR
 4. On a tool call: validates arguments with `jsonschema` (schemas use `additionalProperties: false`), calls the operation via `zeep`, serializes the response to plain JSON, and writes an audit entry.
 
 **DB:**
-1. Connects with the dialect's driver (`psycopg` / `pyodbc` / `oracledb`, imported lazily) and introspects the live column types for each allowlisted table ([`adapters/db_dialects.py`](../src/legacy2mcp/adapters/db_dialects.py)) into JSON Schema ([`schema/sql_to_jsonschema.py`](../src/legacy2mcp/schema/sql_to_jsonschema.py)).
+1. Connects with the dialect's driver (`psycopg` / `pyodbc` / `oracledb`, imported lazily) and introspects the live column types for each allowlisted table ([`adapters/db/dialects.py`](../src/legacy2mcp/adapters/db/dialects.py)) into JSON Schema ([`schema/sql_to_jsonschema.py`](../src/legacy2mcp/schema/sql_to_jsonschema.py)).
 2. Registers `select_<table>` / `insert_<table>` per allowlisted table-and-operation, plus `query_<name>` per named query in config.
 3. On a tool call: validates arguments, builds SQL from the allowlisted table/columns (or runs the config-supplied named query) using one dialect-neutral `:param` placeholder convention, executes it, and writes an audit entry. The LLM never sees or writes SQL text.
 4. Operations whose names look like writes are excluded unless `allow_write_operations: true`.
