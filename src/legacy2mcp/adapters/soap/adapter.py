@@ -108,10 +108,19 @@ class OAuth2BearerAuth:
             payload["scope"] = scope
 
         try:
-            response = requests.post(token_url, data=payload, timeout=15)
+            response = requests.post(
+                token_url,
+                data=payload,
+                timeout=15,
+                allow_redirects=False,
+            )
         except Exception as exc:
             raise AdapterError(f"OAuth2 token request failed: {exc}") from exc
-
+        if 300 <= response.status_code < 400:
+            raise AdapterError(
+                f"OAuth2 token endpoint returned an unexpected redirect "
+                f"(status {response.status_code})."
+            )
         if response.status_code != 200:
             body_preview = response.text[:200].strip() if response.text else ""
             msg = f"OAuth2 token request failed with status {response.status_code}"
