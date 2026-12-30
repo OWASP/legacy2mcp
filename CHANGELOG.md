@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Google Sheets adapter (`type: google_sheets`)** (#519). The cloud twin of
+  the spreadsheet adapter: each sheet becomes a `<id>_<name>_<sheet>_rows` tool
+  with the same filters, column selection and paging, and `<id>_describe` lists
+  the spreadsheets, sheets, columns and row counts. It signs in with a service
+  account and the `spreadsheets.readonly` scope only, reads an explicit list of
+  spreadsheets, and reuses what it read for `cache_seconds` (default 60) to
+  save quota. `legacy2mcp init <Google Sheets URL>` detects the spreadsheet
+  without fetching it. Needs `pip install "legacy2mcp[google-sheets]"`.
+
 ## [0.15.0] - 2026-12-30
 
 ### Added
