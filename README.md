@@ -253,7 +253,7 @@ See the [security model](docs/security.md) and [Data flow and privacy](docs/secu
 ## Community and contributing
 
 - **OWASP Slack:** [`#project-legacy2mcp`](https://owasp.org/slack/invite)
-- **Issues:** good starting points are labelled [`good first issue`](https://github.com/OWASP/legacy2mcp/labels/good%20first%20issue). To add a legacy system, see [adding an adapter](docs/adding-an-adapter.md), [adding an analyzer](docs/adding-an-analyzer.md) and the [`legacy-tech`](https://github.com/OWASP/legacy2mcp/labels/legacy-tech) issues.
+- **Issues:** good starting points are labelled [`good first issue`](https://github.com/OWASP/legacy2mcp/labels/good%20first%20issue). Want a new system connected? Pick one from the [connector catalog](docs/connectors.md) (about 600 systems) and propose it on [#644](https://github.com/OWASP/legacy2mcp/issues/644). To add a legacy system, see [adding an adapter](docs/adding-an-adapter.md), [adding an analyzer](docs/adding-an-analyzer.md) and the [`legacy-tech`](https://github.com/OWASP/legacy2mcp/labels/legacy-tech) issues.
 - **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md)
 - **Docs:** [How it works](docs/how-it-works.md) · [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md)
 
