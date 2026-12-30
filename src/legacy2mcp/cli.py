@@ -853,10 +853,12 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
     sheets = [s for s in described["sheets"] if s["tool"]]
-    todos = [
-        "The tools read this file on every call (re-reading it when it changes); keep the path valid "
-        "where `legacy2mcp run` runs, or make it absolute.",
-    ]
+    todos = []
+    if not Path(path).is_absolute():
+        todos.append(
+            "The tools read this file on every call (re-reading it when it changes); keep the path valid "
+            "where `legacy2mcp run` runs, or make it absolute."
+        )
     if Path(path).suffix.lower() in (".xlsx", ".xlsm") and len(described["sheets"]) > 1:
         todos.append(
             "Every sheet is exposed. To expose only some, add `sheets: [Name, ...]` to this adapter's config."
@@ -865,6 +867,9 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
         "server": {"name": "legacy-mcp"},
         "adapters": [{"id": adapter_id, "type": "spreadsheet", "config": {"path": path}}],
         "_spreadsheet_sheets": [s["name"] for s in sheets],
+        # What `init` prints, so nobody needs `inspect` just to see the tool names.
+        "_spreadsheet_tools": [f"{adapter_id}_describe  (sheets, columns and row counts)"]
+        + [f"{s['tool']}  ({s['row_count']} row{'' if s['row_count'] == 1 else 's'} of '{s['name']}')" for s in sheets],
     }
     return config, todos
 
@@ -999,6 +1004,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
     cloned_path = None
     spreadsheet_sheets: list[str] = []
+    spreadsheet_tools: list[str] = []
     try:
         if kind == "wsdl":
             operations = _introspect_soap_operations(value, auth_file_path)
@@ -1083,6 +1089,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
             source_label = value
             config, todos = _spreadsheet_config(value)
             spreadsheet_sheets = config.pop("_spreadsheet_sheets")
+            spreadsheet_tools = config.pop("_spreadsheet_tools")
 
         elif kind == "google_sheets":
             source_label = f"https://docs.google.com/spreadsheets/d/{value}"
@@ -1172,9 +1179,16 @@ def _cmd_init(args: argparse.Namespace) -> None:
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
+    if spreadsheet_tools:
+        print("Read-only tools:", file=sys.stderr)
+        for line in spreadsheet_tools:
+            print(f"  - {line}", file=sys.stderr)
     if todos:
         print(f"{len(todos)} TODO(s) left in the file -- review before running.", file=sys.stderr)
-    print(f"Next: legacy2mcp inspect --config {out_path}", file=sys.stderr)
+    if spreadsheet_tools:
+        print("Next: paste the client config below into your MCP client, and ask about the data.", file=sys.stderr)
+    else:
+        print(f"Next: legacy2mcp inspect --config {out_path}", file=sys.stderr)
     print("", file=sys.stderr)
     print(client_snippet.render_client_snippets(out_path), file=sys.stderr)
 

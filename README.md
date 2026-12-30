@@ -107,7 +107,7 @@
 <p align="center">
   <img alt="legacy2mcp init sales-2026.xlsx detects an Excel workbook and makes one read-only tool per sheet; an AI agent's MCP call returns the paid orders over 1000, and the call lands in the audit log (40 seconds)" src="demo/legacy2mcp-spreadsheet.gif" width="100%" />
   <br />
-  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (40 s, 324 KB). Try it: <code>pip install "legacy2mcp[spreadsheet]"</code>, then <code>legacy2mcp init your-file.xlsx</code>.</sub>
+  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (40 s, 324 KB). Try it: <code>uvx legacy2mcp init your-file.xlsx</code>, then paste the client config it prints.</sub>
 </p>
 
 ## ✨ Features
@@ -151,7 +151,7 @@ Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (
 | A REST API | `legacy2mcp init --rest-url <url>` |
 | A website or web app | `legacy2mcp init --webpage-url <url>` |
 | A database | `legacy2mcp init --db-dialect <dialect> --db-dsn-env <ENV_VAR>` |
-| An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` (needs `pip install "legacy2mcp[spreadsheet]"` for Excel) |
+| An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` |
 | A Google Sheets spreadsheet | `legacy2mcp init "https://docs.google.com/spreadsheets/d/<id>/edit"` (needs `pip install "legacy2mcp[google-sheets]"`) |
 
 For a codebase, open `legacy2mcp-analysis/report.html`, tick the tools you want (read-only tools are ticked for you), export `selections.json`, then:

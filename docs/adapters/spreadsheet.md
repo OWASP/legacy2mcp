@@ -11,11 +11,18 @@ Everything about the `spreadsheet` adapter on one page. Its code, tests and a sh
 ### One command
 
 ```bash
-pip install "legacy2mcp[spreadsheet]"     # Excel support (openpyxl); CSV needs nothing extra
-legacy2mcp init sales-2026.xlsx --out config.yaml
-# Detected: Spreadsheet (Excel workbook) -- it's an Excel workbook; each sheet becomes a read-only rows tool.
-legacy2mcp inspect --config config.yaml
+uvx legacy2mcp init sales-2026.xlsx       # or: pip install legacy2mcp, then legacy2mcp init sales-2026.xlsx
+# Detected: Spreadsheet (Excel workbook) -- each sheet becomes a read-only rows tool.
+# Wrote config.yaml (spreadsheet adapter, 3 tool source(s) detected).
+# Read-only tools:
+#   - sales_2026_describe  (sheets, columns and row counts)
+#   - sales_2026_orders_rows  (12 rows of 'Orders')
+#   - sales_2026_customers_rows  (5 rows of 'Customers')
 ```
+
+Then paste the client config it prints (Claude Desktop, Cursor, VS Code or Claude Code) and ask
+about the data. `init` writes the file's absolute path into `config.yaml`, so the client can start
+the server from anywhere. Excel and CSV support are both built in: there's no extra to install.
 
 ### By hand
 

@@ -39,6 +39,9 @@ dependencies = [
     "PyYAML>=6.0,<7",
     "requests>=2.31,<3",
     "defusedxml>=0.7.1,<1",
+    # Excel files work out of the box (`legacy2mcp init sales.xlsx`), so the
+    # printed `uvx legacy2mcp run` config can open them. Pure Python.
+    "openpyxl>=3.1,<4",
 ]
 
 [project.optional-dependencies]
@@ -90,8 +93,6 @@ dev = [
     "pyiso8583>=4.0,<5",
     # The file drop adapter's SFTP tests run against paramiko's own server side.
     "paramiko>=5.1,<6",
-    # The spreadsheet adapter's Excel tests write small workbooks with openpyxl.
-    "openpyxl>=3.1,<4",
     "pypdf>=5.0,<7",
     # The TN3270 adapter's tests drive tnz against an in-process host.
     "tnz>=0.6.8,<0.7",
@@ -157,7 +158,8 @@ kafka = ["confluent-kafka>=2.3,<3"]
 msmq = ["pywin32>=306; sys_platform == 'win32'"]
 # Redis adapter client, imported lazily when a Redis tool is called.
 redis = ["redis>=5.0,<9"]
-# Spreadsheet adapter: Excel .xlsx/.xlsm (CSV needs nothing extra).
+# Kept so `pip install "legacy2mcp[spreadsheet]"` from older docs still works;
+# openpyxl is a core dependency now.
 spreadsheet = ["openpyxl>=3.1,<4"]
 pdf = ["pypdf>=5.0,<7"]
 # Google Sheets adapter: signs in with a service account; the Sheets API is

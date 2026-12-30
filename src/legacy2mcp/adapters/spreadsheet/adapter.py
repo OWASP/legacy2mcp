@@ -84,10 +84,8 @@ def read_csv(path: Path, settings: SpreadsheetAdapterSettings) -> list[Sheet]:
 def read_xlsx(path: Path, settings: SpreadsheetAdapterSettings) -> list[Sheet]:
     try:
         import openpyxl
-    except ImportError as exc:  # pragma: no cover - exercised only without the extra
-        raise AdapterError(
-            "Reading Excel files needs openpyxl: pip install 'legacy2mcp[spreadsheet]'."
-        ) from exc
+    except ImportError as exc:  # pragma: no cover - openpyxl is a core dependency
+        raise AdapterError("Reading Excel files needs openpyxl: pip install openpyxl.") from exc
     try:
         # read_only streams rows; data_only gives a formula's cached value, never evaluates it.
         workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
