@@ -105,9 +105,9 @@
 ### Excel → MCP in one command
 
 <p align="center">
-  <img alt="legacy2mcp init sales-2026.xlsx detects an Excel workbook and makes one read-only tool per sheet; an AI agent's MCP call returns the paid orders over 1000, and the call lands in the audit log (40 seconds)" src="demo/legacy2mcp-spreadsheet.gif" width="100%" />
+  <img alt="legacy2mcp init sales-2026.xlsx detects an Excel workbook and lists one read-only tool per sheet; an AI agent's MCP call returns the paid orders over 1000, and the call lands in the audit log (35 seconds)" src="demo/legacy2mcp-spreadsheet.gif" width="100%" />
   <br />
-  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (40 s, 324 KB). Try it: <code>uvx legacy2mcp init your-file.xlsx</code>, then paste the client config it prints.</sub>
+  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (35 s, 410 KB). Try it: <code>uvx legacy2mcp init your-file.xlsx</code>, then paste the client config it prints.</sub>
 </p>
 
 ## ✨ Features

@@ -24,12 +24,12 @@ Outputs:
 
 ## Spreadsheet demo (Excel → MCP)
 
-A 40-second clip: `legacy2mcp init sales-2026.xlsx`, the tools it makes, a real
+A ~30-second clip: `legacy2mcp init sales-2026.xlsx` and the read-only tools it lists, a real
 MCP tool call (`mcp_call.py` starts `legacy2mcp run` and calls the tool over
 stdio, the way an AI agent does), and the audit log line it leaves.
 
 ```bash
-pip install -e ".[dev,spreadsheet]"
+pip install -e ".[dev]"
 python demo/make_sales_workbook.py   # writes demo/sales-2026.xlsx
 vhs demo/spreadsheet.tape            # writes demo/legacy2mcp-spreadsheet.mp4 and .gif
 ```
