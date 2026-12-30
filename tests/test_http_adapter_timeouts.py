@@ -6,7 +6,6 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from requests.exceptions import ConnectionError
 
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.graphql_adapter import GraphQLAdapter
@@ -93,14 +92,7 @@ def stalled_backend():
 
 
 @pytest.mark.parametrize("kind", [
-    pytest.param(
-        "soap",
-        marks=pytest.mark.xfail(
-            strict=True,
-            raises=ConnectionError,
-            reason="SOAP operation_timeout is not set; the bounded fixture closes the silent peer.",
-        ),
-    ),
+    "soap",
     "rest",
     "graphql",
 ])

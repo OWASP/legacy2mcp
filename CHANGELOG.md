@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- SOAP operations now respect the configured timeout after WSDL loading.
+  A timed-out operation raises a clear `AdapterError` without retrying it (#443).
+
 ## [0.15.0] - 2026-12-30
 
 ### Added

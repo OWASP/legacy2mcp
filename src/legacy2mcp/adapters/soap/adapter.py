@@ -40,6 +40,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import zeep
+from requests.exceptions import Timeout as RequestsTimeout
 from zeep.exceptions import Fault, TransportError
 from zeep.helpers import serialize_object
 from zeep.loader import parse_xml
@@ -213,6 +214,7 @@ class SoapAdapter(BaseAdapter):
                 session.cert, session.verify = self.settings.tls.resolve()
 
             transport = Transport(session=session, timeout=self.settings.timeout_seconds)
+            transport.operation_timeout = self.settings.timeout_seconds
             if self._verifies_response_signatures():
                 original_post_xml = transport.post_xml
 
@@ -914,6 +916,8 @@ class SoapAdapter(BaseAdapter):
                 operation_callable = getattr(service_proxy, op_name)
                 result = operation_callable(**arguments)
                 break
+            except RequestsTimeout as exc:
+                raise AdapterError(f"SOAP operation '{op_name}' timed out.") from exc
             except TransportError as exc:
                 if (
                     getattr(exc, "status_code", None) == 401
