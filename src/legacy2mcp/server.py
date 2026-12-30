@@ -32,6 +32,12 @@ from legacy2mcp.capabilities import (
 )
 from legacy2mcp.config import LEGACY_TOKEN_LABEL, AdapterConfig, Legacy2McpConfig
 from legacy2mcp.http_auth import ROLE_STATE_KEY, BearerTokenMiddleware
+from legacy2mcp.security.actions import (
+    CONFIRMATION_TOOL_NAME,
+    ActionRule,
+    ActionSafetyGuard,
+    PreconditionSpec,
+)
 from legacy2mcp.security.audit import AuditLogger, redact_arguments
 from legacy2mcp.security.authorization import ToolPolicy, short_tool_name
 from legacy2mcp.security.validation import ValidationError, validate_arguments
@@ -59,6 +65,14 @@ class Legacy2McpApp:
         self.audit = AuditLogger(
             path=config.security.audit.path, enabled=config.security.audit.enabled
         )
+        actions_cfg = config.security.actions
+        self.action_guard = ActionSafetyGuard(
+            self.audit,
+            dry_run=actions_cfg.dry_run,
+            emergency_stop=actions_cfg.emergency_stop,
+            emergency_stop_file=actions_cfg.emergency_stop_file,
+            timezone_name=actions_cfg.timezone,
+        )
 
         self._adapters: dict[str, BaseAdapter] = {}
         self._tools: dict[str, tuple[BaseAdapter, ToolDefinition]] = {}
@@ -71,6 +85,8 @@ class Legacy2McpApp:
             self._load_adapters()
             self._check_tool_count(require_tools)
             self._register_capabilities_tool()
+            if self.action_guard.has_rules():
+                self._register_confirmation_tool()
         except Exception:
             # Construction failed (duplicate tool, no tools, an adapter
             # that could not connect): don't leak the adapters that did
@@ -98,6 +114,7 @@ class Legacy2McpApp:
             self._adapters[adapter_config.id] = adapter
 
             tool_defs = self._authorized_tools(adapter_config, adapter.discover_tools())
+            tool_defs = self._allowed_action_tools(adapter_config, tool_defs)
             for tool_def in tool_defs:
                 if tool_def.name in self._tools:
                     raise ValueError(
@@ -106,6 +123,7 @@ class Legacy2McpApp:
                     )
                 self._tools[tool_def.name] = (adapter, tool_def)
             self._record_role_rules(adapter_config, tool_defs)
+            self._register_action_rules(adapter_config, tool_defs)
 
             logger.info(
                 "Adapter '%s' (%s) exposed %d tool(s).",
@@ -272,6 +290,110 @@ class Legacy2McpApp:
         self._adapters[adapter.adapter_id] = adapter
         self._tools[tool_def.name] = (adapter, tool_def)
 
+    @staticmethod
+    def _allowed_action_tools(
+        adapter_config: AdapterConfig, tool_defs: list[ToolDefinition]
+    ) -> list[ToolDefinition]:
+        """When `adapter_config.actions` is set, only write tools explicitly
+        declared in that allowlist stay exposed; read tools remain visible."""
+        if adapter_config.actions is None:
+            return tool_defs
+        declared = set(adapter_config.actions)
+        kept: list[ToolDefinition] = []
+        for tool_def in tool_defs:
+            short = short_tool_name(adapter_config.id, tool_def.name)
+            is_write = bool(tool_def.metadata.get("write"))
+            if is_write and short not in declared:
+                logger.info(
+                    "Adapter '%s': undeclared write tool '%s' hidden by actions allowlist.",
+                    adapter_config.id,
+                    short,
+                )
+                continue
+            kept.append(tool_def)
+        return kept
+
+    def _register_action_rules(
+        self, adapter_config: AdapterConfig, tool_defs: list[ToolDefinition]
+    ) -> None:
+        configured = adapter_config.actions or {}
+        for tool_def in tool_defs:
+            short = short_tool_name(adapter_config.id, tool_def.name)
+            cfg = configured.get(short)
+            if cfg is not None:
+                pre = (
+                    PreconditionSpec(
+                        tool=f"{adapter_config.id}_{cfg.precondition.tool}"
+                        if f"{adapter_config.id}_{cfg.precondition.tool}" in self._tools
+                        else cfg.precondition.tool,
+                        field=cfg.precondition.field,
+                        equals=cfg.precondition.equals,
+                    )
+                    if cfg.precondition is not None
+                    else None
+                )
+                self.action_guard.register_rule(
+                    tool_def.name,
+                    ActionRule(
+                        risk=cfg.risk,
+                        confirmation_ttl_seconds=cfg.confirmation_ttl_seconds,
+                        rate_limit=cfg.rate_limit,
+                        rate_limit_window_seconds=cfg.rate_limit_window_seconds,
+                        cooldown_seconds=cfg.cooldown_seconds,
+                        allowed_hours=cfg.allowed_hours,
+                        device_arg=cfg.device_arg,
+                        precondition=pre,
+                        summary_template=cfg.summary_template,
+                    ),
+                )
+            elif tool_def.metadata.get("action_risk") in ("low", "high", "critical"):
+                self.action_guard.register_rule(
+                    tool_def.name,
+                    ActionRule(
+                        risk=tool_def.metadata["action_risk"],
+                        confirmation_ttl_seconds=self.config.security.actions.default_confirmation_ttl_seconds,
+                    ),
+                )
+
+    def _register_confirmation_tool(self) -> None:
+        if CONFIRMATION_TOOL_NAME in self._tools:
+            return
+        adapter, _ = self._tools[META_TOOL_NAME]
+        confirm_def = ToolDefinition(
+            name=CONFIRMATION_TOOL_NAME,
+            description=(
+                "Confirm and execute a previously prepared high- or critical-risk "
+                "physical-world action using its short-lived confirmation token."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "token": {
+                        "type": "string",
+                        "description": "Confirmation token returned by the prepare step.",
+                    }
+                },
+                "required": ["token"],
+                "additionalProperties": False,
+            },
+        )
+        self._tools[CONFIRMATION_TOOL_NAME] = (adapter, confirm_def)
+
+    async def _read_for_precondition(
+        self, read_tool_name: str, read_args: dict[str, Any]
+    ) -> Any:
+        entry = self._tools.get(read_tool_name)
+        if entry is None:
+            raise ValueError(f"Precondition read tool '{read_tool_name}' is not available.")
+        read_adapter, read_def = entry
+        props = (read_def.input_schema or {}).get("properties")
+        filtered = (
+            {k: v for k, v in read_args.items() if k in props}
+            if isinstance(props, dict)
+            else read_args
+        )
+        return await read_adapter.invoke(read_tool_name, filtered)
+
     async def _on_list_tools(self, ctx: Any, params: Any) -> types.ListToolsResult:
         _, role = self._caller(ctx)
         return types.ListToolsResult(
@@ -330,6 +452,28 @@ class Legacy2McpApp:
             if name == META_TOOL_NAME:
                 # Summarizes only the tools this caller's role may see.
                 result = summarize_capabilities(self._visible_tools(role))
+            elif name == CONFIRMATION_TOOL_NAME:
+                pending = self.action_guard.confirm(arguments["token"], identity=identity)
+                target_entry = self._tools.get(pending.tool_name)
+                if target_entry is None or not self._permits(pending.tool_name, role):
+                    raise ValueError(f"Unknown tool: '{pending.tool_name}'")
+                target_adapter, _ = target_entry
+                result = await self.action_guard.execute_guarded(
+                    pending.tool_name,
+                    pending.arguments,
+                    lambda n, a: target_adapter.invoke(n, a),
+                    identity=identity,
+                    confirmed=True,
+                    read_fn=self._read_for_precondition,
+                )
+            elif self.action_guard.get_rule(name) is not None:
+                result = await self.action_guard.execute_guarded(
+                    name,
+                    arguments,
+                    lambda n, a: adapter.invoke(n, a),
+                    identity=identity,
+                    read_fn=self._read_for_precondition,
+                )
             else:
                 result = await adapter.invoke(name, arguments)
         except ValidationError as exc:

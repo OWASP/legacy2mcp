@@ -296,6 +296,7 @@ class AdapterConfig(BaseModel):
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
     authorization: AdapterAuthorizationConfig | None = None
+    actions: dict[str, ActionRuleConfig] | None = None
 
     @model_validator(mode="after")
     def _soap_config_is_valid_at_load(self) -> AdapterConfig:
@@ -459,6 +460,56 @@ class AdapterConfig(BaseModel):
         return ImsAdapterSettings.model_validate(self.config)
 
 
+class ActionPreconditionConfig(BaseModel):
+    model_config = {"extra": "forbid"}
+    tool: str
+    field: str
+    equals: Any
+
+
+_ALLOWED_HOURS_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
+
+
+class ActionRuleConfig(BaseModel):
+    model_config = {"extra": "forbid"}
+    risk: Literal["low", "high", "critical"]
+    confirmation_ttl_seconds: int = Field(default=60, gt=0)
+    rate_limit: int | None = Field(default=None, ge=1)
+    rate_limit_window_seconds: int = Field(default=3600, gt=0)
+    cooldown_seconds: float = Field(default=0.0, ge=0.0)
+    allowed_hours: str | None = None
+    device_arg: str = "device_id"
+    precondition: ActionPreconditionConfig | None = None
+    summary_template: str | None = None
+
+    @field_validator("allowed_hours")
+    @classmethod
+    def _valid_allowed_hours(cls, v: str | None) -> str | None:
+        if v is not None and not _ALLOWED_HOURS_RE.match(v):
+            raise ValueError(f"allowed_hours '{v}' must be HH:MM-HH:MM")
+        return v
+
+
+class ActionsSecurityConfig(BaseModel):
+    model_config = {"extra": "forbid"}
+    dry_run: bool = False
+    emergency_stop: bool = False
+    emergency_stop_file: str | None = None
+    default_confirmation_ttl_seconds: int = Field(default=60, gt=0)
+    timezone: str = "UTC"
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_timezone(cls, v: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(v)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError(f"Unknown timezone '{v}'") from exc
+        return v
+
+
 class AuditConfig(BaseModel):
     enabled: bool = True
     path: str = "./legacy2mcp-audit.log"
@@ -466,6 +517,7 @@ class AuditConfig(BaseModel):
 
 class SecurityConfig(BaseModel):
     audit: AuditConfig = Field(default_factory=AuditConfig)
+    actions: ActionsSecurityConfig = Field(default_factory=ActionsSecurityConfig)
 
 
 class ServerConfig(BaseModel):

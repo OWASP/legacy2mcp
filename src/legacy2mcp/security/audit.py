@@ -114,3 +114,30 @@ class AuditLogger:
                 "timestamp": now,
             }
         )
+
+    def log_action_event(
+        self,
+        action_event: str,
+        tool_name: str,
+        risk: str,
+        *,
+        identity: str = "unknown",
+        device_id: str | None = None,
+        reason: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        """Record a physical-world action safety event with its risk level."""
+        record: dict[str, Any] = {
+            "event": f"action_{action_event}",
+            "tool": tool_name,
+            "risk": risk,
+            "identity": identity,
+            "timestamp": time.time(),
+        }
+        if device_id is not None:
+            record["device_id"] = device_id
+        if reason is not None:
+            record["reason"] = reason
+        if extra:
+            record.update(extra)
+        self._write(record)
