@@ -102,6 +102,14 @@
   <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-one-command-demo.mp4">legacy2mcp-one-command-demo.mp4</a> (33 s, 360 KB)</sub>
 </p>
 
+### Excel → MCP in one command
+
+<p align="center">
+  <img alt="legacy2mcp init sales-2026.xlsx detects an Excel workbook and makes one read-only tool per sheet; an AI agent's MCP call returns the paid orders over 1000, and the call lands in the audit log (40 seconds)" src="demo/legacy2mcp-spreadsheet.gif" width="100%" />
+  <br />
+  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (40 s, 324 KB). Try it: <code>pip install "legacy2mcp[spreadsheet]"</code>, then <code>legacy2mcp init your-file.xlsx</code>.</sub>
+</p>
+
 ## ✨ Features
 
 | ![Executive summary of the analysis report: KPIs, recommended first steps and flow-risk breakdown](assets/report-summary.png) | ![Proposed agent topology: a coordinator, specialist agents per domain, and approval gates in front of write tools](assets/report-topology.png) |
