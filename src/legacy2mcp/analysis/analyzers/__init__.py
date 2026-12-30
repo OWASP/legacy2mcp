@@ -31,6 +31,7 @@ from legacy2mcp.analysis.analyzers.php import analyzer as php
 from legacy2mcp.analysis.analyzers.php.analyzer import PhpAnalyzer
 from legacy2mcp.analysis.analyzers.plsql.analyzer import PLSQLAnalyzer
 from legacy2mcp.analysis.analyzers.python.analyzer import PythonAnalyzer
+from legacy2mcp.analysis.analyzers.rpg.analyzer import RpgAnalyzer
 from legacy2mcp.analysis.analyzers.ruby import analyzer as ruby
 from legacy2mcp.analysis.analyzers.ruby.analyzer import RubyAnalyzer
 from legacy2mcp.analysis.analyzers.scala import analyzer as scala
@@ -43,7 +44,7 @@ from legacy2mcp.analysis.analyzers.vbnet.analyzer import VBnetAnalyzer
 def default_analyzers() -> list[Analyzer]:
     analyzers: list[Analyzer] = [
         PythonAnalyzer(), PLSQLAnalyzer(), TSQLAnalyzer(), CFMLAnalyzer(), AspAnalyzer(), VBnetAnalyzer(),
-        Vb6Analyzer(), AblAnalyzer(),
+        Vb6Analyzer(), AblAnalyzer(), RpgAnalyzer(),
     ]
     if javascript.available():
         analyzers.append(javascript.JavaScriptAnalyzer())
@@ -87,6 +88,7 @@ __all__ = [
     "PerlAnalyzer",
     "PhpAnalyzer",
     "PythonAnalyzer",
+    "RpgAnalyzer",
     "RubyAnalyzer",
     "ScalaAnalyzer",
     "TSQLAnalyzer",
