@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - SOAP operations now respect the configured timeout after WSDL loading.
   A timed-out operation raises a clear `AdapterError` without retrying it (#443).
+- **`analyze` reads the methods of a Flask route from a set** (`methods={"POST"}`),
+  as it does from a list. Such a route was listed as a read-only `GET` with its tool
+  selected. A method named twice, such as `["post", "POST"]`, now gives one tool,
+  not two. Re-run `analyze`, then `generate`.
 
 ## [0.15.0] - 2026-12-30
 

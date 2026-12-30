@@ -513,3 +513,177 @@ def test_operation_names_only_use_allowed_characters_and_stay_unique():
         "get__a_b__2",
         "list_things_all",
     ]
+
+
+# ---------------------------------------------------------------- _resolve_ref edge cases (#535)
+
+
+def test_resolve_ref_follows_chained_refs_and_preserves_outer_siblings():
+    spec = {
+        "components": {
+            "requestBodies": {
+                "Alias": {"$ref": "#/components/requestBodies/Real"},
+                "Real": {
+                    "content": {
+                        "application/json": {
+                            "schema": {"$ref": "#/components/schemas/OrderAlias"},
+                        }
+                    }
+                },
+            },
+            "schemas": {
+                "OrderAlias": {"$ref": "#/components/schemas/Order"},
+                "Order": {
+                    "type": "object",
+                    "required": ["status"],
+                    "properties": {
+                        "status": {"$ref": "#/components/schemas/StatusAlias", "description": "Order status"},
+                    },
+                },
+                "StatusAlias": {"$ref": "#/components/schemas/Status", "description": "Mid status"},
+                "Status": {"type": "string", "enum": ["open", "closed"], "description": "Inner status"},
+            },
+        },
+        "paths": {
+            "/orders": {
+                "post": {
+                    "operationId": "create_order",
+                    "requestBody": {"$ref": "#/components/requestBodies/Alias"},
+                }
+            }
+        },
+    }
+
+    contract = openapi.contract_from_spec(spec, "spec.json")
+    field = contract.operations[0].fields[0]
+    assert (field.name, field.type, field.required, field.enum, field.description) == (
+        "status",
+        "string",
+        True,
+        ["open", "closed"],
+        "Order status",
+    )
+    # Original spec must not be mutated.
+    assert spec["components"]["schemas"]["Status"]["description"] == "Inner status"
+
+
+def test_resolve_ref_decodes_rfc6901_and_percent_encoding_and_list_indices():
+    spec = {
+        "components": {
+            "schemas": {
+                "v1/Order": {"type": "integer"},
+                "a~1b": {"type": "boolean"},
+                "My Schema": {"type": "number"},
+                "a": {"b": {"type": "string"}},
+                "Wrap": {"allOf": [{"type": "string", "enum": ["x", "y"]}]},
+            }
+        }
+    }
+
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/v1~1Order"}) == {"type": "integer"}
+    # RFC 6901 §6: percent-decode before splitting on "/" and unescaping ~1 before ~0.
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/v1%7E1Order"}) == {"type": "integer"}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components%2Fschemas%2FMy%20Schema"}) == {"type": "number"}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/a~01b"}) == {"type": "boolean"}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/My%20Schema"}) == {"type": "number"}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/a%2Fb"}) == {"type": "string"}
+    literal_slash_spec = {"components": {"schemas": {"a/b": {"type": "integer"}}}}
+    assert openapi._resolve_ref(literal_slash_spec, {"$ref": "#/components/schemas/a%2Fb"}) == {}
+    assert openapi._resolve_ref(literal_slash_spec, {"$ref": "#/components/schemas/a~1b"}) == {"type": "integer"}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Wrap/allOf/0"}) == {"type": "string", "enum": ["x", "y"]}
+    # Invalid RFC 6901 list indices (including >4300 digits) must return {}.
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Wrap/allOf/00"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Wrap/allOf/-1"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Wrap/allOf/9"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Wrap/allOf/foo"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Wrap/allOf/\u00b2"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Wrap/allOf/" + ("1" * 5000)}) == {}
+
+
+def test_resolve_ref_combines_structural_siblings_and_ignores_malformed_types():
+    spec = {
+        "components": {
+            "schemas": {
+                "Base": {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
+                },
+                "Comp": {"allOf": [{"$ref": "#/components/schemas/Base"}]},
+            }
+        }
+    }
+
+    def body_fields(body_schema):
+        s = {**spec, "paths": {"/x": {"post": {"requestBody": {"content": {"application/json": {"schema": body_schema}}}}}}}
+        return {f.name: (f.type, f.required) for f in openapi.contract_from_spec(s, "s.json").operations[0].fields}
+
+    # Sibling properties add to target properties instead of replacing them.
+    assert body_fields({"$ref": "#/components/schemas/Base", "properties": {"extra": {"type": "boolean"}}}) == {
+        "id": ("integer", True),
+        "name": ("string", False),
+        "extra": ("boolean", False),
+    }
+    # Sibling required extends target required instead of dropping "id".
+    assert body_fields({"$ref": "#/components/schemas/Base", "required": ["name"]}) == {
+        "id": ("integer", True),
+        "name": ("string", True),
+    }
+    # Sibling allOf appends to target allOf instead of replacing it.
+    assert body_fields(
+        {"$ref": "#/components/schemas/Comp", "allOf": [{"properties": {"e": {"type": "number"}}}]}
+    ) == {"id": ("integer", True), "name": ("string", False), "e": ("number", False)}
+    # Malformed sibling type (e.g. `required: true`) must not crash or drop target fields.
+    assert body_fields({"$ref": "#/components/schemas/Base", "required": True}) == {
+        "id": ("integer", True),
+        "name": ("string", False),
+    }
+    # Overlapping string `required` entries are deduplicated while preserving order.
+    merged_req = openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Base", "required": ["id", "name"]})
+    assert merged_req["required"] == ["id", "name"]
+    # Unhashable malformed entries in `required` do not crash deduplication.
+    unhashable_req = openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Base", "required": [{"bad": 1}]})
+    assert unhashable_req["required"] == ["id", {"bad": 1}]
+
+
+def test_resolve_ref_returns_fresh_dict_without_siblings():
+    spec = {
+        "components": {
+            "schemas": {
+                "Alias": {"$ref": "#/components/schemas/Order"},
+                "Order": {"type": "object", "properties": {"id": {"type": "integer"}}},
+            }
+        }
+    }
+    for ref in ("#/components/schemas/Order", "#/components/schemas/Alias"):
+        out = openapi._resolve_ref(spec, {"$ref": ref})
+        assert out is not spec["components"]["schemas"]["Order"]
+        out["extra"] = True
+        assert "extra" not in spec["components"]["schemas"]["Order"]
+
+
+def test_resolve_ref_handles_cycles_external_and_non_string_refs():
+    spec = {
+        "components": {
+            "schemas": {
+                "Self": {"$ref": "#/components/schemas/Self"},
+                "A": {"$ref": "#/components/schemas/B"},
+                "B": {"$ref": "#/components/schemas/A"},
+                "EncodedA": {"$ref": "#/components/schemas/Encoded%20B"},
+                "Encoded B": {"$ref": "#/components/schemas/EncodedA"},
+                "Scalar": "not-a-dict",
+            }
+        }
+    }
+
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Self"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/A"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/EncodedA"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Missing"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#/components/schemas/Scalar"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "other.yaml#/Limit"}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": 123}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": ["#/components/schemas/Self"]}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": None}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": ""}) == {}
+    assert openapi._resolve_ref(spec, {"$ref": "#"}) == {}
