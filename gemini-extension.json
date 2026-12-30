@@ -1,6 +1,6 @@
 {
   "name": "legacy2mcp",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Turn a codebase, SOAP/WSDL service, REST API, database or website into a safe, typed, audit-logged MCP server. Read-only by default, every call audit-logged.",
   "contextFileName": "GEMINI.md"
 }

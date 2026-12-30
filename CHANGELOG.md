@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-30
+
 ### Added
 - **PDF adapter (`type: pdf`)** (#518, #536). A folder of PDFs, or one file,
   becomes read-only tools to list the documents, read a range of pages and
@@ -59,6 +61,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **z/OS Connect guide** (#128): `docs/connecting/zos-connect.md` covers reaching
   CICS and IMS programs through their OpenAPI 2 or 3 documents, authentication, and
   reviewing `POST` inquiries. Tested with synthetic documents, not a live server.
+- **GraphQL adapter: `schema_sdl` for enum and input object variables** (#553).
+  Declare inline GraphQL `enum` and `input` definitions under
+  `adapters[].config.schema_sdl` to compile them into strict JSON Schema
+  (`enum` values, `additionalProperties: false`, and `required` for non-null
+  fields without defaults) without requiring introspection. Non-`enum`/`input`
+  definitions, duplicates, scalar collisions, missing types, recursive input
+  cycles, and oversized/over-deep expansions are rejected at config load.
 
 ### Fixed
 - **Named parameters in `db` queries respect each dialect's quoting** (#555,
@@ -101,13 +110,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `__tablename__` gets Flask-SQLAlchemy's default table name (`OrderItem` is
   `order_item`). A Flask app with these models now gets a `db` config, as the same
   app written with plain `Column` already did.
-- **GraphQL adapter: `schema_sdl` for enum and input object variables** (#553).
-  Declare inline GraphQL `enum` and `input` definitions under
-  `adapters[].config.schema_sdl` to compile them into strict JSON Schema
-  (`enum` values, `additionalProperties: false`, and `required` for non-null
-  fields without defaults) without requiring introspection. Non-`enum`/`input`
-  definitions, duplicates, scalar collisions, missing types, recursive input
-  cycles, and oversized/over-deep expansions are rejected at config load.
 - **`analyze` sees raw SQL in more JavaScript and TypeScript libraries.** A
   `DELETE` run through `db.exec()` (better-sqlite3, sqlite3), `sequelize.query()`,
   TypeORM's `dataSource.query()`, `knex.raw()`, pg-promise's `db.none()`, a
