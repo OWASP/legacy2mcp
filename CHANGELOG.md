@@ -43,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   a 401 fetches a new token and retries the call once.
 
 ### Fixed
+- **The Docker image starts on its own.** Its default config pointed at the SOAP
+  demo's WSDL, which only exists under `examples/soap/docker-compose.yml`, so
+  `docker run -i` exited before answering MCP `initialize` (and registry builds
+  such as Glama's failed). The default is now a read-only server over the
+  bundled CSV; set `CONFIG_PATH` to serve your own config.
 - **OpenAPI `$ref`s are followed fully** (#535, #539). Chained refs, RFC 6901
   escapes (`~0`, `~1`, percent-encoding), refs into lists and keywords written
   next to a `$ref` (OpenAPI 3.1) now resolve, so request bodies that pointed at

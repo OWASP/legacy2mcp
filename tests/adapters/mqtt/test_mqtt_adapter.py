@@ -221,6 +221,11 @@ async def test_publish_sends_the_arguments_as_json_and_waits_for_puback(broker):
 async def test_publish_with_retain_sets_the_retained_value(broker):
     adapter = _adapter(allow_write_operations=True)
     await adapter.invoke("plant_publish_mode", {})
+    # QoS 0: invoke returns once the packet is written, before the broker's
+    # thread has stored it, so wait for the broker rather than racing it.
+    deadline = time.monotonic() + 2
+    while "plant/boiler/1/mode" not in broker.retained and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert broker.retained["plant/boiler/1/mode"] == b"{}"
 
 
