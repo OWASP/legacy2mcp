@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import unquote
 
 from legacy2mcp.discovery.contract import ContractError, ContractField, ContractOperation, LegacyInterfaceContract
 from legacy2mcp.discovery.heuristics import looks_like_write
@@ -75,23 +76,78 @@ def _unique_name(name: str, used_names: set[str]) -> str:
     return unique
 
 
+def _lookup_json_pointer(doc: dict, tokens: tuple[str, ...]) -> Any:
+    node: Any = doc
+    for token in tokens:
+        if isinstance(node, dict):
+            if token not in node:
+                return None
+            node = node[token]
+        elif isinstance(node, list):
+            # RFC 6901 array index: "0" or ASCII non-zero digits without leading zeros.
+            if not (token == "0" or (token.isascii() and token.isdigit() and not token.startswith("0"))):
+                return None
+            if len(token) > len(str(len(node))) or int(token) >= len(node):
+                return None
+            node = node[int(token)]
+        else:
+            return None
+    return node
+
+
+def _merge_ref_siblings(target: dict, siblings: dict) -> dict:
+    """Keywords beside a `$ref` add to its target: `properties`, `required`
+    and `allOf` are combined, anything else (`description`, ...) overrides."""
+    merged = {**target, **siblings}
+    for key, kind in (("properties", dict), ("required", list), ("allOf", list)):
+        if key not in siblings:
+            continue
+        old, new = target.get(key), siblings[key]
+        if not isinstance(new, kind):  # malformed, e.g. `required: true`
+            merged.pop(key)
+            if key in target:
+                merged[key] = old
+        elif isinstance(old, kind):
+            if kind is dict:
+                merged[key] = {**old, **new}
+            elif key == "required":
+                combined = [*old, *new]
+                merged[key] = list(dict.fromkeys(combined)) if all(isinstance(item, str) for item in combined) else combined
+            else:
+                merged[key] = [*old, *new]
+    return merged
+
+
 def _resolve_ref(spec: dict, schema: dict | None) -> dict:
-    """Request bodies very commonly point at a shared `#/components/...`
-    schema (e.g. Swagger Petstore's `addPet`) rather than inlining their
-    properties -- resolve that one level of indirection so those fields
-    aren't silently dropped. Only local (`#/...`) refs are handled; an
-    external ref falls back to an empty schema, same as no schema at all."""
+    """Resolve local `#/...` JSON Pointer `$ref` chains (RFC 6901), guarding
+    against cycles and merging outer sibling keywords (OpenAPI 3.1) into a
+    fresh dict without mutating `spec`. Non-string, external, missing, cyclic,
+    or non-object targets fall back to `{}`."""
     if not isinstance(schema, dict):
         return {}
-    ref = schema.get("$ref")
-    if not ref or not ref.startswith("#/"):
-        return schema
-    node: Any = spec
-    for part in ref[2:].split("/"):
-        if not isinstance(node, dict):
+    current: Any = schema
+    seen: set[tuple[str, ...]] = set()
+    layers: list[dict[str, Any]] = []
+    while "$ref" in current:
+        ref = current.get("$ref")
+        if not isinstance(ref, str) or not ref.startswith("#/"):
             return {}
-        node = node.get(part, {})
-    return node if isinstance(node, dict) else {}
+        # RFC 6901 §6: percent-decode the fragment before splitting on "/" and unescaping ~1 / ~0.
+        tokens = tuple(part.replace("~1", "/").replace("~0", "~") for part in unquote(ref[2:]).split("/"))
+        if tokens in seen:
+            return {}
+        seen.add(tokens)
+        layers.append({key: value for key, value in current.items() if key != "$ref"})
+        target = _lookup_json_pointer(spec, tokens)
+        if not isinstance(target, dict):
+            return {}
+        current = target
+    merged_any = False
+    for layer in reversed(layers):
+        if layer:
+            current = _merge_ref_siblings(current, layer)
+            merged_any = True
+    return current if merged_any or not seen else dict(current)
 
 
 def _resolve_schema(spec: dict, schema: dict | None, seen: tuple[str, ...] = ()) -> dict:

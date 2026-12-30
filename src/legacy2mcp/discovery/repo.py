@@ -83,13 +83,16 @@ def clone(url: str, token_env: str | None = None) -> Path:
     _check_url(url)
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     token = None
+    basic_credential = None
     if token_env:
         token = os.environ.get(token_env)
         if token is None:
             raise RepoError(
                 f"Environment variable '{token_env}' is not set (required for the GitHub token)."
             )
-        env.update(_token_env(url, token))
+        token_config = _token_env(url, token)
+        basic_credential = token_config["GIT_CONFIG_VALUE_0"].removeprefix("Authorization: Basic ")
+        env.update(token_config)
 
     dest = Path(tempfile.mkdtemp(prefix="legacy2mcp-init-"))
     try:
@@ -114,6 +117,8 @@ def clone(url: str, token_env: str | None = None) -> Path:
     except subprocess.CalledProcessError as exc:
         cleanup(dest)
         stderr = exc.stderr or ""
+        if basic_credential:
+            stderr = stderr.replace(basic_credential, "***")
         if token:  # belt and braces: git shouldn't print the header, but never echo it
             stderr = stderr.replace(token, "***")
         shown = strip_url_userinfo(url)

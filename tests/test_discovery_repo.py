@@ -97,6 +97,13 @@ def test_clone_error_never_echoes_the_token_or_url_credentials(monkeypatch):
         repo.clone("https://github.com/OWASP/private", token_env="GH_TOKEN_TEST")
     assert "ghp_secret123" not in str(info.value)
 
+    b64 = base64.b64encode(b"x-access-token:ghp_secret123").decode()
+    _capture(monkeypatch, fail_with=f"fatal: header was Authorization: Basic {b64}")
+    with pytest.raises(RepoError) as info:
+        repo.clone("https://github.com/OWASP/private", token_env="GH_TOKEN_TEST")
+    assert b64 not in str(info.value)
+    assert "***" in str(info.value)
+
     _capture(monkeypatch, fail_with="fatal: could not read from 'https://me:pw@example.com/r'")
     with pytest.raises(RepoError) as info:
         repo.clone("https://me:pw@example.com/r")

@@ -20,6 +20,21 @@ from html.parser import HTMLParser
 
 _SKIPPED_TEXT_TAGS = {"script", "style", "noscript", "template"}
 
+# Tags that render as their own block (or, for <br>/<hr>, a break), so the
+# text on either side is separate even when the markup carries no
+# whitespace between them -- "<h1>Orders</h1><p>3 open</p>" in minified
+# HTML is "Orders 3 open", not "Orders3 open". Inline tags (<b>, <a>, ...)
+# are deliberately absent: "Hel<b>lo</b>" and "Hello <b>world</b>!" must
+# stay exactly as written.
+_BLOCK_TAGS = {
+    "address", "article", "aside", "blockquote", "br", "caption", "dd",
+    "details", "dialog", "div", "dl", "dt", "fieldset", "figcaption",
+    "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
+    "header", "hgroup", "hr", "legend", "li", "main", "menu", "nav", "ol",
+    "optgroup", "option", "p", "pre", "search", "section", "summary",
+    "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
+}
+
 
 class _TextExtractor(HTMLParser):
     def __init__(self) -> None:
@@ -34,12 +49,22 @@ class _TextExtractor(HTMLParser):
             self._skip_depth += 1
         elif tag == "title":
             self._in_title = True
+        if tag in _BLOCK_TAGS:
+            self._add_separator()
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _SKIPPED_TEXT_TAGS and self._skip_depth > 0:
             self._skip_depth -= 1
         elif tag == "title":
             self._in_title = False
+        if tag in _BLOCK_TAGS:
+            self._add_separator()
+
+    def _add_separator(self) -> None:
+        # A space the whitespace collapsing in `text` normalises away
+        # wherever the markup already had whitespace of its own.
+        if self._skip_depth == 0 and not self._in_title:
+            self._text_chunks.append(" ")
 
     def handle_data(self, data: str) -> None:
         if self._in_title:

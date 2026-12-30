@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import argparse
 import json
 import math
@@ -139,7 +140,8 @@ def test_oauth2_bearer_auth_token_caching_and_refresh(monkeypatch):
 
     call_count = 0
 
-    def mock_post(url, data, timeout):
+    def mock_post(url, data, timeout, allow_redirects=True):
+        assert allow_redirects is False
         nonlocal call_count
         call_count += 1
         assert data["grant_type"] == "client_credentials"
@@ -205,6 +207,63 @@ def test_oauth2_bearer_auth_error_handling(monkeypatch):
         auth = OAuth2BearerAuth(auth_config)
         with pytest.raises(AdapterError, match="missing 'access_token'"):
             auth.get_token()
+
+
+@pytest.mark.parametrize("redirect_status", [307, 308])
+def test_oauth2_bearer_auth_does_not_forward_credentials_on_redirect(
+    monkeypatch, redirect_status
+):
+    monkeypatch.setenv("SOAP_SECRET", "super-secret-value")
+
+    redirect_requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.path == "/token":
+                self.send_response(redirect_status)
+                self.send_header(
+                    "Location",
+                    f"http://127.0.0.1:{self.server.server_port}/capture",
+                )
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            elif self.path == "/capture":
+                content_length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(content_length)
+                redirect_requests.append(body)
+
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"access_token": "leaked-token"}')
+            else:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        auth_config = OAuth2AuthConfig(
+            token_url=f"http://127.0.0.1:{server.server_port}/token",
+            client_id="client-1",
+            client_secret_env="SOAP_SECRET",
+        )
+        auth = OAuth2BearerAuth(auth_config)
+
+        with pytest.raises(AdapterError, match="redirect"):
+            auth.get_token()
+
+        assert redirect_requests == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def test_oauth2_bearer_auth_expires_in_resilience(monkeypatch):
