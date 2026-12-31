@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   identity and a `reason` (`role` or `not_served`), without the arguments. The
   caller still gets the same `Unknown tool` answer.
 
+### Changed
+- **`init` lists the tools it serves for any config that can connect as-is**, not only
+  for spreadsheets. `legacy2mcp init MY_DB` (an env var holding a connection string)
+  now ends with the read-only tools and "paste the client config", so one command does
+  the job; `inspect` stays for the full schemas. If the tools can't be listed, `init`
+  points at `inspect` as before.
+
 ### Fixed
 - **`analyze` reports a query that moves a sequence as a write**: `NEXT VALUE FOR`,
   Oracle's `NEXTVAL`, PostgreSQL's `nextval()` and `setval()`, and Firebird's `GEN_ID()`

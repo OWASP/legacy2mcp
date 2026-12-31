@@ -96,11 +96,7 @@
 
 ## 🔌 See legacy2mcp in action
 
-<p align="center">
-  <img alt="One legacy2mcp init command against openIMIS insurance data in Postgres, then questions answered from the live MCP server (33 seconds)" src="assets/demo.gif" width="100%" />
-  <br />
-  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-one-command-demo.mp4">legacy2mcp-one-command-demo.mp4</a> (33 s, 360 KB)</sub>
-</p>
+One command does the job: give `legacy2mcp init` a file, a URL or the name of an env var, and it works out what it is and lists the read-only tools it serves.
 
 ### Excel → MCP in one command
 
@@ -110,11 +106,19 @@
   <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (35 s, 410 KB). Try it: <code>uvx legacy2mcp init your-file.xlsx</code>, then paste the client config it prints.</sub>
 </p>
 
+### Database → MCP in one command
+
+<p align="center">
+  <img alt="legacy2mcp init INSURANCE_DB detects a Postgres connection string in that env var and lists one read-only tool per table; an AI agent's MCP call returns the claims, and the call lands in the audit log (34 seconds)" src="demo/legacy2mcp-database.gif" width="100%" />
+  <br />
+  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-database.mp4">legacy2mcp-database.mp4</a> (34 s, 400 KB). Try it: put the connection string in an env var, then <code>uvx legacy2mcp init YOUR_DB_ENV_VAR</code>. The value is never printed or written to the config.</sub>
+</p>
+
 ## ✨ Features
 
 | ![Executive summary of the analysis report: KPIs, recommended first steps and flow-risk breakdown](assets/report-summary.png) | ![Proposed agent topology: a coordinator, specialist agents per domain, and approval gates in front of write tools](assets/report-topology.png) |
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| ![One command: legacy2mcp init against a Postgres database](assets/demo-command.png) | ![Then ask: an answer served from the live MCP server](assets/demo-answer.png) |
+| ![One command: legacy2mcp init INSURANCE_DB detects Postgres and lists the tools it serves](assets/demo-command.png) | ![Then an AI agent calls a tool: rows served from the live database, audit-logged](assets/demo-answer.png) |
 
 # Intro
 

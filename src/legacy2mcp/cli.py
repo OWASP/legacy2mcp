@@ -1218,13 +1218,15 @@ def _cmd_init(args: argparse.Namespace) -> None:
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
-    if spreadsheet_tools:
-        print("Read-only tools:", file=sys.stderr)
-        for line in spreadsheet_tools:
+    tool_lines = spreadsheet_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
+    if tool_lines:
+        all_reads = not any(line.endswith("(write)") for line in tool_lines)
+        print("Read-only tools:" if all_reads else "Tools it serves:", file=sys.stderr)
+        for line in tool_lines:
             print(f"  - {line}", file=sys.stderr)
     if todos:
         print(f"{len(todos)} TODO(s) left in the file -- review before running.", file=sys.stderr)
-    if spreadsheet_tools:
+    if tool_lines:
         print("Next: paste the client config below into your MCP client, and ask about the data.", file=sys.stderr)
     else:
         print(f"Next: legacy2mcp inspect --config {out_path}", file=sys.stderr)
@@ -1233,6 +1235,38 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
     if interactive and not args.no_chat:
         _maybe_launch_chat(config, out_path)
+
+
+_MAX_LISTED_TOOLS = 12
+
+
+def _served_tool_lines(out_path) -> list[str]:
+    """What `init` prints after writing a config that can connect as-is: the
+    tools the server would serve, the way `inspect` discovers them, so nobody
+    needs a second command to see them. Empty when discovery fails for any
+    reason -- `init` then points at `inspect` as before."""
+    try:
+        app = Legacy2McpApp(load_config(out_path), require_tools=False)
+    except Exception:  # noqa: BLE001 -- a hint only; init has already succeeded
+        return []
+    try:
+        lines = []
+        for _, tool_def in app._tools.values():
+            if tool_def.metadata.get("_meta_tool"):
+                continue
+            side_effect = tool_def.metadata.get("side_effect", "read")
+            summary = (tool_def.description or "").strip().split(". ")[0].rstrip(".")
+            summary = re.sub(r"\s*\(adapter: [^)]*\)$", "", summary)
+            if len(summary) > 60:
+                summary = summary[:57].rstrip() + "..."
+            label = "write" if side_effect != "read" else summary
+            lines.append(f"{tool_def.name}  ({label})" if label else tool_def.name)
+    finally:
+        app.close()
+    if len(lines) > _MAX_LISTED_TOOLS:
+        more = len(lines) - _MAX_LISTED_TOOLS
+        lines = lines[:_MAX_LISTED_TOOLS] + [f"... and {more} more (legacy2mcp inspect --config {out_path})"]
+    return lines
 
 
 def _config_is_runnable(config: dict) -> bool:

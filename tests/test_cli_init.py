@@ -451,3 +451,44 @@ def test_init_from_db_proc_contract_writes_config_and_html_report(tmp_path, monk
     assert "get_total" in html
     assert "read-only" in html
     assert "No tables" not in html
+
+
+def test_init_from_a_live_database_lists_the_tools_it_serves(tmp_path, monkeypatch, capsys):
+    # One command: a config that can connect as-is lists its tools, so there's
+    # no separate `inspect` step before pasting the client config.
+    from tests.sqlite_dialect import SqliteTestDialect
+
+    monkeypatch.setattr("legacy2mcp.discovery.dbtables.build_dialect", lambda name: SqliteTestDialect())
+    monkeypatch.setattr("legacy2mcp.adapters.db.adapter.build_dialect", lambda *a, **k: SqliteTestDialect())
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    monkeypatch.setenv("LEGACY_SALES_DSN", _legacy_db(tmp_path))
+
+    out_path = tmp_path / "config.yaml"
+    _cmd_init(_args(db_dialect="postgres", db_dsn_env="LEGACY_SALES_DSN", out=str(out_path)))
+
+    err = capsys.readouterr().err
+    assert "Read-only tools:\n  - legacy_select_customers  (Read rows from table 'customers')\n" in err
+    assert "  - legacy_select_orders  (Read rows from table 'orders')\n" in err
+    assert "describe_capabilities" not in err
+    assert "Next: paste the client config below" in err
+    assert "Next: legacy2mcp inspect" not in err
+
+
+def test_init_points_at_inspect_when_the_tools_cannot_be_listed(tmp_path, monkeypatch, capsys):
+    from tests.sqlite_dialect import SqliteTestDialect
+
+    monkeypatch.setattr("legacy2mcp.discovery.dbtables.build_dialect", lambda name: SqliteTestDialect())
+
+    def no_connection(*args, **kwargs):
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr("legacy2mcp.adapters.db.adapter.build_dialect", no_connection)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    monkeypatch.setenv("LEGACY_SALES_DSN", _legacy_db(tmp_path))
+
+    out_path = tmp_path / "config.yaml"
+    _cmd_init(_args(db_dialect="postgres", db_dsn_env="LEGACY_SALES_DSN", out=str(out_path)))
+
+    err = capsys.readouterr().err
+    assert "Read-only tools:" not in err
+    assert f"Next: legacy2mcp inspect --config {out_path}" in err
