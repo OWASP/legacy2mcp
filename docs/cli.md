@@ -71,6 +71,9 @@ FHIR servers use a CapabilityStatement rather than OpenAPI by default. See
 [Connect a FHIR server](connecting/fhir.md) for a tested HAPI FHIR R4 example,
 the current discovery limitation, and a small read-only endpoint allowlist.
 
+For free, keyless ICD-10-CM, LOINC, and RxNorm medical-code lookups via US NLM
+APIs, see [Look up ICD-10-CM, LOINC, and RxNorm codes](connecting/medical-terminology.md).
+
 For MuleSoft APIs, see [Connect a MuleSoft API](connecting/mulesoft.md) for
 the OpenAPI discovery workflow, RAML limitations, and tested-system details.
 
