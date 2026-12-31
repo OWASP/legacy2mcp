@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-31
+
 ### Added
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
   (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
