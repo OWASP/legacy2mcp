@@ -12,7 +12,7 @@ MySQL / Snowflake and are isolated here so db_adapter.py stays dialect-agnostic:
      translates that to whatever its driver actually accepts
      (psycopg, PyMySQL and the Snowflake connector: %(name)s with a
      dict; oracledb and sqlite3: :name with a dict natively; pyodbc: positional `?` with an ordered
-     list, since ODBC has no named-parameter support).
+     list, since ODBC has no named-parameter support; hdbcli: positional `?` too).
 
 db_adapter.py builds all SQL (SELECT/INSERT for allowlisted tables,
 plus the config-supplied named queries) using only `:name` tokens, so
@@ -287,7 +287,7 @@ class DbDialect(ABC):
 
     def __init__(self, allow_writes: bool = False):
         # The adapter's allow_write_operations, for a dialect that can open
-        # its database read-only (SQLite's file, MySQL's session). The other
+        # its database read-only (SQLite's file, a MySQL or HANA session). The other
         # dialects have no such switch at connect time and don't read it.
         self.allow_writes = allow_writes
 
@@ -2105,6 +2105,46 @@ def _sqlanywhere_connect_args(dsn: str) -> dict[str, str]:
     return kwargs
 
 
+_HANA_DSN_OPTIONS = ("databaseName", "encrypt", "sslValidateCertificate", "sslTrustStore")
+
+
+def _hana_connect_args(dsn: str) -> dict[str, Any]:
+    from urllib.parse import parse_qsl, unquote, urlsplit
+
+    url = urlsplit(dsn)
+    if url.scheme != "hana":
+        raise ValueError("A SAP HANA DSN is a URL starting with hana://.")
+    try:
+        port = url.port
+    except ValueError:
+        raise ValueError("The SAP HANA DSN's port is not a valid port number.") from None
+    if not url.hostname or port is None:
+        raise ValueError("A SAP HANA DSN needs a host and a port.")
+    if not url.username or url.password is None:
+        raise ValueError("A SAP HANA DSN needs a user and a password.")
+    kwargs: dict[str, Any] = {
+        "address": url.hostname,
+        "port": port,
+        "user": unquote(url.username),
+        "password": unquote(url.password),
+    }
+    for key, value in parse_qsl(url.query, keep_blank_values=True):
+        if key not in _HANA_DSN_OPTIONS:
+            raise ValueError(
+                f"Unknown option '{key}' in the SAP HANA DSN; it takes {', '.join(_HANA_DSN_OPTIONS)}."
+            )
+        kwargs[key] = value
+    return kwargs
+
+
+def _hana_value(value: Any) -> Any:
+    if hasattr(value, "read"):
+        value = value.read()
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).hex()
+    return value
+
+
 def _pg_escape_percent(text: str) -> str:
     return text.replace("%", "%%")
 
@@ -2473,6 +2513,101 @@ class InformixDialect(DbDialect):
         return self._rows_from_cursor(cur)
 
 
+_HANA_COLUMNS = (
+    "SELECT COLUMN_NAME, DATA_TYPE_NAME, IS_NULLABLE, DEFAULT_VALUE, GENERATION_TYPE "
+    "FROM ("
+    "SELECT SCHEMA_NAME, TABLE_NAME, COLUMN_NAME, POSITION, DATA_TYPE_NAME, "
+    "IS_NULLABLE, DEFAULT_VALUE, GENERATION_TYPE FROM SYS.TABLE_COLUMNS "
+    "UNION ALL "
+    "SELECT SCHEMA_NAME, VIEW_NAME AS TABLE_NAME, COLUMN_NAME, POSITION, DATA_TYPE_NAME, "
+    "IS_NULLABLE, DEFAULT_VALUE, GENERATION_TYPE FROM SYS.VIEW_COLUMNS"
+    ") AS C "
+    "WHERE SCHEMA_NAME = COALESCE(CAST(? AS NVARCHAR(256)), CURRENT_SCHEMA) "
+    "AND TABLE_NAME = ? "
+    "ORDER BY POSITION"
+)
+
+
+class HanaDialect(DbDialect):
+    name = "hana"
+
+    def connect(self, dsn: str, timeout_seconds: float) -> Any:
+        from hdbcli import dbapi
+
+        milliseconds = max(1, int(timeout_seconds * 1000))
+        conn = dbapi.connect(
+            **_hana_connect_args(dsn),
+            connectTimeout=milliseconds,
+            communicationTimeout=milliseconds,
+        )
+        conn.setautocommit(False)
+        if not self.allow_writes:
+            conn.cursor().execute("SET TRANSACTION READ ONLY")
+        return conn
+
+    def is_closed(self, conn: Any) -> bool:
+        return not conn.isconnected()
+
+    def list_tables(self, conn: Any, db_schema: str | None) -> list[str]:
+        sql = (
+            "SELECT TABLE_NAME FROM SYS.TABLES "
+            "WHERE SCHEMA_NAME = COALESCE(CAST(? AS NVARCHAR(256)), CURRENT_SCHEMA) "
+            "AND IS_USER_DEFINED_TYPE = 'FALSE' AND IS_TEMPORARY = 'FALSE' "
+            "ORDER BY TABLE_NAME"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return [r[0] for r in cur.fetchall()]
+
+    def introspect_columns(self, conn: Any, table: str, db_schema: str | None) -> list[ColumnInfo]:
+        cur = conn.cursor()
+        cur.execute(_HANA_COLUMNS, (db_schema, table))
+        columns = cur.fetchall()
+        cur.execute(
+            "SELECT COLUMN_NAME FROM SYS.CONSTRAINTS "
+            "WHERE SCHEMA_NAME = COALESCE(CAST(? AS NVARCHAR(256)), CURRENT_SCHEMA) "
+            "AND TABLE_NAME = ? AND IS_PRIMARY_KEY = 'TRUE'",
+            (db_schema, table),
+        )
+        key_columns = {r[0] for r in cur.fetchall()}
+        return [
+            ColumnInfo(
+                name=name,
+                sql_type=sql_type,
+                nullable=(nullable == "TRUE"),
+                has_default=default is not None or generation is not None,
+                primary_key=name in key_columns,
+            )
+            for name, sql_type, nullable, default, generation in columns
+        ]
+
+    def introspect_stored_procedures(self, conn: Any, db_schema: str | None) -> list[ProcedureInfo]:
+        sql = (
+            "SELECT r.PROCEDURE_NAME, 'PROCEDURE', p.PARAMETER_NAME, p.DATA_TYPE_NAME, p.PARAMETER_TYPE "
+            "FROM SYS.PROCEDURES r "
+            "LEFT JOIN SYS.PROCEDURE_PARAMETERS p "
+            "ON p.SCHEMA_NAME = r.SCHEMA_NAME AND p.PROCEDURE_NAME = r.PROCEDURE_NAME "
+            "WHERE r.SCHEMA_NAME = COALESCE(CAST(? AS NVARCHAR(256)), CURRENT_SCHEMA) "
+            "ORDER BY r.PROCEDURE_NAME, p.POSITION"
+        )
+        cur = conn.cursor()
+        cur.execute(sql, (db_schema,))
+        return self._group_procedure_rows(cur.fetchall(), kind_of=lambda _: "procedure")
+
+    def limit_select(self, sql: str, row_limit: int) -> str:
+        return _select_with_suffix(sql, "LIMIT {n}", row_limit)
+
+    def execute_named(self, conn: Any, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
+        return self._execute_positional(conn, sql, params)
+
+    def _rows_from_cursor(self, cursor: Any) -> list[dict[str, Any]]:
+        rows = super()._rows_from_cursor(cursor)
+        for row in rows:
+            for column, value in row.items():
+                row[column] = _hana_value(value)
+        return rows
+
+
 _DIALECTS: dict[str, type[DbDialect]] = {
     "postgres": PostgresDialect,
     "mssql": SqlServerDialect,
@@ -2488,6 +2623,7 @@ _DIALECTS: dict[str, type[DbDialect]] = {
     "openedge": OpenEdgeDialect,
     "sybase": SybaseAseDialect,
     "informix": InformixDialect,
+    "hana": HanaDialect,
 }
 
 

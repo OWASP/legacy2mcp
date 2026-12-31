@@ -91,7 +91,7 @@ access token, and a tested read-only allowlist.
 For the ERP products, see [Connect Business Central / NAV and Finance & Operations / AX](connecting/dynamics-erp.md) for local-fixture-tested configurations and a live-tenant checklist.
 
 A live database has a flag of its own (no menu entry): `--db-dialect`
-(`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, `informix`, or `snowflake`) with `--db-dsn-env`, the environment
+(`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, `informix`, `snowflake`, or `hana`) with `--db-dsn-env`, the environment
 variable that holds the DSN -- see
 [A live database](#a-live-database---db-dialect) below.
 

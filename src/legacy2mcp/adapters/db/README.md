@@ -17,6 +17,7 @@ Read-only by default: anything that can change the backend stays hidden unless t
 In [`tests/adapters/db/`](../../../../tests/adapters/db/):
 
 - [`test_db_adapter.py`](../../../../tests/adapters/db/test_db_adapter.py)
+- [`test_db_dialect_hana_live.py`](../../../../tests/adapters/db/test_db_dialect_hana_live.py)
 - [`test_db_dialect_mysql_live.py`](../../../../tests/adapters/db/test_db_dialect_mysql_live.py)
 - [`test_db_dialect_sqlite.py`](../../../../tests/adapters/db/test_db_dialect_sqlite.py)
 - [`test_db_dialects.py`](../../../../tests/adapters/db/test_db_dialects.py)
@@ -35,6 +36,7 @@ In [`tests/adapters/db/`](../../../../tests/adapters/db/):
 - [`examples/db2/`](../../../../examples/db2/)
 - [`examples/access/`](../../../../examples/access/)
 - [`examples/firebird/`](../../../../examples/firebird/)
+- [`examples/hana/`](../../../../examples/hana/)
 - [`examples/informix/`](../../../../examples/informix/)
 - [`examples/snowflake/`](../../../../examples/snowflake/)
 - [`examples/sqlanywhere/`](../../../../examples/sqlanywhere/)

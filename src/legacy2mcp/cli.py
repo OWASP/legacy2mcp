@@ -477,7 +477,7 @@ def _cmd_discover(args: argparse.Namespace) -> None:
             source_label = args.html_file
         elif args.stored_procs:
             if not args.db_dialect:
-                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,teradata,firebird,sqlanywhere,sybase,snowflake}.", file=sys.stderr)
+                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,teradata,firebird,sqlanywhere,sybase,snowflake,hana}.", file=sys.stderr)
                 sys.exit(1)
             dsn = os.environ.get(args.db_dsn_env or "")
             if dsn is None:
@@ -1370,7 +1370,7 @@ def main(argv: list[str] | None = None) -> None:
         "--max-depth", type=int, default=None, help="Max link depth to follow for --webpage-url (default: 2)."
     )
     discover_parser.add_argument(
-        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2", "teradata", "firebird", "sqlanywhere", "sybase", "snowflake"], help="Required with --stored-procs."
+        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2", "teradata", "firebird", "sqlanywhere", "sybase", "snowflake", "hana"], help="Required with --stored-procs."
     )
     discover_parser.add_argument(
         "--db-dsn-env", help="Env var holding the DB connection string (required with --stored-procs)."
@@ -1592,6 +1592,7 @@ def main(argv: list[str] | None = None) -> None:
             "sybase",
             "informix",
             "snowflake",
+            "hana",
         ],
         help=(
             "A live database: read its tables and columns from the system catalog and write a "
@@ -1627,7 +1628,7 @@ def main(argv: list[str] | None = None) -> None:
         "--db-schema",
         help=(
             "Schema/owner to read (--db-dialect only; default: public / dbo / your own / "
-            "main / the DSN's database / CURRENT SCHEMA / PUB / the session's DATABASE / the table owner USER for Informix / the DSN's or session's schema for Snowflake; Firebird has no schemas)."
+            "main / the DSN's database / CURRENT SCHEMA (Db2, HANA) / PUB / the session's DATABASE / the table owner USER for Informix / the DSN's or session's schema for Snowflake; Firebird has no schemas)."
         ),
     )
     init_parser.add_argument(

@@ -9,7 +9,7 @@ Everything about the `db` adapter on one page. Its code, tests and a short overv
 ### Point it at your own database
 
 ```bash
-pip install "legacy2mcp[db-postgres]"   # or db-access / db-mssql / db-oracle / db-mysql / db-db2 / db-teradata / db-firebird / db-sqlanywhere / db-openedge / db-sybase / db-informix / db-snowflake; sqlite needs no extra
+pip install "legacy2mcp[db-postgres]"   # or db-access / db-mssql / db-oracle / db-mysql / db-db2 / db-teradata / db-firebird / db-sqlanywhere / db-openedge / db-sybase / db-informix / db-snowflake / db-hana; sqlite needs no extra
 ```
 
 ```yaml
@@ -18,7 +18,7 @@ adapters:
   - id: orders
     type: db
     config:
-      dialect: postgres             # postgres | access | mssql | oracle | sqlite | mysql | db2 | teradata | firebird | sqlanywhere | openedge | sybase | informix | snowflake
+      dialect: postgres             # postgres | access | mssql | oracle | sqlite | mysql | db2 | teradata | firebird | sqlanywhere | openedge | sybase | informix | snowflake | hana
       dsn_env: "ORDERS_DB_DSN"      # connection string, read from the environment
       allow_write_operations: false # insert_<table> / write: true queries stay hidden
       tables:
@@ -100,6 +100,22 @@ with only the catalog and table `SELECT` privileges the MCP server needs: Db2 ha
 portable connection-level read-only switch, so server grants enforce read-only access.
 Db2 for z/OS and IBM i use different catalog views and are not included in this first
 dialect slice; connecting to those platforms commonly also requires a Db2 Connect license.
+
+`dialect: hana` targets SAP HANA through SAP's `hdbcli` driver (`pip install
+"legacy2mcp[db-hana]"`; the driver has its own SAP licence). The DSN held by `dsn_env`
+is a URL, `hana://user:password@host:port`, with user and password percent-encoded
+where needed. The port is required (for example `30015`, or `443` on SAP HANA Cloud).
+`databaseName`, `encrypt`, `sslValidateCertificate` and `sslTrustStore` can be added as
+query options. Leave `schema` unset to use `CURRENT_SCHEMA`. Table, column and schema
+names use the catalog's spelling, normally upper case. `init` lists base tables; a view
+can be added under `tables:` by hand. `discover --stored-procs` reads procedures, while
+exposing configured `procedures:` for calls is Postgres, SQL Server and Oracle only.
+Unless `allow_write_operations: true`, the session is set `READ ONLY` when it opens, so
+HANA itself refuses a write from a named query that isn't marked `write: true`. SQL can
+switch that back, so still use a HANA user with only `SELECT` on what the server needs.
+Don't expose writes to SAP standard tables: a direct write skips SAP's business logic. Use
+the [SAP RFC adapter](sap_rfc.md) or [SAP OData](../connecting/sap-odata.md) for that. So
+far this dialect has only been tested offline, not against a live SAP HANA system.
 
 `dialect: teradata` targets Teradata through the `teradatasql` driver (`pip install
 "legacy2mcp[db-teradata]"`). The DSN is the driver's JSON connection string held by
@@ -336,8 +352,8 @@ Every key under this adapter's `config:` block. Keys shared by all adapters (`id
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.dialect` | — | `postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), `teradata`, `firebird`, `sqlanywhere`, `openedge` (Progress OpenEdge), `sybase` (SAP ASE), `informix` (IBM Informix), or `snowflake` |
-| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `access`, an Access ODBC DSN or connection string; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `teradata`, a `teradatasql` JSON connection string; for `firebird`, an `inet://` DSN; for `sqlanywhere`, a data-source name or SQL Anywhere connection string; for `openedge`, an ODBC connection string; for `sybase`, an ODBC connection string for the SAP ASE ODBC driver or FreeTDS; for `informix`, an ODBC connection string for the IBM Informix ODBC driver or a data-source name; for `snowflake`, a `snowflake://` URL) |
+| `adapters[].config.dialect` | — | `postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), `teradata`, `firebird`, `sqlanywhere`, `openedge` (Progress OpenEdge), `sybase` (SAP ASE), `informix` (IBM Informix), `snowflake`, or `hana` (SAP HANA) |
+| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `access`, an Access ODBC DSN or connection string; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `teradata`, a `teradatasql` JSON connection string; for `firebird`, an `inet://` DSN; for `sqlanywhere`, a data-source name or SQL Anywhere connection string; for `openedge`, an ODBC connection string; for `sybase`, an ODBC connection string for the SAP ASE ODBC driver or FreeTDS; for `informix`, an ODBC connection string for the IBM Informix ODBC driver or a data-source name; for `snowflake`, a `snowflake://` URL; for `hana`, a `hana://user:password@host:port` URL) |
 | `adapters[].config.allow_write_operations` | `false` | expose `insert_<table>` and `write: true` queries |
 | `adapters[].config.timeout_seconds` | `15` | connection timeout |
 | `adapters[].config.tables[].name` / `.schema` | — | table (and optional schema/owner) to allowlist |

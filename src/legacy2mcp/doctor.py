@@ -47,6 +47,7 @@ DB_DRIVERS = {
     "db-sqlanywhere": "sqlanydb",
     "db-teradata": "teradatasql",
     "db-snowflake": "snowflake.connector",
+    "db-hana": "hdbcli",
 }
 
 AI_KEY_VARS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")

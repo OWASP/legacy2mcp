@@ -1,0 +1,25 @@
+server:
+  name: legacy-hana-mcp
+  transport: stdio
+
+adapters:
+  - id: orders
+    type: db
+    enabled: true
+    config:
+      dialect: hana
+      dsn_env: LEGACY_HANA_DSN
+      allow_write_operations: false
+      timeout_seconds: 15
+      tables:
+        - name: ZORDERS
+          schema: LEGACY
+          operations: [select]
+          columns: [ID, STATUS, TOTAL, CREATED_AT]
+          filterable_columns: [STATUS]
+          max_rows: 200
+
+security:
+  audit:
+    enabled: true
+    path: "/var/log/legacy2mcp/audit.log"

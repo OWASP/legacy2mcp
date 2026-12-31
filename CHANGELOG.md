@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **SAP HANA database dialect** (#91): `dialect: hana` connects the database
+  adapter through `hdbcli` (`pip install "legacy2mcp[db-hana]"`), and
+  `init --db-dialect hana` writes a select-only config from the live catalog.
+  `discover --stored-procs` reads HANA procedures, and `init` recognises a
+  `hana://` connection string held in an environment variable. The session is
+  `READ ONLY` unless `allow_write_operations: true`.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
