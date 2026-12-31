@@ -132,7 +132,7 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | IMAP mail | email adapter | ✅ |
 | IBM IMS Connect, TN3270 screens | ims and tn3270 adapters | ✅ |
 | OData CSDL / $metadata | native discovery | 🧩 [#396](https://github.com/OWASP/legacy2mcp/issues/396) |
-| IBM i programs (XMLSERVICE) | new adapter | 🧩 [#104](https://github.com/OWASP/legacy2mcp/issues/104) |
+| IBM i programs (XMLSERVICE) | ibmi adapter | ✅ |
 | IBM CICS (CTG ECI) | new adapter | 🧩 [#105](https://github.com/OWASP/legacy2mcp/issues/105) |
 | TN5250 (IBM i screens) | new adapter | 🧩 [#123](https://github.com/OWASP/legacy2mcp/issues/123) |
 | VT100 / SSH terminal apps | new adapter | 🧩 [#124](https://github.com/OWASP/legacy2mcp/issues/124) |
@@ -144,6 +144,7 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | SNMP | new adapter: GET/WALK only, never SET | 💡 |
 | NETCONF / RESTCONF (YANG) | new adapter: get-config only | 💡 |
 | Redfish / IPMI (server hardware) | new adapter: sensors and inventory, read-only | 💡 |
+| Windows COM objects (VB6 and ActiveX DLLs) | com adapter | ✅ |
 | WMI (Windows management) | new adapter: allowlisted classes | 💡 |
 | WebDAV, CalDAV, CardDAV | new adapters | 💡 |
 | POP3 | email adapter extension | 💡 |
@@ -437,4 +438,4 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 
 ---
 
-350 lines: 33 supported, 75 with an issue, 242 open ideas. Many lines cover several products, so the real count of systems is higher. Missing something? Propose it on #644.
+351 lines: 35 supported, 74 with an issue, 242 open ideas. Many lines cover several products, so the real count of systems is higher. Missing something? Propose it on #644.
