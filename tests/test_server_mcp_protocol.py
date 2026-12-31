@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 from mcp.client.session import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
+from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.config import AdapterConfig, AuditConfig, Legacy2McpConfig, SecurityConfig, ServerConfig
 from legacy2mcp.server import Legacy2McpApp
 from tests.mock_rest_service import create_app
@@ -34,7 +36,7 @@ def mock_rest_service():
         yield
 
 
-def _build_app() -> Legacy2McpApp:
+def _build_app(audit_path=None) -> Legacy2McpApp:
     config = Legacy2McpConfig(
         server=ServerConfig(name="test-protocol"),
         adapters=[
@@ -54,7 +56,9 @@ def _build_app() -> Legacy2McpApp:
                 },
             )
         ],
-        security=SecurityConfig(audit=AuditConfig(enabled=False)),
+        security=SecurityConfig(
+            audit=AuditConfig(enabled=audit_path is not None, path=str(audit_path or "./unused-audit.log"))
+        ),
     )
     return Legacy2McpApp(config)
 
@@ -105,3 +109,79 @@ async def test_real_client_session_lists_and_calls_tools_through_the_sdk():
                     pass
     finally:
         app.close()
+
+
+@pytest.mark.asyncio
+async def test_failure_audit_events_are_exact_for_validation_adapter_and_unexpected(
+    tmp_path, monkeypatch
+):
+    app = _build_app(tmp_path / "audit.log")
+    adapter, tool_def = app._tools["legacy_get_order"]
+    tool_def.metadata["audit_log_arguments"] = ["order_id"]
+    invoke = AsyncMock(
+        side_effect=[
+            AdapterError("backend failed", audit_message="safe adapter audit"),
+            RuntimeError("SECRET"),
+        ]
+    )
+    monkeypatch.setattr(adapter, "invoke", invoke)
+    identity = "stdio:operator"
+
+    try:
+        with pytest.raises(ValueError, match="failed schema validation"):
+            await app._dispatch(
+                "legacy_get_order", {"order_id": "bad"}, identity=identity
+            )
+        with pytest.raises(ValueError, match="backend failed"):
+            await app._dispatch(
+                "legacy_get_order", {"order_id": 1}, identity=identity
+            )
+        with pytest.raises(RuntimeError, match="SECRET"):
+            await app._dispatch(
+                "legacy_get_order", {"order_id": 1}, identity=identity
+            )
+    finally:
+        app.close()
+
+    lines = [
+        json.loads(line)
+        for line in (tmp_path / "audit.log").read_text(encoding="utf-8").splitlines()
+    ]
+    assert [line["event"] for line in lines] == [
+        "tool_call_start",
+        "tool_call_error",
+        "tool_call_start",
+        "tool_call_error",
+        "tool_call_start",
+        "tool_call_error",
+    ]
+    assert all(line["tool"] == "legacy_get_order" for line in lines)
+    assert all(line["identity"] == identity for line in lines)
+    assert [line["error"] for line in lines if line["event"] == "tool_call_error"] == [
+        "Arguments failed schema validation.",
+        "safe adapter audit",
+        "Unexpected error: RuntimeError",
+    ]
+    assert [line["arguments"] for line in lines if line["event"] == "tool_call_start"] == [
+        {"order_id": "[redacted]"},
+        {"order_id": 1},
+        {"order_id": 1},
+    ]
+    assert all(
+        set(line) == {"event", "tool", "identity", "arguments", "timestamp"}
+        for line in lines
+        if line["event"] == "tool_call_start"
+    )
+    assert all(
+        set(line) == {
+            "event",
+            "tool",
+            "identity",
+            "error",
+            "duration_ms",
+            "timestamp",
+        }
+        for line in lines
+        if line["event"] == "tool_call_error"
+    )
+    assert invoke.await_count == 2
