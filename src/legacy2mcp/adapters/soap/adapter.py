@@ -31,10 +31,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-import math
 import re
-import threading
-import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -56,6 +53,7 @@ from legacy2mcp.config import (
     has_malformed_operation_name_characters,
 )
 from legacy2mcp.discovery.heuristics import looks_like_write as _looks_like_write
+from legacy2mcp.oauth2 import OAuth2BearerAuth
 from legacy2mcp.schema.xsd_enumerations import XsdEnumerations
 from legacy2mcp.schema.xsd_to_jsonschema import operation_input_schema, operation_output_schema
 
@@ -80,88 +78,6 @@ class _OrderedWssePlugins(list[Any]):
         for plugin in self:
             plugin.verify(envelope)
         return envelope
-
-
-class OAuth2BearerAuth:
-    """Fetches and automatically refreshes OAuth2 bearer tokens via client_credentials."""
-
-    def __init__(self, auth_config: OAuth2AuthConfig):
-        self.auth_config = auth_config
-        self._lock = threading.Lock()
-        self._access_token: str | None = None
-        self._expires_at: float = 0.0
-
-    def invalidate_token(self) -> None:
-        with self._lock:
-            self._access_token = None
-            self._expires_at = 0.0
-
-    def _fetch_token(self) -> str:
-        import requests
-
-        token_url, client_id, client_secret, scope = self.auth_config.resolve_credentials()
-        payload = {
-            "grant_type": "client_credentials",
-            "client_id": client_id,
-            "client_secret": client_secret,
-        }
-        if scope:
-            payload["scope"] = scope
-
-        try:
-            response = requests.post(
-                token_url,
-                data=payload,
-                timeout=15,
-                allow_redirects=False,
-            )
-        except Exception as exc:
-            raise AdapterError(f"OAuth2 token request failed: {exc}") from exc
-        if 300 <= response.status_code < 400:
-            raise AdapterError(
-                f"OAuth2 token endpoint returned an unexpected redirect "
-                f"(status {response.status_code})."
-            )
-        if response.status_code != 200:
-            body_preview = response.text[:200].strip() if response.text else ""
-            msg = f"OAuth2 token request failed with status {response.status_code}"
-            if body_preview:
-                msg += f": {body_preview}"
-            raise AdapterError(msg)
-        try:
-            data = response.json()
-        except Exception as exc:
-            raise AdapterError(f"OAuth2 token response was not valid JSON: {exc}") from exc
-
-        token = data.get("access_token")
-        if not token:
-            raise AdapterError("OAuth2 token response missing 'access_token'.")
-
-        raw_expires = data.get("expires_in")
-        try:
-            expires_in = float(raw_expires) if raw_expires is not None else 3600.0
-        except (ValueError, TypeError):
-            expires_in = 3600.0
-        if not math.isfinite(expires_in):
-            expires_in = 3600.0
-        if expires_in <= 0:
-            self._expires_at = 0.0
-        else:
-            buffer = min(60.0, expires_in / 2.0)
-            self._expires_at = time.time() + expires_in - buffer
-        self._access_token = str(token)
-        return self._access_token
-
-    def get_token(self) -> str:
-        with self._lock:
-            if self._access_token is None or time.time() >= self._expires_at:
-                return self._fetch_token()
-            return self._access_token
-
-    def __call__(self, r: Any) -> Any:
-        token = self.get_token()
-        r.headers["Authorization"] = f"Bearer {token}"
-        return r
 
 
 class SoapAdapter(BaseAdapter):

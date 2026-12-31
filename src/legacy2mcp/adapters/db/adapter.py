@@ -1,8 +1,8 @@
 """
 Database adapter.
 
-Points at a Postgres / SQL Server / Oracle / SQLite / MySQL database and
-exposes two kinds of tools, both explicit opt-in -- there is no path from
+Points at a Postgres / SQL Server / Oracle / SQLite / MySQL / Snowflake
+database and exposes two kinds of tools, both explicit opt-in -- there is no path from
 an LLM to arbitrary SQL, ever:
 
   1. Table tools (`select_<table>` / `insert_<table>`), one per

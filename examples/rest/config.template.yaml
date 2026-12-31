@@ -23,6 +23,7 @@ adapters:
 
       # none | {type: basic, username, password_env} | {type: bearer, token_env}
       # or {type: api_key, header_name: APIKey, key_env: ORDERS_API_KEY}
+      # or {type: oauth2, token_url, client_id, client_secret_env, scope}
       auth:
         type: bearer
         token_env: "ORDERS_API_TOKEN"

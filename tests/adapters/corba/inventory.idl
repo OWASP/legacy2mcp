@@ -1,0 +1,14 @@
+module Warehouse {
+  typedef sequence<octet, 8> Bytes;
+  enum Status { AVAILABLE, RESERVED };
+  struct Item {
+    unsigned long long serial;
+    Status state;
+    Bytes data;
+  };
+  interface Inventory {
+    Item find(in unsigned long long serial, inout long count, out string label);
+    void reserve(in unsigned long long serial);
+    any unsupported();
+  };
+};

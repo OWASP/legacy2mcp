@@ -189,7 +189,7 @@ def _db_config(db: DbFinding) -> tuple[dict, list[str]]:
         dialect = "postgres"
         todos.append(
             "Set adapters[0].config.dialect -- an ORM model was found but no "
-            "postgres/mssql/oracle/mysql/sqlite driver import or create_engine() URL, so the "
+            "postgres/mssql/oracle/mysql/snowflake/sqlite driver import or create_engine() URL, so the "
             "dialect defaulted to 'postgres'."
         )
     elif dialect == "sqlite" and db.dialect_file:
@@ -341,6 +341,8 @@ def _rest_config(
 
     endpoints = []
     for i, route in enumerate(routes):
+        if route.prefix_todo:
+            todos.append(f"Check the path of endpoint '{names[i]}' ({route.file}) -- {route.prefix_todo}")
         params = []
         for p in route.params:
             final_type = param_type_overrides.get(i, {}).get(p.name, p.type)

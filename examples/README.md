@@ -160,6 +160,20 @@ export PARTNER_SFTP_KNOWN_HOSTS=$HOME/.ssh/known_hosts
 legacy2mcp inspect --config examples/file_drop/config.template.yaml
 ```
 
+## Google Sheets
+
+| File | What it shows |
+|------|---------------|
+| [`google_sheets/config.template.yaml`](google_sheets/config.template.yaml) | A template with two spreadsheets, one of them limited to some sheets, and the cache and row limits |
+
+```bash
+pip install "legacy2mcp[google-sheets]"
+export GOOGLE_APPLICATION_CREDENTIALS=$HOME/keys/sheets-reader.json
+legacy2mcp inspect --config examples/google_sheets/config.template.yaml
+```
+
+The adapter's tests use a fake Google server, not the real Sheets API.
+
 ## Healthcare messages (HL7 v2)
 
 | File | What it shows |
@@ -274,6 +288,23 @@ legacy2mcp inspect --config examples/oncrpc/config.template.yaml
 Before `run`, replace `rpc.example.internal` and use your service's own `.x`
 file. ONC RPC traffic is neither encrypted nor authenticated.
 
+## TN3270 (mainframe screens)
+
+| File | What it shows |
+|------|---------------|
+| [`tn3270/config.template.yaml`](tn3270/config.template.yaml) | A read flow with logon and logoff over TLS, passwords from the environment, and a write flow kept hidden |
+
+`inspect` connects to nothing, so the template works as it is:
+
+```bash
+legacy2mcp inspect --config examples/tn3270/config.template.yaml
+```
+
+Before `run`, `pip install "legacy2mcp[tn3270]"` and replace the host, screen
+texts and positions with your own. See
+[the adapter's page](../docs/adapters/tn3270.md) first: `logoff` also runs after
+a failed flow.
+
 ## SAP RFC / BAPI
 
 | File | What it shows |
@@ -303,3 +334,19 @@ legacy2mcp inspect --config examples/iso8583/config.template.yaml
 
 See [the configuration guide](../docs/adapters/iso8583.md#decode-captured-iso-8583-messages)
 for the spec format and masking rules.
+
+## IBM IMS via IMS Connect
+
+| File | What it shows |
+|------|---------------|
+| [`ims/config.template.yaml`](ims/config.template.yaml) | Allowlisted IMS Connect transactions over TCP/TLS (`HWSSMPL0`/`HWSSMPL1`, `cp037` code page, explicit `read_only` flag, hidden write, RACF/TLS env vars, and audit redaction) |
+
+Replace `imsconnect.example.internal` and set `IMS_CA_BUNDLE` before `run`:
+
+```bash
+legacy2mcp inspect --config examples/ims/config.template.yaml
+```
+
+> **Note:** Not verified against a live IMS Connect instance. Tested offline with
+> IBM-documented `HWSIMSCB`/`CSM`/`RSM` byte vectors and an in-process fake
+> server.

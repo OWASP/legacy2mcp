@@ -22,7 +22,8 @@ Every key under this adapter's `config:` block. Keys shared by all adapters (`id
 | `adapters[].config.auth` | `{type: none}` | `none`, `{type: basic, username, password_env}`, or `{type: bearer, token_env}` |
 | `adapters[].config.allow_write_operations` | `false` | expose mutations |
 | `adapters[].config.timeout_seconds` | `15` | per-call HTTP timeout |
-| `adapters[].config.scalars` | `{}` | custom scalar name → `string`, `integer`, `number` or `boolean`; any other non-built-in variable type is a config error |
+| `adapters[].config.scalars` | `{}` | custom scalar name → `string`, `integer`, `number` or `boolean`; any other non-built-in variable type is a config error unless declared in `schema_sdl` |
+| `adapters[].config.schema_sdl` | unset | optional inline GraphQL SDL defining `enum` and `input` types used by operation variables |
 | `adapters[].config.operations[].name` / `.description` | — | one allowlisted operation; `name` is the tool-name suffix |
 | `adapters[].config.operations[].query` | — | the full GraphQL document; its variables become the tool's arguments |
 | `adapters[].config.operations[].operation_name` | unset | which operation to run, required when `query` holds more than one; only it and the document's fragments are sent |
@@ -49,9 +50,12 @@ Every key under this adapter's `config:` block. Keys shared by all adapters (`id
    `allow_write_operations: true` on the adapter.
 4. **No free-form inputs.** Variables map from GraphQL's built-in scalars
    (`Int` keeps its 32-bit range) and lists of them. A custom scalar must
-   be mapped to a JSON type under `scalars:`; an input object or enum
-   variable fails config validation rather than becoming an unchecked
-   `object`.
+   be mapped to a JSON type under `scalars:`. Enums and input objects may
+   be declared inline in `schema_sdl:` and compile to strict JSON Schema
+   (`enum` values, `additionalProperties: false`); only `enum` and `input`
+   definitions are accepted, and recursive input object cycles or
+   undeclared types fail config validation rather than becoming an
+   unchecked `object`.
 5. **Any GraphQL error fails the call.** A response with an `errors` array
    is an error even when it also carries partial `data`, so a half-answer
    is never returned as a success. Error text is cut to the first few
@@ -59,6 +63,6 @@ Every key under this adapter's `config:` block. Keys shared by all adapters (`id
 6. **Secrets stay in the environment.** `auth` is the REST adapter's block
    (`basic` with `password_env`, `bearer` with `token_env`).
 
-What it does *not* do yet: input-object and enum variables, OAuth2,
+What it does *not* do yet: recursive input objects, OAuth2,
 `init --graphql-url` (drafting operations from introspection), and
 subscriptions.

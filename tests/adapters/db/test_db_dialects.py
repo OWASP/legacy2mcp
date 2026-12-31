@@ -23,6 +23,7 @@ from legacy2mcp.adapters.db.dialects import (
     OpenEdgeDialect,
     OracleDialect,
     PostgresDialect,
+    SnowflakeDialect,
     SqlAnywhereDialect,
     SqlServerDialect,
     SybaseAseDialect,
@@ -584,6 +585,99 @@ def test_mysql_preserves_literal_colons_alongside_percent_escaping():
     sql, params = conn.cur.calls[0]
     assert sql == "SELECT id FROM logs WHERE msg = 'err:timeout' AND note LIKE 'rush%%' AND status = %(status)s"
     assert params == {"status": "open"}
+
+
+def test_postgres_dollar_quotes_escape_strings_and_inverse_polarity():
+    conn = FakeConnection()
+    PostgresDialect().execute_named(
+        conn,
+        "SELECT $$a:ignored1$$, $q$x$$y:ignored2$q$, E'it\\'s :ignored3\\\\', e'line\\\n:ignored4', "
+        "foo$bar$baz, 'C:\\path\\', arr[:end_idx] FROM t WHERE a = :a::int AND b = $1 + :b",
+        {"end_idx": 3, "a": 1, "b": 2},
+    )
+    sql, params = conn.cur.calls[0]
+    assert sql == (
+        "SELECT $$a:ignored1$$, $q$x$$y:ignored2$q$, E'it\\'s :ignored3\\\\', e'line\\\n:ignored4', "
+        "foo$bar$baz, 'C:\\path\\', arr[%(end_idx)s] FROM t WHERE a = %(a)s::int AND b = $1 + %(b)s"
+    )
+    assert params == {"end_idx": 3, "a": 1, "b": 2}
+    # Two separate dollar-quoted blocks must not swallow a parameter between them.
+    conn2 = FakeConnection()
+    PostgresDialect().execute_named(
+        conn2,
+        "SELECT $$x:1$$, :id, $$y:2$$",
+        {"id": 9},
+    )
+    assert conn2.cur.calls[0][0] == "SELECT $$x:1$$, %(id)s, $$y:2$$"
+    # Unclosed dollar-quote or identifier-attached E' does not crash or swallow :id.
+    conn3 = FakeConnection()
+    PostgresDialect().execute_named(conn3, "SELECT $tag$unclosed, TYPE'x:y' WHERE id = :id", {"id": 4})
+    assert conn3.cur.calls[0][0] == "SELECT $tag$unclosed, TYPE'x:y' WHERE id = %(id)s"
+
+
+def test_mysql_backticks_backslash_escapes_and_hash_comments():
+    conn = FakeConnection()
+    MySqlDialect().execute_named(
+        conn,
+        "SELECT `col:name`, `a``:b`, 'it\\'s :ignored1', \"he\\\"s :ignored2\", '# :not_comment', "
+        "`# :also_ident`, 'ok\\\\' # :ignored3\n"
+        "FROM t WHERE note LIKE 'x%' AND status = :status",
+        {"status": "open"},
+    )
+    sql, params = conn.cur.calls[0]
+    assert sql == (
+        "SELECT `col:name`, `a``:b`, 'it\\'s :ignored1', \"he\\\"s :ignored2\", '# :not_comment', "
+        "`# :also_ident`, 'ok\\\\' # :ignored3\n"
+        "FROM t WHERE note LIKE 'x%%' AND status = %(status)s"
+    )
+    assert params == {"status": "open"}
+
+
+@pytest.mark.parametrize(
+    "dialect_cls",
+    [SqlServerDialect, AccessDialect, SqlAnywhereDialect, SybaseAseDialect],
+)
+def test_bracket_identifier_dialects_skip_colons_in_brackets_without_backslash_escapes(dialect_cls):
+    conn = FakeConnection()
+    dialect_cls().execute_named(
+        conn,
+        "SELECT [col:name], [a]]:b], 'x[y' FROM [tbl:1] WHERE path = 'C:\\dir\\' AND id = :id",
+        {"id": 5},
+    )
+    assert conn.cur.calls[0] == (
+        "SELECT [col:name], [a]]:b], 'x[y' FROM [tbl:1] WHERE path = 'C:\\dir\\' AND id = ?",
+        [5],
+    )
+
+
+def test_sqlanywhere_binds_double_bracket_arrays_and_skips_backticks():
+    conn = FakeConnection()
+    SqlAnywhereDialect().execute_named(
+        conn,
+        "SELECT x1[[:i]], x1[[ [n:m] + :j ]], `c:d`, [a:b] FROM t WHERE path = 'C:\\dir\\' AND id = :id",
+        {"i": 1, "j": 2, "id": 5},
+    )
+    assert conn.cur.calls[0] == (
+        "SELECT x1[[?]], x1[[ [n:m] + ? ]], `c:d`, [a:b] FROM t WHERE path = 'C:\\dir\\' AND id = ?",
+        [1, 2, 5],
+    )
+
+
+@pytest.mark.parametrize(
+    "dialect_cls",
+    [Db2Dialect, TeradataDialect, FirebirdDialect, InformixDialect, OpenEdgeDialect],
+)
+def test_standard_sql_dialects_do_not_enable_dialect_specific_quoting(dialect_cls):
+    conn = FakeConnection()
+    dialect_cls().execute_named(
+        conn,
+        "SELECT arr[:idx] FROM t WHERE path = 'C:\\dir\\' AND id = :id",
+        {"idx": 2, "id": 7},
+    )
+    assert conn.cur.calls[0] == (
+        "SELECT arr[?] FROM t WHERE path = 'C:\\dir\\' AND id = ?",
+        [2, 7],
+    )
 
 
 def test_mysql_translates_named_to_pyformat_and_keeps_a_literal_percent():
@@ -1619,6 +1713,7 @@ _SELECT = 'SELECT "id" FROM "orders" WHERE "status" = :status'
     [
         ("postgres", _SELECT + " LIMIT 5"),
         ("mysql", _SELECT + " LIMIT 5"),
+        ("snowflake", _SELECT + " LIMIT 5"),
         ("sqlite", _SELECT + " LIMIT 5"),
         ("db2", _SELECT + " FETCH FIRST 5 ROWS ONLY"),
         ("mssql", 'SELECT TOP (5) "id" FROM "orders" WHERE "status" = :status'),
@@ -1675,3 +1770,233 @@ def test_sqlserver_sends_the_limit_in_the_sql_and_still_binds_the_filters():
     sql, params = conn.cur.calls[0]
     assert sql == 'SELECT TOP (5) "id" FROM "orders" WHERE "status" = ?'
     assert list(params) == ["open"]
+
+
+def test_snowflake_translates_named_to_pyformat_and_keeps_a_literal_percent():
+    conn = FakeConnection()
+    rows = SnowflakeDialect().execute_named(
+        conn, "SELECT id, status FROM orders WHERE status = :status AND note LIKE 'rush%'", {"status": "open"}
+    )
+
+    sql, params = conn.cur.calls[0]
+    # The connector fills placeholders in with `%`, which turns `%%` back into `%`
+    assert sql == "SELECT id, status FROM orders WHERE status = %(status)s AND note LIKE 'rush%%'"
+    assert params == {"status": "open"}
+    assert rows == [{"id": 1, "status": "open"}]
+
+
+def test_snowflake_leaves_a_statement_without_parameters_as_it_is():
+    # With no parameters the connector doesn't apply `%`, so nothing may be doubled.
+    conn = FakeConnection()
+    SnowflakeDialect().execute_named(conn, "SELECT id FROM orders WHERE note LIKE 'rush%'", {})
+
+    assert conn.cur.calls == [("SELECT id FROM orders WHERE note LIKE 'rush%'", None)]
+
+
+def test_snowflake_does_not_take_a_cast_for_a_placeholder():
+    conn = FakeConnection()
+    SnowflakeDialect().execute_named(
+        conn, "SELECT id FROM orders WHERE created::date = :day AND total::number(10,2) > :min", {"day": "x", "min": 1}
+    )
+
+    sql, _ = conn.cur.calls[0]
+    assert sql == "SELECT id FROM orders WHERE created::date = %(day)s AND total::number(10,2) > %(min)s"
+
+
+def test_snowflake_quotes_identifiers_with_double_quotes():
+    dialect = SnowflakeDialect()
+    assert dialect.quote_ident('order "items"') == '"order ""items"""'
+    assert dialect.qualify("ORDERS", "SALES") == '"SALES"."ORDERS"'
+    assert dialect.qualify("ORDERS", None) == '"ORDERS"'
+
+
+def test_snowflake_lists_base_tables_of_the_current_schema_by_default():
+    conn = FakeProcConnection([("CUSTOMERS",), ("ORDERS",)])
+
+    assert SnowflakeDialect().list_tables(conn, None) == ["CUSTOMERS", "ORDERS"]
+    sql, params = conn.cur.calls[0]
+    assert "information_schema.tables" in sql and "COALESCE(%(schema)s, CURRENT_SCHEMA())" in sql
+    assert "table_type = 'BASE TABLE'" in sql
+    assert params == {"schema": None}
+    SnowflakeDialect().list_tables(conn, "SALES")
+    assert conn.cur.calls[1][1] == {"schema": "SALES"}
+
+
+def test_snowflake_maps_catalog_rows_to_column_info():
+    rows = [
+        ("ID", "NUMBER", "NO", None, "YES"),  # AUTOINCREMENT / IDENTITY
+        ("STATUS", "TEXT", "NO", "'open'", "NO"),
+        ("TOTAL", "NUMBER", "NO", None, "NO"),
+        ("NOTE", "TEXT", "YES", None, "NO"),
+        ("CREATED", "TIMESTAMP_NTZ", "YES", "CURRENT_TIMESTAMP()", "NO"),
+    ]
+    conn = FakeProcConnection(rows)
+
+    columns = SnowflakeDialect().introspect_columns(conn, "ORDERS", None)
+
+    sql, params = conn.cur.calls[0]
+    assert "information_schema.columns" in sql and "is_identity" in sql
+    assert params == {"schema": None, "table": "ORDERS"}
+    assert [(c.name, c.sql_type, c.nullable, c.has_default) for c in columns] == [
+        ("ID", "NUMBER", False, True),
+        ("STATUS", "TEXT", False, True),
+        ("TOTAL", "NUMBER", False, False),
+        ("NOTE", "TEXT", True, False),
+        ("CREATED", "TIMESTAMP_NTZ", True, True),
+    ]
+
+
+def test_snowflake_reads_procedures_and_functions_from_their_signatures():
+    rows = [
+        ("APPLY_DISCOUNT", "PROCEDURE", "(ORDER_ID NUMBER, RATE FLOAT)"),
+        ("APPLY_DISCOUNT", "PROCEDURE", "(ORDER_ID NUMBER, RATE FLOAT, NOTE VARCHAR)"),  # an overload
+        ("NEAREST", "FUNCTION", '("query vector" VECTOR(FLOAT, 3), "a ""quoted"" name" VARCHAR)'),
+        ("PING", "PROCEDURE", "()"),
+    ]
+    conn = FakeProcConnection(rows)
+
+    procs = {p.name: p for p in SnowflakeDialect().introspect_stored_procedures(conn, "SALES")}
+
+    sql, params = conn.cur.calls[0]
+    assert "information_schema.procedures" in sql and "information_schema.functions" in sql
+    assert params == {"schema": "SALES"}
+    assert procs["APPLY_DISCOUNT"].kind == "procedure"
+    assert [(p.name, p.sql_type, p.mode) for p in procs["APPLY_DISCOUNT"].params] == [
+        ("ORDER_ID", "NUMBER", "IN"),
+        ("RATE", "FLOAT", "IN"),
+    ]
+    assert procs["NEAREST"].kind == "function"
+    assert [(p.name, p.sql_type) for p in procs["NEAREST"].params] == [
+        ("query vector", "VECTOR(FLOAT, 3)"),
+        ('a "quoted" name', "VARCHAR"),
+    ]
+    assert procs["PING"].params == []
+
+
+class FakeSnowflakeConnector:
+    def __init__(self):
+        self.calls: list[dict] = []
+
+    def connect(self, **kwargs):
+        self.calls.append(kwargs)
+        return object()
+
+
+@pytest.fixture()
+def fake_snowflake(monkeypatch):
+    import types
+
+    connector = FakeSnowflakeConnector()
+    package = types.ModuleType("snowflake")
+    package.connector = connector
+    monkeypatch.setitem(sys.modules, "snowflake", package)
+    monkeypatch.setitem(sys.modules, "snowflake.connector", connector)
+    return connector
+
+
+def test_snowflake_connect_reads_the_dsn_url(fake_snowflake):
+    SnowflakeDialect().connect(
+        "snowflake://app%40corp:p%40ss%2Fw%3Ard@myorg-legacy/LEGACY%20DB/SALES?warehouse=REPORTING_WH&role=READER", 7.5
+    )
+
+    assert fake_snowflake.calls == [
+        {
+            "account": "myorg-legacy",
+            "user": "app@corp",
+            "password": "p@ss/w:rd",
+            "database": "LEGACY DB",
+            "schema": "SALES",
+            "warehouse": "REPORTING_WH",
+            "role": "READER",
+            "login_timeout": 8,
+            "paramstyle": "pyformat",
+            "autocommit": True,
+            "session_parameters": {"QUERY_TAG": "legacy2mcp"},
+        }
+    ]
+
+
+def test_snowflake_connect_takes_the_key_passphrase_from_the_named_environment_variable(fake_snowflake, monkeypatch):
+    monkeypatch.setenv("SNOWFLAKE_KEY_PASSPHRASE", "k3y-s3cret")
+    dialect = build_dialect("snowflake")
+    dialect.connect("snowflake://app@xy12345.us-east-1/LEGACY?private_key_file=/keys/rsa_key.p8", 5)
+    dialect.connect(
+        "snowflake://app@xy12345.us-east-1/LEGACY"
+        "?private_key_file=/keys/rsa_key.p8&private_key_file_pwd_env=SNOWFLAKE_KEY_PASSPHRASE",
+        5,
+    )
+
+    unencrypted, encrypted = fake_snowflake.calls
+    assert unencrypted["private_key_file"] == "/keys/rsa_key.p8"
+    assert unencrypted["authenticator"] == "SNOWFLAKE_JWT"
+    assert "password" not in unencrypted and "private_key_file_pwd" not in unencrypted
+    assert encrypted["private_key_file_pwd"] == "k3y-s3cret"
+    assert encrypted["account"] == "xy12345.us-east-1"
+    assert "schema" not in encrypted
+
+
+@pytest.mark.parametrize(
+    "dsn, message",
+    [
+        ("postgresql://app:s3cret@db/legacy", "snowflake://"),
+        ("app:s3cret@acct/legacy", "snowflake://"),
+        ("snowflake://app:s3cret@acct:443/legacy", "no port"),
+        ("snowflake://app:s3cret@acct", "names a user, an account and a database"),
+        ("snowflake://acct/legacy", "names a user, an account and a database"),
+        ("snowflake://app:s3cret@acct/legacy/sales/extra", "names a user, an account and a database"),
+        ("snowflake://app:s3cret@acct/legacy?password=s3cret", "Unknown option 'password'"),
+        ("snowflake://app:s3cret@acct/legacy?private_key_file=/k.p8", "not both"),
+        ("snowflake://app@acct/legacy?private_key_file_pwd_env=SNOWFLAKE_KEY_PASSPHRASE", "needs private_key_file"),
+        ("snowflake://app@acct/legacy?private_key_file=/k.p8&private_key_file_pwd_env=NOT_SET_ANYWHERE", "not set"),
+    ],
+)
+def test_snowflake_rejects_a_bad_dsn_without_quoting_it(fake_snowflake, monkeypatch, dsn, message):
+    monkeypatch.setenv("SNOWFLAKE_KEY_PASSPHRASE", "k3y-s3cret")
+    monkeypatch.delenv("NOT_SET_ANYWHERE", raising=False)
+    with pytest.raises(ValueError, match=message) as excinfo:
+        SnowflakeDialect().connect(dsn, 5)
+
+    assert "s3cret" not in str(excinfo.value)
+    assert fake_snowflake.calls == []
+
+
+def test_snowflake_imports_the_connector_only_on_connect(monkeypatch):
+    monkeypatch.setitem(sys.modules, "snowflake", None)
+
+    dialect = build_dialect("snowflake")
+    assert isinstance(dialect, SnowflakeDialect)
+    with pytest.raises(ImportError):
+        dialect.connect("snowflake://app:pw@acct/legacy", 5)
+
+
+def test_procedures_are_rejected_for_snowflake_until_calling_them_is_implemented():
+    from legacy2mcp.config import DbAdapterSettings
+
+    with pytest.raises(ValueError, match="only supported for dialects"):
+        DbAdapterSettings.model_validate(
+            {"dialect": "snowflake", "dsn_env": "LEGACY_DB_DSN", "procedures": [{"name": "close_order"}]}
+        )
+
+
+def test_snowflake_skips_strings_identifiers_comments_and_dollar_quotes():
+    conn = FakeConnection()
+    SnowflakeDialect().execute_named(
+        conn,
+        "SELECT 'it\\'s :a', \"b\\\", :id, $$ :c 'd $$ FROM t // :e\nWHERE x = :id -- :f\nAND y /* :g */ = :id",
+        {"id": 7},
+    )
+
+    sql, params = conn.cur.calls[0]
+    assert sql == (
+        "SELECT 'it\\'s :a', \"b\\\", %(id)s, $$ :c 'd $$ FROM t // :e\n"
+        "WHERE x = %(id)s -- :f\nAND y /* :g */ = %(id)s"
+    )
+    assert params == {"id": 7}
+
+
+@pytest.mark.parametrize(
+    "closed, expired, expected", [(False, False, False), (True, False, True), (False, True, True)]
+)
+def test_snowflake_reconnects_after_the_connection_closes_or_its_session_expires(closed, expired, expected):
+    conn = SimpleNamespace(is_closed=lambda: closed, expired=expired)
+    assert SnowflakeDialect().is_closed(conn) is expected

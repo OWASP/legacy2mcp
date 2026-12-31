@@ -10,6 +10,7 @@ Read-only by default: anything that can change the backend stays hidden unless t
 | --- | --- |
 | [`adapter.py`](adapter.py) | the adapter: discovers tools and runs calls |
 | [`settings.py`](settings.py) | its config model (what's allowed under `config:`), re-exported from `legacy2mcp.config` |
+| [`oauth2.py`](../../oauth2.py) | the OAuth 2.0 token fetching and caching, shared with SOAP |
 
 ## Tests
 
@@ -17,6 +18,7 @@ In [`tests/adapters/rest/`](../../../../tests/adapters/rest/):
 
 - [`test_rest_adapter.py`](../../../../tests/adapters/rest/test_rest_adapter.py)
 - [`test_rest_api_key_auth.py`](../../../../tests/adapters/rest/test_rest_api_key_auth.py)
+- [`test_rest_oauth2.py`](../../../../tests/adapters/rest/test_rest_oauth2.py)
 
 ## Example configs
 

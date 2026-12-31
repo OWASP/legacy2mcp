@@ -36,6 +36,7 @@ In [`tests/adapters/db/`](../../../../tests/adapters/db/):
 - [`examples/access/`](../../../../examples/access/)
 - [`examples/firebird/`](../../../../examples/firebird/)
 - [`examples/informix/`](../../../../examples/informix/)
+- [`examples/snowflake/`](../../../../examples/snowflake/)
 - [`examples/sqlanywhere/`](../../../../examples/sqlanywhere/)
 - [`examples/sybase/`](../../../../examples/sybase/)
 - [`examples/teradata/`](../../../../examples/teradata/)

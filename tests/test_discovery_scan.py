@@ -121,6 +121,133 @@ def test_scan_fastapi_routes(tmp_path):
     assert "price" in create_params
 
 
+def _routes(tmp_path, **files):
+    for name, source in files.items():
+        (tmp_path / f"{name}.py").write_text(source)
+    return sorted(f"{r.method} {r.path}" for r in scan_repo(tmp_path).routes)
+
+
+def test_scan_adds_fastapi_router_prefixes_from_other_files(tmp_path):
+    routes = _routes(
+        tmp_path,
+        users="""
+from fastapi import APIRouter
+router = APIRouter(prefix="/users")
+
+@router.get("")
+def list_users(): ...
+
+@router.get("/{user_id}")
+def get_user(user_id: int): ...
+
+@router.get("/{user_id}/files/{name:path}")
+def get_file(user_id: int, name: str): ...
+""",
+        main="""
+from fastapi import FastAPI
+from users import router
+app = FastAPI()
+app.include_router(router, prefix="/api")
+
+@app.get("/health")
+def health(): ...
+""",
+    )
+    assert routes == [
+        "GET /api/users",
+        "GET /api/users/{user_id}",
+        "GET /api/users/{user_id}/files/{name:path}",
+        "GET /health",
+    ]
+
+
+def test_scan_adds_flask_blueprint_prefixes(tmp_path):
+    routes = _routes(
+        tmp_path,
+        app="""
+from flask import Blueprint, Flask
+orders = Blueprint("orders", __name__, url_prefix="/orders")
+items = Blueprint("items", __name__)
+
+@orders.route("/")
+@orders.route("/<int:page>")
+def list_orders(page=1): ...
+
+@items.get("/items")
+def list_items(): ...
+
+app = Flask(__name__)
+app.register_blueprint(orders)
+app.register_blueprint(items, url_prefix="/v1")
+app.register_blueprint(items, url_prefix="/v2", name="items_v2")
+""",
+    )
+    assert routes == ["GET /orders/", "GET /orders/{page}", "GET /v1/items", "GET /v2/items"]
+
+
+_BILLING = Path(__file__).parent / "fixtures" / "analyze" / "fastapi_billing"
+
+
+def _path_todos(root):
+    config, todos = build_config(scan_repo(root))
+    paths = [e["path"] for e in config["adapters"][0]["config"]["endpoints"]]
+    return paths, [t for t in todos if t.startswith("Check the path of endpoint")]
+
+
+def test_init_config_of_the_billing_fixture_has_the_router_prefix():
+    paths, todos = _path_todos(_BILLING)
+    assert sorted(paths) == [
+        "/health",
+        "/invoices/",
+        "/invoices/",
+        "/invoices/{invoice_id}",
+        "/invoices/{invoice_id}/refund",
+    ]
+    assert todos == []
+
+
+def test_init_without_the_analyze_extra_names_each_route_that_may_lack_a_prefix(monkeypatch):
+    monkeypatch.setattr("legacy2mcp.analysis.walk.pathspec", None)
+    paths, todos = _path_todos(_BILLING)
+    assert "/{invoice_id}" in paths
+    # Not `health`: it's declared on the app itself.
+    assert sorted(t.split("'")[1] for t in todos) == [
+        "create_invoice",
+        "read_invoice",
+        "refund_invoice",
+        "search_invoices",
+    ]
+    assert all("install legacy2mcp[analyze] and re-run `init`" in t for t in todos)
+
+
+def test_init_without_the_analyze_extra_has_no_todo_when_the_repo_has_no_prefixes(tmp_path, monkeypatch):
+    monkeypatch.setattr("legacy2mcp.analysis.walk.pathspec", None)
+    (tmp_path / "app.py").write_text(FLASK_APP)
+    assert _path_todos(tmp_path)[1] == []
+
+
+def test_init_names_a_route_whose_prefix_is_not_a_plain_string(tmp_path):
+    (tmp_path / "users.py").write_text("""
+from fastapi import APIRouter
+router = APIRouter()
+
+@router.get("/users")
+def list_users(): ...
+""")
+    (tmp_path / "main.py").write_text("""
+from fastapi import FastAPI
+from settings import settings
+from users import router
+app = FastAPI()
+app.include_router(router, prefix=settings.API)
+
+@app.get("/health")
+def health(): ...
+""")
+    _, [todo] = _path_todos(tmp_path)
+    assert "'list_users'" in todo and "couldn't be read" in todo
+
+
 def test_scan_sqlalchemy_model(tmp_path):
     (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL)
     result = scan_repo(tmp_path)
@@ -133,6 +260,66 @@ def test_scan_sqlalchemy_model(tmp_path):
     assert set(table.columns) == {"id", "status", "customer_email"}
 
 
+@pytest.mark.parametrize("base, column_id, column_status", [
+    ("db.Model", "id = db.Column(db.Integer, primary_key=True)", "status = db.Column(db.String(20))"),
+    ("Base", "id = sa.Column(sa.Integer, primary_key=True)", "status = sa.Column(sa.String)"),
+    ("Base", "id: Mapped[int] = mapped_column(primary_key=True)", "status: Mapped[str] = mapped_column(String(20))"),
+    ("Base", "id: Mapped[int] = orm.mapped_column(primary_key=True)", "status: orm.Mapped[str]"),
+])
+def test_scan_finds_every_way_to_declare_a_column(tmp_path, base, column_id, column_status):
+    (tmp_path / "models.py").write_text(
+        f"""
+class Order({base}):
+    __tablename__ = "orders"
+    note: str
+    {column_id}
+    {column_status}
+    items: Mapped[list["Item"]] = relationship(back_populates="order")
+    lines = db.relationship("Line")
+"""
+    )
+    [table] = scan_repo(tmp_path).db.tables
+    assert (table.table, table.columns) == ("orders", ["id", "status"])
+
+
+def test_scan_tells_bare_mapped_columns_from_other_models(tmp_path):
+    (tmp_path / "models.py").write_text(
+        """
+import enum
+from decimal import Decimal
+from typing import Literal, Optional
+
+class Status(enum.Enum):
+    PAID = 1
+
+class Customer(Base):
+    id: Mapped[int]
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int]
+    note: Mapped[Optional[str]]
+    total: Mapped["Decimal"]
+    count: Mapped["int"]
+    status: Mapped["Status"]
+    size: Mapped[Literal["S", "M"]]
+    customer: Mapped[Customer]
+    buyer: Mapped["Customer"]
+    seller: Mapped[Optional["Customer"]]
+    invoice: Mapped["Invoice"]
+"""
+    )
+    tables = {t.table: t.columns for t in scan_repo(tmp_path).db.tables}
+    assert tables["orders"] == ["id", "note", "total", "count", "status", "size"]
+
+
+@pytest.mark.parametrize("class_name, table_name", [("Order", "order"), ("OrderItem", "order_item"), ("HTTPRequest", "http_request")])
+def test_scan_uses_the_default_flask_sqlalchemy_table_name(tmp_path, class_name, table_name):
+    (tmp_path / "models.py").write_text(f"class {class_name}(db.Model):\n    id = db.Column(db.Integer)\n")
+    [table] = scan_repo(tmp_path).db.tables
+    assert table.table == table_name
+
+
 @pytest.mark.parametrize("driver_import", ["import pymysql", "import MySQLdb", "import mysql.connector", "from pymysql import connect"])
 def test_scan_takes_the_mysql_dialect_from_a_driver_import(tmp_path, driver_import):
     (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL.replace("import psycopg2", driver_import))
@@ -141,6 +328,16 @@ def test_scan_takes_the_mysql_dialect_from_a_driver_import(tmp_path, driver_impo
     assert result.db.dialect == "mysql"
     config, _ = build_config(result)
     assert config["adapters"][0]["config"]["dialect"] == "mysql"
+
+
+@pytest.mark.parametrize("driver_import", ["import snowflake.connector", "from snowflake.connector import connect"])
+def test_scan_takes_the_snowflake_dialect_from_a_driver_import(tmp_path, driver_import):
+    (tmp_path / "models.py").write_text(SQLALCHEMY_MODEL.replace("import psycopg2", driver_import))
+    result = scan_repo(tmp_path)
+
+    assert result.db.dialect == "snowflake"
+    config, _ = build_config(result)
+    assert config["adapters"][0]["config"]["dialect"] == "snowflake"
 
 
 def test_scan_takes_the_sqlite_dialect_from_a_sqlite3_import(tmp_path):
@@ -203,6 +400,7 @@ MODELS_WITHOUT_DRIVER = SQLALCHEMY_MODEL.replace("import psycopg2\n", "")
         ('create_engine("oracle+oracledb://app@db:1521/?service_name=orders")', "oracle"),
         ('create_engine("mysql+pymysql://app@db/orders")', "mysql"),
         ('create_engine("mariadb+mariadbconnector://app@db/orders")', "mysql"),
+        ('create_engine("snowflake://app@myorg-legacy/orders/public")', "snowflake"),
     ],
 )
 def test_scan_takes_the_dialect_from_a_create_engine_url(tmp_path, engine_call, dialect):

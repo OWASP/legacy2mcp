@@ -119,6 +119,85 @@ def test_side_effects():
     ]
 
 
+@pytest.mark.parametrize("call", [
+    'db.exec("DELETE FROM orders")',                            # better-sqlite3, sqlite3
+    'db.each("DELETE FROM orders")',
+    'knex.raw("DELETE FROM orders")',
+    'db.none("DELETE FROM orders")',                            # pg-promise
+    'db.oneOrNone("DELETE FROM orders RETURNING id")',
+    't.none("DELETE FROM orders")',                             # inside db.tx(t => ...)
+    'sequelize.query("DELETE FROM orders")',
+    'this.dataSource.query("DELETE FROM orders")',              # TypeORM
+    'manager.query("DELETE FROM orders")',
+    'pool.request().batch("DELETE FROM orders")',               # mssql
+    'sql`DELETE FROM orders WHERE id = ${id}`',                 # postgres.js, Neon, Vercel
+    'sql<Order[]>`DELETE FROM orders RETURNING *`',
+    'prisma.$queryRaw`DELETE FROM orders RETURNING id`',
+    'prisma.$queryRaw<Order[]>`DELETE FROM orders RETURNING id`',
+    'tx.$executeRaw`DELETE FROM orders`',
+    'prisma.$queryRawUnsafe("DELETE FROM orders RETURNING id")',
+])
+def test_raw_sql_writes_are_seen_whatever_the_library(call):
+    result = _analyze("svc.ts", f"async function f(db, id) {{ await {call}; }}")
+    effects = _func(result, "f").side_effects
+    assert [(e.kind, e.op, e.detail, e.verb) for e in effects] == [("db", "write", "orders", "DELETE")]
+
+
+@pytest.mark.parametrize("call", [
+    'db.all("SELECT * FROM orders")',
+    'db.any("SELECT * FROM orders")',
+    'knex.raw("SELECT * FROM orders")',
+    'sequelize.query("SELECT * FROM orders")',
+    'sql`SELECT * FROM orders WHERE id = ${id}`',
+    'prisma.$queryRaw`SELECT * FROM orders`',
+])
+def test_raw_sql_reads_stay_reads(call):
+    result = _analyze("svc.ts", f"async function f(db, id) {{ await {call}; }}")
+    assert _effects(result, "f") == [("db", "read", "orders")]
+
+
+@pytest.mark.parametrize("call", [
+    "db.exec(statement)",
+    "db.run(statement)",
+    "db.prepare(statement).run(id)",
+    "env.DB.prepare(statement).run()",
+    'db.run("DELETE FROM orders WHERE id = " + id)',
+    "db.exec(`${statement}`)",
+    "knex.raw(statement)",
+    "sequelize.query(statement)",
+])
+def test_raw_sql_that_is_not_a_literal_is_unknown(call):
+    result = _analyze("svc.js", f"async function f(db, env, id, statement) {{ await {call}; }}")
+    assert [(e.kind, e.op) for e in _func(result, "f").side_effects] == [("db", "unknown")]
+
+
+def test_a_prepared_statement_keeps_the_effect_of_its_sql():
+    result = _analyze("svc.js", """
+        function f(db, id) { db.prepare("DELETE FROM orders WHERE id = ?").run(id); }
+    """)
+    assert _effects(result, "f") == [("db", "write", "orders")]
+
+
+@pytest.mark.parametrize("call", [
+    "DB_URL_RE.exec(line)",
+    "/delete from/.exec(line)",
+    "dockerClient.run(image)",
+    "db.run(() => next())",
+    "db.get(key)",
+    'db.exec("PRAGMA journal_mode = WAL")',
+    "Order.find().exec()",
+    'search.query("create account")',
+    'list.none("delete")',
+    "gql`query { orders { id } }`",
+    "graphql`mutation { deleteOrder }`",
+    "html`Delete from cart`",
+    "sql`count(*)`",
+])
+def test_calls_that_only_look_like_raw_sql_have_no_sql_effect(call):
+    result = _analyze("svc.js", f"function f(db, line, image, key) {{ return {call}; }}")
+    assert not [e for e in _func(result, "f").side_effects if e.op != "read"]
+
+
 def test_payment_sdk_packages_are_side_effects():
     result = _analyze("pay.js", """
         const Mollie = require("@mollie/api-client");

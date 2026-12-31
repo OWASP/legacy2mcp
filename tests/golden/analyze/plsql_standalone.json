@@ -1,0 +1,417 @@
+{
+  "schema_version": "1",
+  "project": "plsql_standalone",
+  "summary": {
+    "files": 2,
+    "lines": 15,
+    "languages": {
+      "plsql": {
+        "files": 2,
+        "lines": 15
+      }
+    },
+    "frameworks": [
+      "plsql"
+    ],
+    "entry_points": 2,
+    "functions": 2,
+    "side_effects": {
+      "db": 2
+    },
+    "flows": 2,
+    "risk": {
+      "read_only": 1,
+      "low_risk_write": 1,
+      "high_risk": 0
+    }
+  },
+  "scan": {
+    "included_files": 2,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "close_invoice.sql",
+      "language": "plsql",
+      "name": "close_invoice",
+      "lines": 7,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "close_invoice",
+          "line": 1,
+          "end_line": 6,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "UPDATE",
+              "line": 5,
+              "detail": "invoices",
+              "verb": "update"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "get_invoice_total.sql",
+      "language": "plsql",
+      "name": "get_invoice_total",
+      "lines": 8,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "get_invoice_total",
+          "line": 1,
+          "end_line": 7,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "sum"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "SELECT",
+              "line": 6,
+              "detail": "invoices",
+              "verb": "select"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "sum": 6
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "stored_procedure",
+      "framework": "plsql",
+      "handler": "close_invoice.sql::close_invoice",
+      "file": "close_invoice.sql",
+      "line": 1,
+      "name": "close_invoice",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "stored_procedure",
+      "framework": "plsql",
+      "handler": "get_invoice_total.sql::get_invoice_total",
+      "file": "get_invoice_total.sql",
+      "line": 1,
+      "name": "get_invoice_total",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:invoices",
+        "kind": "db",
+        "label": "invoices"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "close_invoice.sql::close_invoice",
+        "resource": "db:invoices",
+        "op": "write"
+      },
+      {
+        "function": "get_invoice_total.sql::get_invoice_total",
+        "resource": "db:invoices",
+        "op": "read"
+      }
+    ],
+    "stats": {
+      "internal_calls": 0,
+      "unresolved_calls": 1,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "close-invoice",
+      "name": "close_invoice",
+      "entry_kind": "stored_procedure",
+      "entry_name": "close_invoice",
+      "handler": "close_invoice.sql::close_invoice",
+      "framework": "plsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "close_invoice.sql::close_invoice",
+          "line": 1,
+          "label": "close_invoice -> close_invoice",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "close_invoice.sql::close_invoice",
+          "line": 5,
+          "label": "writes invoices",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:invoices",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "close_invoice.sql::close_invoice"
+      ],
+      "resources": [
+        {
+          "resource": "db:invoices",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes invoices",
+          "where": "close_invoice.sql:5"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-invoice-total",
+      "name": "get_invoice_total",
+      "entry_kind": "stored_procedure",
+      "entry_name": "get_invoice_total",
+      "handler": "get_invoice_total.sql::get_invoice_total",
+      "framework": "plsql",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "get_invoice_total.sql::get_invoice_total",
+          "line": 1,
+          "label": "get_invoice_total -> get_invoice_total",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "get_invoice_total.sql::get_invoice_total",
+          "line": 6,
+          "label": "reads invoices",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:invoices",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "get_invoice_total.sql::get_invoice_total"
+      ],
+      "resources": [
+        {
+          "resource": "db:invoices",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "close_invoice",
+      "flow_id": "close-invoice",
+      "description": "Stored procedure close_invoice.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_invoice_total",
+      "flow_id": "get-invoice-total",
+      "description": "Stored procedure get_invoice_total.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 2 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "close-invoice",
+          "get-invoice-total"
+        ],
+        "tool_flows": [],
+        "risk": "low_risk_write"
+      }
+    ],
+    "approvals": [],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "close-invoice",
+        "get-invoice-total"
+      ],
+      "evidence": [
+        "close_invoice: invoice",
+        "get_invoice_total: invoice"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 1 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-invoice-total"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "close-invoice"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 0 specialist agent(s) over the phase 1-2 tools and add 1 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 7,
+        "risk": "low_risk_write",
+        "tool_flows": [],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

@@ -933,6 +933,60 @@
         "no authentication detected on this write"
       ],
       "source": "rules"
+    },
+    {
+      "name": "billing_cancel_invoice",
+      "flow_id": "billing-cancel-invoice",
+      "description": "Stored procedure billing.cancel_invoice.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "billing_get_balance",
+      "flow_id": "billing-get-balance",
+      "description": "Stored procedure billing.get_balance.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "billing_record_invoice",
+      "flow_id": "billing-record-invoice",
+      "description": "Stored procedure billing.record_invoice.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": [],
+      "source": "rules"
     }
   ],
   "orchestration": {
@@ -1024,12 +1078,13 @@
       {
         "id": "phase-1",
         "name": "Phase 1: Read-only tools",
-        "summary": "Expose 1 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "summary": "Expose 2 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
         "effort": "S",
-        "effort_days": 2,
+        "effort_days": 3,
         "risk": "read_only",
         "tool_flows": [
-          "get-billing-invoices"
+          "get-billing-invoices",
+          "billing-get-balance"
         ],
         "prerequisites": [
           "Review each tool's description and input schema in the report",
@@ -1043,12 +1098,13 @@
       {
         "id": "phase-2",
         "name": "Phase 2: Low-risk writes with approval",
-        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "summary": "Add 2 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
         "effort": "S",
-        "effort_days": 3,
+        "effort_days": 4,
         "risk": "low_risk_write",
         "tool_flows": [
-          "post-billing-invoices"
+          "post-billing-invoices",
+          "billing-record-invoice"
         ],
         "prerequisites": [
           "Decide the approval policy (who approves, which writes are auto-approved)",
@@ -1062,12 +1118,13 @@
       {
         "id": "phase-3",
         "name": "Phase 3: Agent orchestration",
-        "summary": "Run a coordinator with 1 specialist agent(s); add 1 high-risk tool(s) (HTTP DELETE endpoint; deletes invoices records) behind human approval on every call, and 1 multimodal intake path(s).",
+        "summary": "Run a coordinator with 1 specialist agent(s); add 2 high-risk tool(s) (HTTP DELETE endpoint; deletes invoices records) behind human approval on every call, and 1 multimodal intake path(s).",
         "effort": "M",
-        "effort_days": 10,
+        "effort_days": 12,
         "risk": "high_risk",
         "tool_flows": [
-          "delete-billing-invoices-cancelled"
+          "delete-billing-invoices-cancelled",
+          "billing-cancel-invoice"
         ],
         "prerequisites": [
           "Human-approval UI or chat step wired to the coordinator",

@@ -1,0 +1,73 @@
+# ---------------------------------------------------------------------------
+# Template: exposing allowlisted IBM IMS transactions over IMS Connect TCP/IP
+# (HWSSMPL0 / HWSSMPL1 IRM + LLZZ framing) to an AI agent as typed MCP tools.
+#
+# Status: built against IBM's documented HWSIMSCB, CSM, and RSM layouts and
+# tested offline against an in-process fake server — NOT yet verified against
+# a live z/OS IMS Connect instance.
+#
+# Safety defaults:
+# - Every transaction is treated as a write unless its entry sets
+#   `read_only: true`. Transaction names are never used to guess.
+# - Write transactions stay hidden unless `allow_write_operations: true`.
+# - Credentials and TLS file paths come from environment variables only.
+# ---------------------------------------------------------------------------
+
+server:
+  name: "ims-connect-mcp"
+
+adapters:
+  - id: mainframe
+    type: ims
+    config:
+      host: imsconnect.example.internal
+      port: 9999
+      datastore: IMS1                  # IRM_IMSDESTID (1-8 chars)
+      client_id: LEG2MCP               # IRM_CLIENTID (1-8 chars)
+      exit_id: "*SAMPL1*"              # HWSSMPL1 sample exit identifier
+      codepage: cp037                  # Default EBCDIC US code page
+      tls: true                        # Set false only on a trusted/AT-TLS tunnel
+      tls_ca_file_env: IMS_CA_BUNDLE
+      # Optional RACF credentials (env var names only; never put values here):
+      # racf_userid_env: IMS_RACF_USER
+      # racf_group_env: IMS_RACF_GROUP
+      # racf_password_env: IMS_RACF_PASS   # requires tls: true unless allow_plaintext_racf_password: true (isolated test LPAR / AT-TLS tunnel only)
+      allow_plaintext_racf_password: false
+      allow_write_operations: false
+      redact_audit_arguments: true
+      timeout_seconds: 15
+      max_response_bytes: 1048576      # 1 MiB cap per reply
+      max_segments: 100                # LLZZ segment cap per reply
+      transactions:
+        - name: get_account_balance
+          code: GETBAL
+          description: "Look up an account balance by account ID."
+          read_only: true              # Must be explicit; names are never guessed
+          commit_mode: CM1
+          fields:
+            - name: account_id
+              type: string
+              length: 12
+          response_fields:
+            - name: status
+              type: string
+              length: 4
+            - name: balance_cents
+              type: integer
+              length: 10
+
+        - name: post_credit            # Write (read_only defaults to false): hidden
+          code: CRED01
+          commit_mode: CM0
+          fields:
+            - name: account_id
+              type: string
+              length: 12
+            - name: amount_cents
+              type: integer
+              length: 8
+
+security:
+  audit:
+    enabled: true
+    path: "./legacy2mcp-audit.log"

@@ -11,6 +11,29 @@ permissions:
   contents: read
 
 jobs:
+  corba-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mamba-org/setup-micromamba@v3.2.1
+        with:
+          environment-name: corba
+          channels: conda-forge
+          create-args: >-
+            python=3.12 omniorb omniorbpy
+      - name: Build and install the wheel with the ORB runtime
+        run: |
+          python -m pip wheel --no-deps . -w dist
+          python -m pip install dist/*.whl pytest pytest-asyncio
+          echo "CORBA_PYTHON=$CONDA_PREFIX/bin/python" >> "$GITHUB_ENV"
+      - name: Exercise the installed helper against a loopback servant
+        working-directory: ${{ runner.temp }}
+        run: python -m pytest -q "$GITHUB_WORKSPACE/tests/adapters/corba/test_integration.py"
+
   rmi-integration:
     runs-on: ubuntu-latest
     steps:

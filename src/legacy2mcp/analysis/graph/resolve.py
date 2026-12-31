@@ -33,8 +33,10 @@ class Resolver:
         # VB projects have no imports in the file header, so calls are resolved
         # through the type read off the receiver (field/parameter) instead.
         self.vbnet_by_type: dict[str, list[str]] = {}
+        self.abl_by_name: dict[str, list[str]] = {}
         self.go_by_type: dict[str, list[str]] = {}
         self.by_name: dict[str, Module] = {}
+        self.java_classes: dict[tuple[str, str, str], str] = {}  # folder or "*", package, class -> file
         self.functions: dict[str, tuple[Module, Function]] = {}
         self.classes: dict[str, tuple[Module, Class]] = {}
         for m in modules:
@@ -74,11 +76,21 @@ class Resolver:
                     )
             for c in m.classes:
                 self.classes[f"{m.path}::{c.name}"] = (m, c)
+                if m.language == "java":
+                    package, _, main = m.name.rpartition(".")
+                    for folder in (m.path.rpartition("/")[0], "*"):
+                        if c.name == main and folder != "*":
+                            self.java_classes[folder, package, main] = m.path
+                        self.java_classes.setdefault((folder, package, c.name), m.path)
                 if m.language == "scala":
                     for method in c.methods:
                         self.scala_by_type.setdefault(f"{c.name}.{method}", []).append(
                             f"{m.path}::{c.name}.{method}"
                         )
+            if m.language == "abl":
+                for f in m.functions:
+                    key = f"{m.path}::{f.qualname}"
+                    self.abl_by_name.setdefault(f.qualname.lower(), []).append(key)
             if m.language == "vbnet":
                 for f in m.functions:
                     key = f"{m.path}::{f.qualname}"
@@ -200,6 +212,17 @@ class Resolver:
         if caller_module is not None and caller_module.language == "tsql":
             return self._tsql_function(name, caller_module, caller_qualname)
 
+        if caller_module is not None and caller_module.language == "abl":
+            wanted = name.lower()
+            local_exact = [
+                k for k in self.abl_by_name.get(wanted, [])
+                if k.startswith(f"{caller_module.path}::")
+            ]
+            if len(local_exact) == 1:
+                return local_exact[0]
+            matches = self.abl_by_name.get(wanted, [])
+            return matches[0] if len(matches) == 1 else None
+
         call_arity = None
         if caller_module is not None and caller_module.language == "elixir":
             base, sep, raw_arity = name.rpartition("/")
@@ -269,6 +292,26 @@ class Resolver:
             if len(matches) == 1:
                 return matches[0]
             return None
+        if caller_module is not None and caller_module.language == "java":
+            # A file is named after one class. A call into another class of it is
+            # written `<package>.Cleaner.Cleaner.clean`, which names no module, and
+            # `Cleaner.sweep()` without an import means a class of the same package.
+            package = caller_module.name.rpartition(".")[0]
+            owner, _, method = name.rpartition(".")
+            cls = owner.rpartition(".")[2]
+            if owner in {cls, f"{package}.{cls}.{cls}".lstrip(".")}:
+                # A package is a folder, so the class next to the caller is meant. Modules
+                # of one repository can share a package: only then look at other folders.
+                folder = caller_module.path.rpartition("/")[0]
+                named = self.by_name.get(f"{package}.{cls}".lstrip("."))
+                for path in (
+                    caller_module.path,
+                    self.java_classes.get((folder, package, cls)),
+                    named and named.path,
+                    self.java_classes.get(("*", package, cls)),
+                ):
+                    if (key := f"{path}::{cls}.{method}") in self.functions:
+                        return key
         found = self.split(name)
         if found is None:
             if caller_module is not None and caller_module.language == "scala":

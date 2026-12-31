@@ -1,0 +1,1640 @@
+{
+  "schema_version": "1",
+  "project": "abl_distribution",
+  "summary": {
+    "files": 6,
+    "lines": 81,
+    "languages": {
+      "abl": {
+        "files": 6,
+        "lines": 81
+      }
+    },
+    "frameworks": [
+      "openedge-abl",
+      "pasoe"
+    ],
+    "entry_points": 8,
+    "functions": 9,
+    "side_effects": {
+      "db": 9,
+      "email": 1,
+      "file": 2,
+      "http_out": 1
+    },
+    "flows": 8,
+    "risk": {
+      "read_only": 1,
+      "low_risk_write": 3,
+      "high_risk": 4
+    }
+  },
+  "scan": {
+    "included_files": 6,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "api/OrdersHandler.cls",
+      "language": "abl",
+      "name": "api/OrdersHandler",
+      "lines": 37,
+      "imports": {
+        "IWebRequest": "OpenEdge.Web.IWebRequest",
+        "WebHandler": "OpenEdge.Web.WebHandler",
+        "defs/temp-tables.i": "defs/temp-tables.i"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "OrdersHandler",
+          "line": 6,
+          "end_line": 37,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersHandler.HandleGet",
+          "line": 8,
+          "end_line": 15,
+          "params": [
+            {
+              "name": "poRequest",
+              "type": "IWebRequest",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "FOR EACH Order",
+              "line": 11,
+              "detail": "Order",
+              "verb": "for each"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersHandler.HandlePost",
+          "line": 20,
+          "end_line": 25,
+          "params": [
+            {
+              "name": "poRequest",
+              "type": "IWebRequest",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "CREATE bOrder",
+              "line": 22,
+              "detail": "Order",
+              "verb": "create"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "ASSIGN bOrder.Status",
+              "line": 23,
+              "detail": "Order",
+              "verb": "assign"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersHandler.HandlePut",
+          "line": 27,
+          "end_line": 31,
+          "params": [
+            {
+              "name": "poRequest",
+              "type": "IWebRequest",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "helpers/archive-order.p::archive-order",
+            "helpers/notify-dispatch.p::notify-dispatch"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "helpers/archive-order.p::archive-order": 28,
+            "helpers/notify-dispatch.p::notify-dispatch": 29
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "OrdersHandler.HandleDelete",
+          "line": 33,
+          "end_line": 36,
+          "params": [
+            {
+              "name": "poRequest",
+              "type": "IWebRequest",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "helpers/delete-order.p::delete-order"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "helpers/delete-order.p::delete-order": 34
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "OrdersHandler",
+          "line": 5,
+          "bases": [
+            "OpenEdge.Web.WebHandler"
+          ],
+          "methods": [
+            "HandleGet",
+            "HandlePost",
+            "HandlePut",
+            "HandleDelete"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "defs/temp-tables.i",
+      "language": "abl",
+      "name": "defs/temp-tables",
+      "lines": 4,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "helpers/archive-order.p",
+      "language": "abl",
+      "name": "helpers/archive-order",
+      "lines": 12,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "archive-order",
+          "line": 6,
+          "end_line": 12,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "FIND bSrc",
+              "line": 6,
+              "detail": "Order",
+              "verb": "find"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "BUFFER-COPY bSrc",
+              "line": 8,
+              "detail": "Order",
+              "verb": "buffer-copy"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "BUFFER-COPY bSrc TO bArc",
+              "line": 8,
+              "detail": "OrderArchive",
+              "verb": "buffer-copy"
+            },
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "OUTPUT TO /tmp/order-archive.csv",
+              "line": 9,
+              "detail": "/tmp/order-archive.csv",
+              "verb": "output"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "helpers/delete-order.p",
+      "language": "abl",
+      "name": "helpers/delete-order",
+      "lines": 7,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "delete-order",
+          "line": 5,
+          "end_line": 7,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "FIND bOrder",
+              "line": 5,
+              "detail": "Order",
+              "verb": "find"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "DELETE bOrder",
+              "line": 7,
+              "detail": "Order",
+              "verb": "delete"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "helpers/notify-dispatch.p",
+      "language": "abl",
+      "name": "helpers/notify-dispatch",
+      "lines": 12,
+      "imports": {
+        "ClientBuilder": "OpenEdge.Net.HTTP.ClientBuilder",
+        "RequestBuilder": "OpenEdge.Net.HTTP.RequestBuilder",
+        "URI": "OpenEdge.Net.URI"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "notify-dispatch",
+          "line": 9,
+          "end_line": 12,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "RequestBuilder:POST",
+              "line": 9,
+              "detail": "https://carrier.example.com/ship",
+              "verb": "post"
+            },
+            {
+              "kind": "email",
+              "op": "write",
+              "call": "RUN utils/smtpmail.p",
+              "line": 12,
+              "detail": "utils/smtpmail.p",
+              "verb": "send"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "jobs/nightly-export.p",
+      "language": "abl",
+      "name": "jobs/nightly-export",
+      "lines": 9,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "nightly-export",
+          "line": 4,
+          "end_line": 9,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "file",
+              "op": "write",
+              "call": "OUTPUT TO /tmp/customers-export.csv",
+              "line": 4,
+              "detail": "/tmp/customers-export.csv",
+              "verb": "output"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "FOR EACH Customer",
+              "line": 5,
+              "detail": "Customer",
+              "verb": "for each"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "cli_command",
+      "framework": "openedge-abl",
+      "handler": "helpers/archive-order.p::archive-order",
+      "file": "helpers/archive-order.p",
+      "line": 6,
+      "name": "archive-order",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "openedge-abl",
+      "handler": "helpers/delete-order.p::delete-order",
+      "file": "helpers/delete-order.p",
+      "line": 5,
+      "name": "delete-order",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "openedge-abl",
+      "handler": "jobs/nightly-export.p::nightly-export",
+      "file": "jobs/nightly-export.p",
+      "line": 4,
+      "name": "nightly-export",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "openedge-abl",
+      "handler": "helpers/notify-dispatch.p::notify-dispatch",
+      "file": "helpers/notify-dispatch.p",
+      "line": 9,
+      "name": "notify-dispatch",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "pasoe",
+      "handler": "api/OrdersHandler.cls::OrdersHandler.HandleDelete",
+      "file": "api/OrdersHandler.cls",
+      "line": 33,
+      "name": "DELETE /<OrdersHandler>",
+      "method": "DELETE",
+      "path": "/<OrdersHandler>",
+      "params": [
+        {
+          "name": "poRequest",
+          "type": "IWebRequest",
+          "required": true,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "pasoe",
+      "handler": "api/OrdersHandler.cls::OrdersHandler.HandleGet",
+      "file": "api/OrdersHandler.cls",
+      "line": 8,
+      "name": "GET /<OrdersHandler>",
+      "method": "GET",
+      "path": "/<OrdersHandler>",
+      "params": [
+        {
+          "name": "poRequest",
+          "type": "IWebRequest",
+          "required": true,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "pasoe",
+      "handler": "api/OrdersHandler.cls::OrdersHandler.HandlePost",
+      "file": "api/OrdersHandler.cls",
+      "line": 20,
+      "name": "POST /<OrdersHandler>",
+      "method": "POST",
+      "path": "/<OrdersHandler>",
+      "params": [
+        {
+          "name": "poRequest",
+          "type": "IWebRequest",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "pasoe",
+      "handler": "api/OrdersHandler.cls::OrdersHandler.HandlePut",
+      "file": "api/OrdersHandler.cls",
+      "line": 27,
+      "name": "PUT /<OrdersHandler>",
+      "method": "PUT",
+      "path": "/<OrdersHandler>",
+      "params": [
+        {
+          "name": "poRequest",
+          "type": "IWebRequest",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "api/OrdersHandler.cls::OrdersHandler.HandleDelete",
+        "target": "helpers/delete-order.p::delete-order",
+        "kind": "call",
+        "line": 34
+      },
+      {
+        "source": "api/OrdersHandler.cls::OrdersHandler.HandlePut",
+        "target": "helpers/archive-order.p::archive-order",
+        "kind": "call",
+        "line": 28
+      },
+      {
+        "source": "api/OrdersHandler.cls::OrdersHandler.HandlePut",
+        "target": "helpers/notify-dispatch.p::notify-dispatch",
+        "kind": "call",
+        "line": 29
+      }
+    ],
+    "module_edges": [
+      {
+        "source": "api/OrdersHandler.cls",
+        "target": "defs/temp-tables.i",
+        "names": [
+          "defs/temp-tables.i"
+        ]
+      }
+    ],
+    "resources": [
+      {
+        "id": "db:Customer",
+        "kind": "db",
+        "label": "Customer"
+      },
+      {
+        "id": "db:Order",
+        "kind": "db",
+        "label": "Order"
+      },
+      {
+        "id": "db:OrderArchive",
+        "kind": "db",
+        "label": "OrderArchive"
+      },
+      {
+        "id": "email",
+        "kind": "email",
+        "label": "email"
+      },
+      {
+        "id": "file:/tmp/customers-export.csv",
+        "kind": "file",
+        "label": "/tmp/customers-export.csv"
+      },
+      {
+        "id": "file:/tmp/order-archive.csv",
+        "kind": "file",
+        "label": "/tmp/order-archive.csv"
+      },
+      {
+        "id": "http:carrier.example.com",
+        "kind": "http_out",
+        "label": "carrier.example.com"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "api/OrdersHandler.cls::OrdersHandler.HandleGet",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "api/OrdersHandler.cls::OrdersHandler.HandlePost",
+        "resource": "db:Order",
+        "op": "write"
+      },
+      {
+        "function": "helpers/archive-order.p::archive-order",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "helpers/archive-order.p::archive-order",
+        "resource": "db:OrderArchive",
+        "op": "write"
+      },
+      {
+        "function": "helpers/archive-order.p::archive-order",
+        "resource": "file:/tmp/order-archive.csv",
+        "op": "write"
+      },
+      {
+        "function": "helpers/delete-order.p::delete-order",
+        "resource": "db:Order",
+        "op": "read"
+      },
+      {
+        "function": "helpers/delete-order.p::delete-order",
+        "resource": "db:Order",
+        "op": "write"
+      },
+      {
+        "function": "helpers/notify-dispatch.p::notify-dispatch",
+        "resource": "email",
+        "op": "write"
+      },
+      {
+        "function": "helpers/notify-dispatch.p::notify-dispatch",
+        "resource": "http:carrier.example.com",
+        "op": "write"
+      },
+      {
+        "function": "jobs/nightly-export.p::nightly-export",
+        "resource": "db:Customer",
+        "op": "read"
+      },
+      {
+        "function": "jobs/nightly-export.p::nightly-export",
+        "resource": "file:/tmp/customers-export.csv",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 3,
+      "unresolved_calls": 0,
+      "external_packages": [
+        "OpenEdge"
+      ]
+    }
+  },
+  "flows": [
+    {
+      "id": "archive-order",
+      "name": "archive-order",
+      "entry_kind": "cli_command",
+      "entry_name": "archive-order",
+      "handler": "helpers/archive-order.p::archive-order",
+      "framework": "openedge-abl",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 6,
+          "label": "archive-order -> archive-order",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 6,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 8,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 0,
+          "kind": "effect",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 8,
+          "label": "writes OrderArchive",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:OrderArchive",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 5,
+          "depth": 0,
+          "kind": "effect",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 9,
+          "label": "writes /tmp/order-archive.csv",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:/tmp/order-archive.csv",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "helpers/archive-order.p::archive-order"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        },
+        {
+          "resource": "db:OrderArchive",
+          "op": "write"
+        },
+        {
+          "resource": "file:/tmp/order-archive.csv",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes OrderArchive",
+          "where": "helpers/archive-order.p:8"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes files (/tmp/order-archive.csv)",
+          "where": "helpers/archive-order.p:9"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "delete-order",
+      "name": "delete-order",
+      "entry_kind": "cli_command",
+      "entry_name": "delete-order",
+      "handler": "helpers/delete-order.p::delete-order",
+      "framework": "openedge-abl",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "helpers/delete-order.p::delete-order",
+          "line": 5,
+          "label": "delete-order -> delete-order",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "helpers/delete-order.p::delete-order",
+          "line": 5,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "helpers/delete-order.p::delete-order",
+          "line": 7,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "helpers/delete-order.p::delete-order"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes Order records",
+          "where": "helpers/delete-order.p:7"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "nightly-export",
+      "name": "nightly-export",
+      "entry_kind": "cli_command",
+      "entry_name": "nightly-export",
+      "handler": "jobs/nightly-export.p::nightly-export",
+      "framework": "openedge-abl",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "jobs/nightly-export.p::nightly-export",
+          "line": 4,
+          "label": "nightly-export -> nightly-export",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "jobs/nightly-export.p::nightly-export",
+          "line": 4,
+          "label": "writes /tmp/customers-export.csv",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:/tmp/customers-export.csv",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "jobs/nightly-export.p::nightly-export",
+          "line": 5,
+          "label": "reads Customer",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Customer",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "jobs/nightly-export.p::nightly-export"
+      ],
+      "resources": [
+        {
+          "resource": "db:Customer",
+          "op": "read"
+        },
+        {
+          "resource": "file:/tmp/customers-export.csv",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes files (/tmp/customers-export.csv)",
+          "where": "jobs/nightly-export.p:4"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "notify-dispatch",
+      "name": "notify-dispatch",
+      "entry_kind": "cli_command",
+      "entry_name": "notify-dispatch",
+      "handler": "helpers/notify-dispatch.p::notify-dispatch",
+      "framework": "openedge-abl",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "helpers/notify-dispatch.p::notify-dispatch",
+          "line": 9,
+          "label": "notify-dispatch -> notify-dispatch",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "helpers/notify-dispatch.p::notify-dispatch",
+          "line": 9,
+          "label": "sends to carrier.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:carrier.example.com",
+          "risk": "high_risk"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "helpers/notify-dispatch.p::notify-dispatch",
+          "line": 12,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "helpers/notify-dispatch.p::notify-dispatch"
+      ],
+      "resources": [
+        {
+          "resource": "email",
+          "op": "write"
+        },
+        {
+          "resource": "http:carrier.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (carrier.example.com)",
+          "where": "helpers/notify-dispatch.p:9"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "helpers/notify-dispatch.p:12"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "delete-ordershandler",
+      "name": "DELETE /<OrdersHandler>",
+      "entry_kind": "http_route",
+      "entry_name": "DELETE /<OrdersHandler>",
+      "handler": "api/OrdersHandler.cls::OrdersHandler.HandleDelete",
+      "framework": "pasoe",
+      "method": "DELETE",
+      "path": "/<OrdersHandler>",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "api/OrdersHandler.cls::OrdersHandler.HandleDelete",
+          "line": 33,
+          "label": "DELETE /<OrdersHandler> -> OrdersHandler.HandleDelete",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "helpers/delete-order.p::delete-order",
+          "line": 34,
+          "label": "calls delete-order",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "helpers/delete-order.p::delete-order",
+          "line": 5,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "helpers/delete-order.p::delete-order",
+          "line": 7,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "api/OrdersHandler.cls::OrdersHandler.HandleDelete",
+        "helpers/delete-order.p::delete-order"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes Order records",
+          "where": "helpers/delete-order.p:7"
+        },
+        {
+          "level": "high_risk",
+          "text": "HTTP DELETE endpoint",
+          "where": "api/OrdersHandler.cls:33"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "api/OrdersHandler.cls:33"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-ordershandler",
+      "name": "GET /<OrdersHandler>",
+      "entry_kind": "http_route",
+      "entry_name": "GET /<OrdersHandler>",
+      "handler": "api/OrdersHandler.cls::OrdersHandler.HandleGet",
+      "framework": "pasoe",
+      "method": "GET",
+      "path": "/<OrdersHandler>",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "api/OrdersHandler.cls::OrdersHandler.HandleGet",
+          "line": 8,
+          "label": "GET /<OrdersHandler> -> OrdersHandler.HandleGet",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "api/OrdersHandler.cls::OrdersHandler.HandleGet",
+          "line": 11,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "api/OrdersHandler.cls::OrdersHandler.HandleGet"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-ordershandler",
+      "name": "POST /<OrdersHandler>",
+      "entry_kind": "http_route",
+      "entry_name": "POST /<OrdersHandler>",
+      "handler": "api/OrdersHandler.cls::OrdersHandler.HandlePost",
+      "framework": "pasoe",
+      "method": "POST",
+      "path": "/<OrdersHandler>",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "api/OrdersHandler.cls::OrdersHandler.HandlePost",
+          "line": 20,
+          "label": "POST /<OrdersHandler> -> OrdersHandler.HandlePost",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "api/OrdersHandler.cls::OrdersHandler.HandlePost",
+          "line": 22,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "api/OrdersHandler.cls::OrdersHandler.HandlePost",
+          "line": 23,
+          "label": "writes Order",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Order",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "api/OrdersHandler.cls::OrdersHandler.HandlePost"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes Order",
+          "where": "api/OrdersHandler.cls:22"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "api/OrdersHandler.cls:20"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "put-ordershandler",
+      "name": "PUT /<OrdersHandler>",
+      "entry_kind": "http_route",
+      "entry_name": "PUT /<OrdersHandler>",
+      "handler": "api/OrdersHandler.cls::OrdersHandler.HandlePut",
+      "framework": "pasoe",
+      "method": "PUT",
+      "path": "/<OrdersHandler>",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "api/OrdersHandler.cls::OrdersHandler.HandlePut",
+          "line": 27,
+          "label": "PUT /<OrdersHandler> -> OrdersHandler.HandlePut",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 28,
+          "label": "calls archive-order",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 6,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 8,
+          "label": "reads Order",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Order",
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 8,
+          "label": "writes OrderArchive",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:OrderArchive",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 6,
+          "depth": 1,
+          "kind": "effect",
+          "function": "helpers/archive-order.p::archive-order",
+          "line": 9,
+          "label": "writes /tmp/order-archive.csv",
+          "effect_kind": "file",
+          "op": "write",
+          "resource": "file:/tmp/order-archive.csv",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 7,
+          "depth": 1,
+          "kind": "call",
+          "function": "helpers/notify-dispatch.p::notify-dispatch",
+          "line": 29,
+          "label": "calls notify-dispatch",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 8,
+          "depth": 1,
+          "kind": "effect",
+          "function": "helpers/notify-dispatch.p::notify-dispatch",
+          "line": 9,
+          "label": "sends to carrier.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:carrier.example.com",
+          "risk": "high_risk"
+        },
+        {
+          "order": 9,
+          "depth": 1,
+          "kind": "effect",
+          "function": "helpers/notify-dispatch.p::notify-dispatch",
+          "line": 12,
+          "label": "sends email via email",
+          "effect_kind": "email",
+          "op": "write",
+          "resource": "email",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "api/OrdersHandler.cls::OrdersHandler.HandlePut",
+        "helpers/archive-order.p::archive-order",
+        "helpers/notify-dispatch.p::notify-dispatch"
+      ],
+      "resources": [
+        {
+          "resource": "db:Order",
+          "op": "read"
+        },
+        {
+          "resource": "db:OrderArchive",
+          "op": "write"
+        },
+        {
+          "resource": "email",
+          "op": "write"
+        },
+        {
+          "resource": "file:/tmp/order-archive.csv",
+          "op": "write"
+        },
+        {
+          "resource": "http:carrier.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes OrderArchive",
+          "where": "helpers/archive-order.p:8"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes files (/tmp/order-archive.csv)",
+          "where": "helpers/archive-order.p:9"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (carrier.example.com)",
+          "where": "helpers/notify-dispatch.p:9"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends email outside the system",
+          "where": "helpers/notify-dispatch.p:12"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "api/OrdersHandler.cls:27"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "delete__orders_handler",
+      "flow_id": "delete-ordershandler",
+      "description": "DELETE /<OrdersHandler>. Changes Order.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": false,
+      "method": "DELETE",
+      "path": "/<OrdersHandler>",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "poRequest": {
+            "type": "object",
+            "description": "IWebRequest (structure not inferred -- review); query-string parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "poRequest"
+        ]
+      },
+      "notes": [
+        "route path could not be resolved; set the real path before exposing",
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "get__orders_handler",
+      "flow_id": "get-ordershandler",
+      "description": "GET /<OrdersHandler>. Reads Order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": false,
+      "exposable": false,
+      "method": "GET",
+      "path": "/<OrdersHandler>",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "poRequest": {
+            "type": "object",
+            "description": "IWebRequest (structure not inferred -- review); query-string parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "poRequest"
+        ]
+      },
+      "notes": [
+        "route path could not be resolved; set the real path before exposing"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "orders_handler",
+      "flow_id": "post-ordershandler",
+      "description": "POST /<OrdersHandler>. Changes Order.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": false,
+      "method": "POST",
+      "path": "/<OrdersHandler>",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "poRequest": {
+            "type": "object",
+            "description": "IWebRequest (structure not inferred -- review); request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "poRequest"
+        ]
+      },
+      "notes": [
+        "route path could not be resolved; set the real path before exposing",
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    },
+    {
+      "name": "replace__orders_handler",
+      "flow_id": "put-ordershandler",
+      "description": "PUT /<OrdersHandler>. Reads Order. Changes /tmp/order-archive.csv, OrderArchive, carrier.example.com, email.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": false,
+      "method": "PUT",
+      "path": "/<OrdersHandler>",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "poRequest": {
+            "type": "object",
+            "description": "IWebRequest (structure not inferred -- review); request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "poRequest"
+        ]
+      },
+      "notes": [
+        "route path could not be resolved; set the real path before exposing",
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "ordershandler-agent",
+        "name": "Ordershandler agent",
+        "role": "specialist",
+        "description": "Handles ordershandler requests with 0 tools; 3 change data and need approval.",
+        "domain": "ordershandler",
+        "flows": [
+          "delete-ordershandler",
+          "get-ordershandler",
+          "post-ordershandler",
+          "put-ordershandler"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      },
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 4 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "archive-order",
+          "delete-order",
+          "nightly-export",
+          "notify-dispatch"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "document",
+      "title": "Document intake",
+      "description": "Let an agent read uploaded or emailed documents (PDFs, receipts, spreadsheets) and fill these flows' inputs, with the extracted fields shown to a person before any write.",
+      "flows": [
+        "archive-order",
+        "nightly-export",
+        "put-ordershandler"
+      ],
+      "evidence": [
+        "archive-order: file",
+        "nightly-export: file",
+        "PUT /<OrdersHandler>: file"
+      ],
+      "source": "rules"
+    },
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-ordershandler"
+      ],
+      "evidence": [
+        "GET /<OrdersHandler>: order"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "No read-only HTTP flows were found; start by adding a lookup endpoint or review the excluded paths.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "No low-risk write tools were proposed; use this phase to put approvals and auth in place for phase 3.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 3 write flow(s) that showed none"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 1 specialist agent(s) over the phase 1-2 tools and add 2 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 11,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

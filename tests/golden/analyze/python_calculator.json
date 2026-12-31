@@ -1,0 +1,533 @@
+{
+  "schema_version": "1",
+  "project": "python_calculator",
+  "summary": {
+    "files": 3,
+    "lines": 80,
+    "languages": {
+      "python": {
+        "files": 3,
+        "lines": 80
+      }
+    },
+    "frameworks": [],
+    "entry_points": 0,
+    "functions": 12,
+    "side_effects": {
+      "db": 1
+    },
+    "flows": 0,
+    "risk": {
+      "read_only": 0,
+      "low_risk_write": 0,
+      "high_risk": 0
+    }
+  },
+  "scan": {
+    "included_files": 3,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "pricing/__init__.py",
+      "language": "python",
+      "name": "pricing",
+      "lines": 1,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "pricing/calc.py",
+      "language": "python",
+      "name": "pricing.calc",
+      "lines": 47,
+      "imports": {
+        "annotations": "__future__.annotations"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "Calculator.add",
+          "line": 9,
+          "end_line": 11,
+          "params": [
+            {
+              "name": "a",
+              "type": "int",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "b",
+              "type": "int",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "Add two whole numbers.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "Calculator.divide",
+          "line": 13,
+          "end_line": 15,
+          "params": [
+            {
+              "name": "a",
+              "type": "float",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "b",
+              "type": "float",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "Divide a by b.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "Calculator.round_to",
+          "line": 18,
+          "end_line": 20,
+          "params": [
+            {
+              "name": "value",
+              "type": "float",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "places",
+              "type": "int",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "staticmethod"
+          ],
+          "calls": [
+            "round"
+          ],
+          "side_effects": [],
+          "docstring": "Round a value to a number of decimal places.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "round": 20
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "total",
+          "line": 23,
+          "end_line": 25,
+          "params": [
+            {
+              "name": "prices",
+              "type": "list[float]",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "sum"
+          ],
+          "side_effects": [],
+          "docstring": "Sum a list of prices.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "sum": 25
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "describe",
+          "line": 28,
+          "end_line": 30,
+          "params": [
+            {
+              "name": "item",
+              "type": null,
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "quantity",
+              "type": "int",
+              "required": false,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "Describe an order line.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "merge",
+          "line": 33,
+          "end_line": 35,
+          "params": [
+            {
+              "name": "base",
+              "type": "dict",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "extra",
+              "type": "dict",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "Merge two price tables.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "exchange_rate",
+          "line": 38,
+          "end_line": 42,
+          "params": [
+            {
+              "name": "currency",
+              "type": "str",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "A fixed exchange rate for a currency code.",
+          "is_async": true,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "normalise_code",
+          "line": 45,
+          "end_line": 47,
+          "params": [
+            {
+              "name": "code",
+              "type": "str",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "code.strip",
+            "code.strip().upper"
+          ],
+          "side_effects": [],
+          "docstring": "Tidy a currency code. `.strip()` on a parameter can't be resolved, so this is a POST.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "code.strip": 47,
+            "code.strip().upper": 47
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "Calculator",
+          "line": 6,
+          "bases": [],
+          "methods": [
+            "add",
+            "divide",
+            "round_to"
+          ],
+          "docstring": "A calculator with no state."
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "pricing/store.py",
+      "language": "python",
+      "name": "pricing.store",
+      "lines": 32,
+      "imports": {
+        "annotations": "__future__.annotations",
+        "sqlite3": "sqlite3"
+      },
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "save_price",
+          "line": 10,
+          "end_line": 14,
+          "params": [
+            {
+              "name": "sku",
+              "type": "str",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "price",
+              "type": "float",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "conn.commit",
+            "conn.execute",
+            "sqlite3.connect"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "conn.execute",
+              "line": 13,
+              "detail": "prices",
+              "verb": "INSERT"
+            }
+          ],
+          "docstring": "Store the price of a SKU.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "conn.commit": 14,
+            "conn.execute": 13,
+            "sqlite3.connect": 12
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "apply_discount",
+          "line": 17,
+          "end_line": 21,
+          "params": [
+            {
+              "name": "sku",
+              "type": "str",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "price",
+              "type": "float",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "percent",
+              "type": "float",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "save_price"
+          ],
+          "side_effects": [],
+          "docstring": "Discount a SKU's price and store the result.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "save_price": 20
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "PriceBook.__init__",
+          "line": 27,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "path",
+              "type": "str",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "PriceBook.lookup",
+          "line": 30,
+          "end_line": 32,
+          "params": [
+            {
+              "name": "sku",
+              "type": "str",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "Look up a SKU.",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "PriceBook",
+          "line": 24,
+          "bases": [],
+          "methods": [
+            "__init__",
+            "lookup"
+          ],
+          "docstring": "Prices read from a file chosen at construction."
+        }
+      ],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "pricing/store.py::apply_discount",
+        "target": "pricing/store.py::save_price",
+        "kind": "call",
+        "line": 20
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:prices",
+        "kind": "db",
+        "label": "prices"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "pricing/store.py::save_price",
+        "resource": "db:prices",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 1,
+      "unresolved_calls": 7,
+      "external_packages": [
+        "__future__",
+        "sqlite3"
+      ]
+    }
+  },
+  "flows": [],
+  "tools": [],
+  "orchestration": {
+    "coordinator": null,
+    "agents": [],
+    "approvals": [],
+    "notes": ""
+  },
+  "multimodal": [],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "No read-only HTTP flows were found; start by adding a lookup endpoint or review the excluded paths.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "No low-risk write tools were proposed; use this phase to put approvals and auth in place for phase 3.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 0 specialist agent(s) over the phase 1-2 tools.",
+        "effort": "S",
+        "effort_days": 4,
+        "risk": "read_only",
+        "tool_flows": [],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

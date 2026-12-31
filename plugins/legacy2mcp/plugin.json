@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "legacy2mcp",
   "displayName": "legacy2mcp",
-  "version": "0.15.0",
+  "version": "0.17.0",
   "description": "Turn a codebase, SOAP/WSDL service, REST API, database or plain website into a safe, typed, audit-logged MCP server: read-only by default, every call audit-logged.",
   "author": {
     "name": "OWASP legacy2mcp",

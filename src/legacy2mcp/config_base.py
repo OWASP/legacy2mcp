@@ -174,7 +174,7 @@ SoapAuthConfig = BasicAuthConfig | BearerAuthConfig | OAuth2AuthConfig | NoAuthC
 HttpAuthConfig = BasicAuthConfig | BearerAuthConfig | NoAuthConfig
 
 
-RestAuthConfig = HttpAuthConfig | ApiKeyAuthConfig
+RestAuthConfig = HttpAuthConfig | OAuth2AuthConfig | ApiKeyAuthConfig
 
 
 AuthConfig = SoapAuthConfig

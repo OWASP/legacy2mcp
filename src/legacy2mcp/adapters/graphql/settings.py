@@ -56,23 +56,39 @@ class GraphQLAdapterSettings(BaseModel):
     timeout_seconds: PositiveFiniteFloat = Field(default=15.0)
     # Custom scalars a variable may use, mapped to the JSON type the server
     # accepts them as (e.g. DateTime: string). Any other non-built-in type
-    # is a config error rather than an unchecked object.
+    # is a config error unless declared in `schema_sdl:`.
     scalars: dict[str, Literal["string", "integer", "number", "boolean"]] = Field(
         default_factory=dict
     )
+    # Optional inline GraphQL SDL defining `enum` and `input` types used
+    # by allowlisted operation variables.
+    schema_sdl: str | None = None
     operations: list[GraphQLOperationSettings] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _parse_operations(self) -> GraphQLAdapterSettings:
-        from legacy2mcp.schema.graphql_to_jsonschema import GraphQLDocumentError, parse_operation
+        from legacy2mcp.schema.graphql_to_jsonschema import (
+            GraphQLDocumentError,
+            parse_operation,
+            parse_sdl_types,
+        )
 
         names = [op.name for op in self.operations]
         duplicates = sorted({n for n in names if names.count(n) > 1})
         if duplicates:
             raise ValueError(f"operations: lists {', '.join(duplicates)} more than once.")
+        scalars = dict(self.scalars)
+        sdl_types = None
+        if self.schema_sdl is not None:
+            try:
+                sdl_types = parse_sdl_types(self.schema_sdl, scalars)
+            except GraphQLDocumentError as exc:
+                raise ValueError(f"schema_sdl: {exc}") from exc
         for op in self.operations:
             try:
-                op._parsed = parse_operation(op.query, op.operation_name, dict(self.scalars))
+                op._parsed = parse_operation(
+                    op.query, op.operation_name, scalars, sdl_types=sdl_types
+                )
             except GraphQLDocumentError as exc:
                 raise ValueError(f"operation '{op.name}': {exc}") from exc
         return self

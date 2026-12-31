@@ -13,6 +13,7 @@ from legacy2mcp.config import (
     GraphQLAdapterSettings,
     GrpcAdapterSettings,
     Hl7AdapterSettings,
+    ImsAdapterSettings,
     Iso8583AdapterSettings,
     JmsAdapterSettings,
     MongoAdapterSettings,
@@ -58,6 +59,7 @@ SETTINGS = [
     (Iso8583AdapterSettings, {"specs": [{"name": "synthetic", "path": "spec.json"}]}),
     (Hl7AdapterSettings, {"host": "hl7.example.com", "port": 2575}),
     (GrpcAdapterSettings, {"target": "grpc.example.com:443"}),
+    (ImsAdapterSettings, {"host": "ims.example.com", "port": 9999, "datastore": "IMS1"}),
 ]
 
 
@@ -90,6 +92,7 @@ def test_adapter_timeout_accepts_positive_finite_value(settings_cls, kwargs):
         ),
         (Hl7AdapterSettings, {"host": "hl7.example.com", "port": 2575}, 601),
         (GrpcAdapterSettings, {"target": "grpc.example.com:443"}, 301),
+        (ImsAdapterSettings, {"host": "ims.example.com", "port": 9999, "datastore": "IMS1"}, 301),
     ],
 )
 def test_bounded_adapter_timeout_keeps_upper_bound(settings_cls, kwargs, too_large):

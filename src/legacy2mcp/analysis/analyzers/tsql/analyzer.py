@@ -673,7 +673,7 @@ class TSQLAnalyzer:
             module.functions.append(_routine_function(routine))
             is_trigger = routine.kind == "trigger"
             entry_points.append(EntryPoint(
-                kind="message_handler" if is_trigger else "cli_command",
+                kind="message_handler" if is_trigger else "stored_procedure",
                 framework="tsql",
                 handler=f"{source.rel}::{routine.name}",
                 file=source.rel,

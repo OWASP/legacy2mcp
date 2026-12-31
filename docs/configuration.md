@@ -84,6 +84,10 @@ Moved to [gRPC](adapters/grpc.md#point-it-at-a-grpc-service).
 
 Moved to [ONC RPC (Sun RPC)](adapters/oncrpc.md#point-it-at-an-onc-rpc-sun-rpc-service).
 
+## Point it at IBM IMS via IMS Connect
+
+Moved to [IBM IMS Connect](adapters/ims.md#point-it-at-ibm-ims-via-ims-connect).
+
 ## Point it at a GraphQL API
 
 Moved to [GraphQL](adapters/graphql.md#point-it-at-a-graphql-api).
@@ -115,7 +119,7 @@ Moved to [HL7 v2 (MLLP)](adapters/hl7.md#query-an-hl7-v2-mllp-endpoint).
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `rmi`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, or `file_drop` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `rmi`, `corba`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, `ims`, `tn3270`, `file_drop`, `spreadsheet`, `pdf`, `google_sheets`, or `email` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -137,6 +141,8 @@ Moved to [HL7 v2 (MLLP)](adapters/hl7.md#query-an-hl7-v2-mllp-endpoint).
 
 **GraphQL adapter config:** see [GraphQL](adapters/graphql.md#config-keys).
 
+**CORBA adapter config:** See [CORBA](adapters/corba.md).
+
 **Java RMI adapter config:** See [Java RMI](adapters/rmi.md#java-rmi).
 
 **SAP RFC adapter config:** see [SAP RFC / BAPI](adapters/sap_rfc.md#config-keys).
@@ -150,6 +156,8 @@ Moved to [HL7 v2 (MLLP)](adapters/hl7.md#query-an-hl7-v2-mllp-endpoint).
 **SWIFT MT adapter config:** see [SWIFT MT](adapters/swift_mt.md#config-keys).
 
 **File drop adapter config:** see [SFTP / FTP file drops](adapters/file_drop.md#config-keys).
+
+**Google Sheets adapter config:** see [Google Sheets](adapters/google_sheets.md#config-keys).
 
 **Security config:**
 

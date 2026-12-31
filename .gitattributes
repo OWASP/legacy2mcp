@@ -2,3 +2,7 @@
 # The OpenAPI corpus manifest records each spec's exact bytes and sha256,
 # so the files must not get CRLF line endings on Windows checkouts.
 tests/fixtures/openapi_corpus/specs/** -text
+
+# The WSDL corpus manifest records each file's exact bytes and sha256,
+# so the files must not get CRLF line endings on Windows checkouts.
+tests/fixtures/wsdl_corpus/wsdls/** -text

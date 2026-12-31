@@ -1,0 +1,82 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "catalogManager",
+    "version": "1.0.0",
+    "description": "Synthetic z/OS Connect style API. Not exported from a real server."
+  },
+  "host": "zosconnect.example.com:9443",
+  "basePath": "/catalogManager",
+  "schemes": ["https"],
+  "consumes": ["application/json"],
+  "produces": ["application/json"],
+  "paths": {
+    "/items": {
+      "get": {
+        "operationId": "getInquireCatalog",
+        "summary": "List catalog items",
+        "parameters": [
+          {"name": "Authorization", "in": "header", "required": false, "type": "string"},
+          {"name": "startItemID", "in": "query", "required": false, "type": "string"}
+        ],
+        "responses": {"200": {"description": "OK"}, "500": {"description": "Error"}}
+      }
+    },
+    "/items/{itemID}": {
+      "get": {
+        "operationId": "getInquireSingle",
+        "summary": "Get one catalog item",
+        "parameters": [
+          {"name": "Authorization", "in": "header", "required": false, "type": "string"},
+          {"name": "itemID", "in": "path", "required": true, "type": "string"}
+        ],
+        "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}}
+      }
+    },
+    "/itemInquiry": {
+      "post": {
+        "operationId": "postInquireStock",
+        "summary": "Inquire on stock for an item (read-only program)",
+        "parameters": [
+          {"name": "Authorization", "in": "header", "required": false, "type": "string"},
+          {"name": "body", "in": "body", "required": true, "schema": {"$ref": "#/definitions/StockInquiry"}}
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/orders": {
+      "post": {
+        "operationId": "postPlaceOrder",
+        "summary": "Place an order",
+        "parameters": [
+          {"name": "Authorization", "in": "header", "required": false, "type": "string"},
+          {"name": "body", "in": "body", "required": true, "schema": {"$ref": "#/definitions/PlaceOrder"}}
+        ],
+        "responses": {"200": {"description": "OK"}, "400": {"description": "Bad request"}}
+      }
+    }
+  },
+  "definitions": {
+    "StockInquiry": {
+      "type": "object",
+      "required": ["itemRef"],
+      "properties": {
+        "itemRef": {"type": "integer", "minimum": 0, "maximum": 9999},
+        "department": {"type": "integer", "minimum": 0, "maximum": 999}
+      }
+    },
+    "PlaceOrder": {
+      "type": "object",
+      "required": ["orderRequest"],
+      "properties": {
+        "orderRequest": {
+          "type": "object",
+          "properties": {
+            "itemRef": {"type": "integer", "minimum": 0, "maximum": 9999},
+            "quantity": {"type": "integer", "minimum": 0, "maximum": 999}
+          }
+        }
+      }
+    }
+  }
+}

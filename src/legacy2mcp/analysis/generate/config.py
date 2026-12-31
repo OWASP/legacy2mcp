@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from legacy2mcp.adapters.db.settings import PROCEDURE_NAME_PATTERN, DbAdapterSettings
 from legacy2mcp.analysis.model import Analysis, ToolProposal
 from legacy2mcp.analysis.risk import rules
 from legacy2mcp.config import Legacy2McpConfig
@@ -137,6 +138,65 @@ def _endpoint(tool: ToolProposal, analysis: Analysis, todos: list[str]) -> dict:
     }
     return endpoint
 
+_PROCEDURE_DIALECTS = {"tsql": "mssql", "plsql": "oracle"}
+_DSN_ENV = "LEGACY2MCP_DB_DSN"
+
+
+def _db_adapters(tools: list[ToolProposal], analysis: Analysis, base_id: str, allow_writes: bool,
+                 todos: list[str]) -> tuple[list[dict], list[ToolProposal]]:
+    """One `type: db` adapter per SQL dialect, plus the tools that made it in."""
+    flows = {f.id: f for f in analysis.flows}
+    by_dialect: dict[str, dict[str, dict]] = {}
+    kept: list[ToolProposal] = []
+    for t in tools:
+        flow = flows[t.flow_id]
+        dialect = _PROCEDURE_DIALECTS.get(flow.framework)
+        schema, _, name = flow.entry_name.rpartition(".")
+        if dialect is None:
+            todos.append(
+                f"Skipped '{flow.entry_name}': generate doesn't know "
+                f"the database dialect for {flow.framework} yet"
+            )
+            continue
+        # A dotted Oracle name is usually a package, which `procedures:` can't call.
+        if dialect == "oracle" and schema:
+            todos.append(f"TODO(legacy2mcp): {flow.entry_name} is inside a package; "
+                         "procedures: can only call standalone routines")
+            continue
+        if "." in schema or not re.match(PROCEDURE_NAME_PATTERN, name):
+            todos.append(f"Skipped '{flow.entry_name}': `procedures:` can't call a routine with this name")
+            continue
+        procedures = by_dialect.setdefault(dialect, {})
+        if name.lower() in procedures:
+            todos.append(f"Skipped '{flow.entry_name}': another selected procedure is already called '{name}'")
+            continue
+        entry = {"name": name}
+        if schema:
+            entry["schema"] = schema
+        entry["read_only"] = t.safe
+        procedures[name.lower()] = entry
+        kept.append(t)
+        for param, spec in t.input_schema.get("properties", {}).items():
+            if str(spec.get("description", "")).startswith("TODO"):
+                todos.append(f"{t.name}: parameter '{param}' has a type that was not recognised -- check it")
+
+    adapters = []
+    for dialect, procedures in by_dialect.items():
+        suffix = "db" if len(by_dialect) == 1 else f"db_{dialect}"
+        adapters.append({
+            "id": f"{base_id}_{suffix}",
+            "type": "db",
+            "config": {
+                "dialect": dialect,
+                "dsn_env": _DSN_ENV,
+                "allow_write_operations": bool(allow_writes),
+                "procedures": list(procedures.values()),
+            },
+        })
+    if adapters:
+        todos.append(f"Set the {_DSN_ENV} environment variable to your database connection string")
+    return adapters, kept
+
 
 def build_config(analysis: Analysis, flows: list[str] | None = None, selections: dict[str, bool] | None = None,
                  base_url: str | None = None, allow_writes: bool = False, token_env: str | None = None,
@@ -146,9 +206,18 @@ def build_config(analysis: Analysis, flows: list[str] | None = None, selections:
     if not selected:
         raise GenerateError("no tools selected" + (f" ({'; '.join(skipped)})" if skipped else "")
                             + ". Pass --flows <ids>, a --selections file from the report, or check the report's tool list.")
-    endpoints = [_endpoint(t, analysis, todos) for t in selected]
+    name = server_name or re.sub(r"[^a-z0-9-]+", "-", analysis.project.lower()).strip("-") or "legacy2mcp"
+    base_id = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_") or "app"
+    procedure_flows = {f.id for f in analysis.flows if f.entry_kind == "stored_procedure"}
+    http_tools = [t for t in selected if t.flow_id not in procedure_flows]
+    db_adapters, db_tools = _db_adapters([t for t in selected if t.flow_id in procedure_flows],
+                                         analysis, base_id, allow_writes, todos)
+    selected = http_tools + db_tools
+    if not selected:
+        raise GenerateError(f"no tools selected ({'; '.join(todos)})")
+    endpoints = [_endpoint(t, analysis, todos) for t in http_tools]
 
-    writes = [e for e in endpoints if e["write"]]
+    writes = [e for e in endpoints if e["write"]] + [t for t in db_tools if not t.safe]
     high = [t.name for t in selected if t.risk == rules.HIGH]
     if writes and not allow_writes:
         todos.append(f"{len(writes)} write tool(s) are in the config but stay hidden until you set "
@@ -161,7 +230,7 @@ def build_config(analysis: Analysis, flows: list[str] | None = None, selections:
               and next((f for f in analysis.flows if f.id == t.flow_id and f.authenticated is False), None)]
     if unauth:
         todos.append("No authentication was detected on: " + ", ".join(unauth) + " -- confirm access control in the app")
-    if base_url is None:
+    if base_url is None and http_tools:
         todos.append("Set base_url to where the app is running (staging first)")
     auth: dict = {"type": "none"}
     if token_env:
@@ -170,11 +239,10 @@ def build_config(analysis: Analysis, flows: list[str] | None = None, selections:
         todos.append("Some selected flows check authentication; set auth: {type: bearer, token_env: <ENV VAR>} "
                      "(or re-run with --auth-token-env)")
 
-    name = server_name or re.sub(r"[^a-z0-9-]+", "-", analysis.project.lower()).strip("-") or "legacy2mcp"
-    config = {
-        "server": {"name": server_name or f"{name}-mcp"},
-        "adapters": [{
-            "id": re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_") or "app",
+    adapters = []
+    if endpoints:
+        adapters.append({
+            "id": base_id,
             "type": "rest",
             "config": {
                 "base_url": base_url or "REPLACE_ME_BASE_URL",
@@ -183,7 +251,10 @@ def build_config(analysis: Analysis, flows: list[str] | None = None, selections:
                 "timeout_seconds": 15,
                 "endpoints": endpoints,
             },
-        }],
+        })
+    config = {
+        "server": {"name": server_name or f"{name}-mcp"},
+        "adapters": adapters + db_adapters,
         "security": {"audit": {"enabled": True, "path": "./legacy2mcp-audit.log"}},
     }
     # The runtime's own schema is the contract: fail here, not at `run` time.
@@ -191,7 +262,10 @@ def build_config(analysis: Analysis, flows: list[str] | None = None, selections:
     # REST settings explicitly too.
     try:
         for adapter in Legacy2McpConfig.model_validate(config).adapters:
-            adapter.rest_settings()
+            if adapter.type == "rest":
+                adapter.rest_settings()
+            else:
+                DbAdapterSettings.model_validate(adapter.config)
     except ValueError as exc:  # pydantic.ValidationError is a ValueError
         raise GenerateError(f"the generated config failed validation: {exc}") from exc
     return GenerateResult(config=config, todos=todos, selected=selected, skipped=skipped)

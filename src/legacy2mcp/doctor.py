@@ -46,6 +46,7 @@ DB_DRIVERS = {
     "db-firebird": "firebird.driver",
     "db-sqlanywhere": "sqlanydb",
     "db-teradata": "teradatasql",
+    "db-snowflake": "snowflake.connector",
 }
 
 AI_KEY_VARS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")

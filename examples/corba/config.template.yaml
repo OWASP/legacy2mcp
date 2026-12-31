@@ -1,0 +1,28 @@
+server:
+  name: warehouse
+adapters:
+  - id: inventory
+    type: corba
+    config:
+      # Use an interpreter with omniORBpy and omniidl in the same environment.
+      python: /opt/corba/bin/python
+      idl_file: /opt/warehouse/inventory.idl
+      interface_id: IDL:Warehouse/Inventory:1.0
+      ior_env: INVENTORY_IOR  # environment variable name only
+      # Alternatively replace ior_env with both of these settings.
+      # naming_endpoint: corbaloc:iiop:names.example.org:2809/NameService
+      # name_path: [warehouse, inventory]
+      timeout_seconds: 15
+      max_sequence_items: 100
+      allow_write_operations: false
+      operations:
+        - tool: lookup
+          operation: find
+          write: false
+        - tool: reserve
+          operation: reserve
+          write: true  # hidden until this adapter enables writes
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

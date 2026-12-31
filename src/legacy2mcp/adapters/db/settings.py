@@ -100,6 +100,7 @@ class DbAdapterSettings(BaseModel):
         "openedge",
         "sybase",
         "informix",
+        "snowflake",
     ]
     dsn_env: str
     allow_write_operations: bool = False

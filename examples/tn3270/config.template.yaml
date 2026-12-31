@@ -1,0 +1,81 @@
+# ---------------------------------------------------------------------------
+# Template: exposing fixed mainframe (TN3270) screen flows to an AI agent as an
+# MCP server. Copy it and replace the screen texts and positions with your own.
+#
+# Each flow is one tool, <id>_<flow>. The model supplies only the flow's params
+# and gets back only its outputs. A flow is a write unless it says
+# `read_only: true`, and writes stay hidden until allow_write_operations is true.
+#
+# Positions are 1-based on a 24x80 screen. For `type`, `col` is where the text
+# starts, inside the input field.
+#
+#     pip install "legacy2mcp[tn3270]"
+#     legacy2mcp inspect --config config.template.yaml   # connects to nothing
+# ---------------------------------------------------------------------------
+
+server:
+  name: "accounts-tn3270"
+
+adapters:
+  - id: accounts
+    type: tn3270
+    config:
+      host: mainframe.example.internal   # must be a system you trust
+      port: 992
+      tls: true                          # certificate and host name are checked
+      # ca_file_env: MAINFRAME_CA_FILE   # a private CA; the system store otherwise
+      code_page: cp037
+      timeout_seconds: 30                # connect and the whole flow
+      settle_ms: 300                     # quiet time before a screen counts as painted
+      allow_write_operations: false
+      flows:
+        - name: lookup_account
+          description: Balance of one account.
+          read_only: true
+          params:
+            - {name: account, max_length: 8, pattern: "[0-9]+"}
+          steps:
+            - wait: "Logon ===>"
+            - type: {row: 23, col: 16, env: MAINFRAME_USER}
+            - press: enter
+            - wait: "PASSWORD"
+            - type: {row: 2, col: 2, env: MAINFRAME_PASSWORD}
+            - press: enter
+            - wait: "ACCOUNT INQUIRY"
+            - type: {row: 4, col: 15, param: account}
+            - press: enter
+            - wait: "Balance"
+          outputs:
+            - {name: balance, row: 6, col: 15, length: 12}
+          # Also runs after a failed flow, from whatever screen it stopped on:
+          # start with a key that only leaves a screen.
+          logoff:
+            - press: pf3
+            - wait: "READY"
+            - type: {row: 2, col: 2, text: LOGOFF}
+            - press: enter
+
+        - name: close_account            # a write, so hidden
+          params:
+            - {name: account, max_length: 8, pattern: "[0-9]+"}
+          steps:
+            - wait: "Logon ===>"
+            - type: {row: 23, col: 16, env: MAINFRAME_USER}
+            - press: enter
+            - wait: "PASSWORD"
+            - type: {row: 2, col: 2, env: MAINFRAME_PASSWORD}
+            - press: enter
+            - wait: "ACCOUNT CLOSE"
+            - type: {row: 4, col: 15, param: account}
+            - press: enter
+            - wait: "CLOSED"
+          logoff:
+            - press: pf3
+            - wait: "READY"
+            - type: {row: 2, col: 2, text: LOGOFF}
+            - press: enter
+
+security:
+  audit:
+    enabled: true
+    path: "./legacy2mcp-audit.log"

@@ -24,7 +24,15 @@ from typing import Any
 from urllib.parse import quote
 
 from legacy2mcp.adapters.base import AdapterError, BaseAdapter, ToolDefinition
-from legacy2mcp.config import ApiKeyAuthConfig, BasicAuthConfig, BearerAuthConfig, RestAdapterSettings, RestEndpointSettings
+from legacy2mcp.config import (
+    ApiKeyAuthConfig,
+    BasicAuthConfig,
+    BearerAuthConfig,
+    OAuth2AuthConfig,
+    RestAdapterSettings,
+    RestEndpointSettings,
+)
+from legacy2mcp.oauth2 import OAuth2BearerAuth
 from legacy2mcp.security.audit import REDACTED
 
 logger = logging.getLogger("legacy2mcp.rest")
@@ -137,6 +145,8 @@ class RestAdapter(BaseAdapter):
         self.settings = settings
         # tool name -> endpoint settings
         self._tool_index: dict[str, RestEndpointSettings] = {}
+        # Kept for the adapter's lifetime, so calls share one cached token.
+        self._oauth_auth = OAuth2BearerAuth(settings.auth) if isinstance(settings.auth, OAuth2AuthConfig) else None
 
     def _tool_name(self, endpoint_name: str) -> str:
         return f"{self.adapter_id}_{endpoint_name}"
@@ -203,7 +213,12 @@ class RestAdapter(BaseAdapter):
             from requests.auth import HTTPBasicAuth
 
             return HTTPBasicAuth(self.settings.auth.username, self.settings.auth.resolve_password())
-        return None
+        if self._oauth_auth is not None:
+            try:
+                self._oauth_auth.get_token()
+            except ValueError as exc:  # a missing secret or auth file
+                raise AdapterError(str(exc)) from None
+        return self._oauth_auth
 
     def _headers(self) -> dict[str, str]:
         headers: dict[str, str] = {}
@@ -230,7 +245,7 @@ class RestAdapter(BaseAdapter):
                     candidates.add(base64.b64encode(raw.encode("latin1")).decode("ascii"))
                 except UnicodeEncodeError:
                     pass
-        elif isinstance(self.settings.auth, BearerAuthConfig):
+        elif isinstance(self.settings.auth, (BearerAuthConfig, OAuth2AuthConfig)):
             token = headers.get("Authorization", "").removeprefix("Bearer ")
             if token:
                 candidates.add(token)
@@ -273,8 +288,9 @@ class RestAdapter(BaseAdapter):
         api_key_auth = isinstance(self.settings.auth, ApiKeyAuthConfig)
         auth = self._auth()
         headers = self._headers()
-        try:
-            response = requests.request(
+
+        def send() -> requests.Response:
+            return requests.request(
                 endpoint.method,
                 url,
                 params={k: _url_value(v) for k, v in by_location["query"].items()} or None,
@@ -286,10 +302,22 @@ class RestAdapter(BaseAdapter):
                 # does not know that a custom header contains a credential.
                 allow_redirects=not api_key_auth,
             )
+
+        try:
+            response = send()
+            if self._oauth_auth is not None and response.status_code == 401:
+                logger.warning("Received 401 calling '%s'; dropping the cached OAuth2 token.", tool_name)
+                self._oauth_auth.invalidate_token()
+                # A write that was redirected may have run already, so it is not sent again.
+                if not (endpoint.is_write and response.history):
+                    response = send()
             if api_key_auth and 300 <= response.status_code < 400:
                 raise AdapterError(f"HTTP {response.status_code} calling '{tool_name}': redirects are disabled for API key auth.")
             response.raise_for_status()
         except requests.exceptions.RequestException as exc:
+            if self._oauth_auth is not None and exc.request is not None:
+                # The OAuth2 token is added while sending, so only the sent request has it.
+                headers = dict(exc.request.headers)
             secrets = self._configured_secrets(auth, headers)
             excerpt = _error_body_excerpt(exc.response, secrets)
             if api_key_auth:

@@ -17,8 +17,15 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from legacy2mcp.analysis.abl_detection import (
+    abl_include_targets,
+    is_abl_cls_text,
+    is_abl_include_text,
+    is_abl_procedure_text,
+)
 from legacy2mcp.analysis.asp_detection import include_targets, is_asp_include_text
 from legacy2mcp.analysis.sql_detection import sql_language
+from legacy2mcp.analysis.vb6_detection import looks_like_vb
 
 try:
     import pathspec
@@ -64,6 +71,14 @@ LANGUAGE_BY_EXT = {
     ".for": "fortran",
     ".php": "php",
     ".vb": "vbnet",
+    # Only files that hold VB6/VBA or OpenEdge ABL code (vb6_detection.py, abl_detection.py):
+    # other languages use these extensions too.
+    ".bas": "vb6",
+    ".cls": "cls",  # vb6 or abl, by content
+    ".frm": "vb6",
+    ".p": "abl",
+    ".w": "abl",
+    ".i": "abl",
 }
 
 # Files with no extension that are still source: Play's route table lives at
@@ -87,7 +102,7 @@ MAX_FILE_BYTES = 1_000_000
 # UTF-8: a ColdFusion page or component authored on a Windows box is usually
 # Windows-1252, and read as UTF-8 its accented text comes out as replacement
 # characters, which hides the path or table it was written in.
-WINDOWS_1252_LANGUAGES = {"cfml", "tsql", "vbnet"}
+WINDOWS_1252_LANGUAGES = {"cfml", "tsql", "vb6", "vbnet", "abl"}
 
 
 def _decode_source_text(raw: bytes, language: str) -> str:
@@ -221,6 +236,50 @@ def _filter_asp_includes(
     return kept, unreadable
 
 
+def _filter_abl_includes(
+    files: list[SourceFile],
+    inc_candidates: list[SourceFile],
+) -> tuple[list[SourceFile], int]:
+    """Return `.i` files that look like OpenEdge ABL or are included from ABL files."""
+    kept: list[SourceFile] = []
+    pending: dict[str, list[tuple[SourceFile, str]]] = {}
+    queue: deque[tuple[str, str]] = deque()
+    unreadable = 0
+
+    for source in inc_candidates:
+        try:
+            text = source.path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            unreadable += 1
+            continue
+        if is_abl_include_text(text):
+            kept.append(source)
+            queue.append((source.rel, text))
+        else:
+            pending.setdefault(source.rel.lower(), []).append((source, text))
+
+    if not pending:
+        return kept, unreadable
+
+    for source in files:
+        if source.language != "abl":
+            continue
+        try:
+            text = source.path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        queue.append((source.rel, text))
+
+    while queue:
+        caller_rel, caller_text = queue.popleft()
+        for target_rel in abl_include_targets(caller_text, caller_rel):
+            for inc_source, inc_text in pending.pop(target_rel.lower(), ()):
+                kept.append(inc_source)
+                queue.append((inc_source.rel, inc_text))
+
+    return kept, unreadable
+
+
 def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = False) -> WalkResult:
     _require_pathspec()
     root = root.resolve()
@@ -267,6 +326,9 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
         return None
 
     inc_candidates: list[SourceFile] = []
+    abl_inc_candidates: list[SourceFile] = []
+    vb6_excluded: list[str] = []  # may be another language's files, so counted only in a VB project
+    cls_excluded: list[str] = []  # shared between VB6 and ABL, counted only when either is present
 
     for dirpath, dirnames, filenames in os.walk(root):
         current = Path(dirpath)
@@ -307,10 +369,37 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
                         reason = "too_large"
                 except OSError:  # vanished or unreadable mid-walk
                     reason = "unreadable"
+            if reason and language == "vb6":
+                vb6_excluded.append(reason)
+                continue
+            if reason and language == "cls":
+                cls_excluded.append(reason)
+                continue
             if reason:
                 bump(reason)
                 continue
-            if full.suffix.lower() == ".sql":
+            suffix = full.suffix.lower()
+            if suffix == ".cls":
+                try:
+                    # Both vb6 and abl are in WINDOWS_1252_LANGUAGES, so one read serves both checks.
+                    text = read_source_text(full, "vb6")
+                except OSError:
+                    cls_excluded.append("unreadable")
+                    continue
+                if looks_like_vb(text):
+                    language = "vb6"
+                elif is_abl_cls_text(text):
+                    language = "abl"
+                else:
+                    continue  # an Apex, LaTeX or unrecognized .cls
+            elif language == "vb6":
+                try:
+                    if not looks_like_vb(read_source_text(full, language)):
+                        continue  # a QBasic or FreeBASIC .bas
+                except OSError:
+                    vb6_excluded.append("unreadable")
+                    continue
+            elif suffix == ".sql":
                 try:
                     text = read_source_text(full, language)
                 except OSError:
@@ -321,12 +410,32 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
                 if language is None:
                     bump("sql_dialect")
                     continue
-
-            if full.suffix.lower() == ".inc":
+            elif suffix == ".inc":
                 inc_candidates.append(SourceFile(path=full, rel=rel, language=language))
                 continue
+            elif suffix == ".i":
+                abl_inc_candidates.append(SourceFile(path=full, rel=rel, language=language))
+                continue
+            elif suffix in (".p", ".w"):
+                try:
+                    text = read_source_text(full, language)
+                except OSError:
+                    bump("unreadable")
+                    continue
+                if not is_abl_procedure_text(text):
+                    bump("abl_detection")
+                    continue
 
             result.files.append(SourceFile(path=full, rel=rel, language=language))
+
+    has_vb6 = any(source.language == "vb6" for source in result.files)
+    has_abl = any(source.language == "abl" for source in result.files)
+    if has_vb6:
+        for reason in vb6_excluded:
+            bump(reason)
+    if has_vb6 or has_abl:
+        for reason in cls_excluded:
+            bump(reason)
 
     if inc_candidates:
         kept_inc, unreadable_inc = _filter_asp_includes(result.files, inc_candidates)
@@ -334,6 +443,13 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
         if unreadable_inc:
             prev_unreadable = result.excluded.get("unreadable", 0)
             result.excluded["unreadable"] = prev_unreadable + unreadable_inc
+
+    if abl_inc_candidates:
+        kept_abl_inc, unreadable_abl_inc = _filter_abl_includes(result.files, abl_inc_candidates)
+        result.files.extend(kept_abl_inc)
+        if unreadable_abl_inc:
+            prev_unreadable = result.excluded.get("unreadable", 0)
+            result.excluded["unreadable"] = prev_unreadable + unreadable_abl_inc
 
     result.files.sort(key=lambda s: s.rel)
     result.ignore_files.sort()

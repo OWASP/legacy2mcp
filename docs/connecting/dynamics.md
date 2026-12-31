@@ -219,11 +219,28 @@ token in `DATAVERSE_ACCESS_TOKEN`:
   with that word in its name.
 - `dv_get_account` with one of the returned ids returned that account.
 
+## Let the adapter renew the token
+
+With `type: oauth2` the REST adapter requests the token itself and renews it, so
+the server keeps working after the first hour. Replace the `auth` block above
+with:
+
+```yaml
+      auth:
+        type: oauth2
+        token_url: https://login.microsoftonline.com/YOUR_TENANT_ID/oauth2/v2.0/token
+        client_id: YOUR_CLIENT_ID
+        client_secret_env: DATAVERSE_CLIENT_SECRET
+        scope: https://YOUR_ORG.crm.dynamics.com/.default
+```
+
+This option is newer than the test above and has not been run against Dataverse.
+
 ## Gotchas
 
-- **The token lasts about an hour and is not renewed.** The REST adapter takes
-  a fixed bearer token. When it expires, request a new one and restart the
-  server. An invalid token gives
+- **A `bearer` token lasts about an hour and is not renewed.** When it expires,
+  request a new one and restart the server, or use `oauth2` as shown above. An
+  invalid token gives
   `401 Client Error: Unauthorized for url: ...` in an `AdapterError`.
 - **Copy the secret's Value, not its Secret ID.** Entra shows both, and the
   Value only once. The Secret ID fails the token request with
@@ -246,8 +263,6 @@ token in `DATAVERSE_ACCESS_TOKEN`:
 
 ## Open gaps
 
-- The REST adapter cannot run the client credentials flow itself, so the token
-  has to be replaced by hand ([#417](https://github.com/OWASP/legacy2mcp/issues/417)).
 - A REST parameter's name is also its name in the URL, so an OData option can only
   get a name that Claude accepts by moving into `path`, where it is always
   required ([#415](https://github.com/OWASP/legacy2mcp/issues/415)).

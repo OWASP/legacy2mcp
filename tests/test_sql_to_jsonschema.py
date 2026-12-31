@@ -22,6 +22,8 @@ def test_date_and_timestamp_get_formats():
     assert sql_type_to_jsonschema("date") == {"type": "string", "format": "date"}
     assert sql_type_to_jsonschema("timestamp with time zone") == {"type": "string", "format": "date-time"}
     assert sql_type_to_jsonschema("datetime2") == {"type": "string", "format": "date-time"}
+    for t in ("TIMESTAMP_NTZ", "TIMESTAMP_LTZ", "TIMESTAMP_TZ"):
+        assert sql_type_to_jsonschema(t) == {"type": "string", "format": "date-time"}
 
 
 def test_unrecognized_type_falls_back_to_string():

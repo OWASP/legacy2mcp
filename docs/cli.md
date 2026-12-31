@@ -11,7 +11,7 @@ pip install legacy2mcp
 
 Optional extras: `legacy2mcp[analyze]` for codebase analysis, `legacy2mcp[ai]`
 for AI enrichment, and `legacy2mcp[db-postgres]` / `[db-mssql]` / `[db-oracle]` /
-`[db-mysql]` / `[db-access]` for database drivers (SQLite needs none). legacy2mcp is also published to the
+`[db-mysql]` / `[db-access]` / `[db-snowflake]` for database drivers (SQLite needs none). legacy2mcp is also published to the
 [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.OWASP/legacy2mcp)
 as `io.github.OWASP/legacy2mcp`.
 
@@ -76,6 +76,8 @@ the OpenAPI discovery workflow, RAML limitations, and tested-system details.
 
 For SAP OData services, see [Connect SAP through OData services](connecting/sap-odata.md) for tested sandbox discovery, REST configuration and current authentication limitations.
 
+For CICS and IMS programs published by IBM z/OS Connect, see [Connect CICS and IMS programs through z/OS Connect](connecting/zos-connect.md) for OpenAPI 2 and 3 discovery, authentication, and reviewing `POST` inquiries. It was tested with synthetic documents, not a live server.
+
 Salesforce orgs describe their SOAP API in a WSDL generated per org, and publish
 no OpenAPI document at all. See
 [Connect a Salesforce org](connecting/salesforce.md) for what `init --wsdl-url`
@@ -89,7 +91,7 @@ access token, and a tested read-only allowlist.
 For the ERP products, see [Connect Business Central / NAV and Finance & Operations / AX](connecting/dynamics-erp.md) for local-fixture-tested configurations and a live-tenant checklist.
 
 A live database has a flag of its own (no menu entry): `--db-dialect`
-(`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, or `informix`) with `--db-dsn-env`, the environment
+(`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, `informix`, or `snowflake`) with `--db-dsn-env`, the environment
 variable that holds the DSN -- see
 [A live database](#a-live-database---db-dialect) below.
 
@@ -322,7 +324,7 @@ legacy2mcp init --db-dialect postgres --db-dsn-env LEGACY_DB_DSN --db-schema sal
 
 `init --db-dialect` reads the schema's base tables and their columns from
 the database's system catalog (`information_schema.tables` on Postgres,
-SQL Server and MySQL/MariaDB, `user_tables` / `all_tables` on Oracle, `sqlite_master` on
+SQL Server, MySQL/MariaDB and Snowflake, `user_tables` / `all_tables` on Oracle, `sqlite_master` on
 SQLite, `systables` on Informix) and writes a starter
 `type: db` config: every table `operations: [select]`, with
 `allow_write_operations: false`. No row of any table is selected, and
@@ -334,11 +336,16 @@ nothing is written to the database.
   DSN. For SQLite the DSN is the path to the database file, which is opened
   read-only. For MySQL/MariaDB it is a URL,
   `mysql://user:password@host:3306/database`, and the session is set read
-  only.
+  only. For Snowflake it is a URL,
+  `snowflake://user:password@account/database/schema?warehouse=WH&role=ROLE`;
+  Snowflake has no read-only session, so give it a
+  [role that can only read](adapters/db.md#snowflake-use-a-read-only-role).
 - `--db-schema` picks the schema (Oracle: the owner); the default is
   `public` on Postgres, `dbo` on SQL Server, your own schema on Oracle,
-  SAP ASE and Informix (the connecting user as owner), and
-  the DSN's database on MySQL/MariaDB (where a schema is a database).
+  SAP ASE and Informix (the connecting user as owner),
+  the DSN's database on MySQL/MariaDB (where a schema is a database), and
+  the DSN's schema or else the session's current one on Snowflake (an
+  unquoted name is stored in upper case there: `SALES`).
   Each table in the config gets that `schema` (Oracle: written as typed,
   matched in upper case). Leave it out for SQLite: a
   database file has the one schema, `main`.
@@ -391,6 +398,10 @@ legacy2mcp analyze ./path/to/repo --no-ai --out ./legacy2mcp-analysis
 
 # Turn the approved flows into a runnable MCP server config
 legacy2mcp generate ./legacy2mcp-analysis --selections selections.json --base-url https://staging.example.com
+
+# Code with no entry point: write a FastAPI wrapper around the functions you pick
+# (run without --functions to list them), then point init at it
+legacy2mcp generate ./legacy2mcp-analysis --scaffold python --functions pricing/calc.py::Calculator.add
 
 # Review the tools a config generates -- no server started
 legacy2mcp inspect --config config.yaml

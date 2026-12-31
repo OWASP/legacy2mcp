@@ -336,3 +336,173 @@ def test_end_to_end_call_is_audit_logged(tmp_path):
         assert events == ["tool_call_start", "tool_call_success"]
     finally:
         app.close()
+
+
+def test_schema_sdl_enums_and_nested_input_objects():
+    schema_sdl = """
+        enum InvoiceStatus {
+            OPEN
+            PAID
+        }
+        input AmountRange {
+            min: Float!
+            max: Float = 100.0
+            limit: Int! = 25
+        }
+        input InvoiceFilter {
+            statuses: [InvoiceStatus!]!
+            since: DateTime
+            amount: AmountRange
+            tax: AmountRange
+        }
+    """
+    settings = GraphQLAdapterSettings.model_validate(
+        {
+            "url": URL,
+            "scalars": {"DateTime": "string"},
+            "schema_sdl": schema_sdl,
+            "operations": [
+                {
+                    "name": "search",
+                    "query": (
+                        "query Search($filter: InvoiceFilter!, $status: InvoiceStatus) "
+                        "{ invoices { id } }"
+                    ),
+                }
+            ],
+        }
+    )
+    [tool] = GraphQLAdapter("billing", settings).discover_tools()
+    assert tool.input_schema == {
+        "type": "object",
+        "properties": {
+            "filter": {
+                "type": "object",
+                "properties": {
+                    "statuses": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["OPEN", "PAID"]},
+                    },
+                    "since": {"type": "string"},
+                    "amount": {
+                        "type": "object",
+                        "properties": {
+                            "min": {"type": "number"},
+                            "max": {"type": "number"},
+                            "limit": {"type": "integer", "minimum": -(2**31), "maximum": 2**31 - 1},
+                        },
+                        "required": ["min"],
+                        "additionalProperties": False,
+                    },
+                    "tax": {
+                        "type": "object",
+                        "properties": {
+                            "min": {"type": "number"},
+                            "max": {"type": "number"},
+                            "limit": {"type": "integer", "minimum": -(2**31), "maximum": 2**31 - 1},
+                        },
+                        "required": ["min"],
+                        "additionalProperties": False,
+                    },
+                },
+                "required": ["statuses"],
+                "additionalProperties": False,
+            },
+            "status": {"type": "string", "enum": ["OPEN", "PAID"]},
+        },
+        "required": ["filter"],
+        "additionalProperties": False,
+    }
+    validate_arguments(
+        {"filter": {"statuses": ["OPEN"], "amount": {"min": 5.0}}, "status": "PAID"},
+        tool.input_schema,
+        tool.name,
+    )
+    with pytest.raises(ValidationError):
+        validate_arguments({"filter": {"statuses": ["UNKNOWN"]}}, tool.input_schema, tool.name)
+    with pytest.raises(ValidationError):
+        validate_arguments({"filter": {"statuses": ["OPEN"], "extra": 1}}, tool.input_schema, tool.name)
+
+
+@pytest.mark.parametrize(
+    ("extra", "operations", "match"),
+    [
+        ({"schema_sdl": "enum Bad {"}, [], "not a valid GraphQL document"),
+        ({"schema_sdl": "type Query { id: ID }"}, [], "only contain enum and input"),
+        (
+            {"scalars": {"DateTime": "string"}, "schema_sdl": "enum DateTime { NOW }"},
+            [],
+            "collides",
+        ),
+        (
+            {"schema_sdl": "enum Dup { A } input Dup { x: String }"},
+            [],
+            "more than once",
+        ),
+        (
+            {"schema_sdl": "enum Status { OPEN OPEN }"},
+            [],
+            "defines value 'OPEN' more than once",
+        ),
+        (
+            {"schema_sdl": "input Filter { id: ID!, id: Int }"},
+            [],
+            "defines field 'id' more than once",
+        ),
+        (
+            {"schema_sdl": "enum E"},
+            [],
+            "must define at least one value",
+        ),
+        (
+            {"schema_sdl": "input I"},
+            [],
+            "must define at least one field",
+        ),
+        (
+            {"schema_sdl": "input A { b: B } input B { a: A }"},
+            [],
+            "recursive input object type 'A'",
+        ),
+        (
+            {"schema_sdl": "input Filter { and: [Filter!] }"},
+            [],
+            "recursive input object type 'Filter'",
+        ),
+        (
+            {"schema_sdl": "input Filter { nested: MissingType }"},
+            [],
+            "MissingType",
+        ),
+    ],
+)
+def test_schema_sdl_rejects_invalid_definitions(extra, operations, match):
+    with pytest.raises(PydanticValidationError, match=match):
+        GraphQLAdapterSettings.model_validate({"url": URL, "operations": operations, **extra})
+
+
+def test_schema_sdl_rejects_deep_diamond_and_excessive_nesting():
+    # Branching factor 3 across 8 levels stays within depth 10 but expands past 5,000 nodes.
+    diamond = "\n".join(
+        f"input L{i} {{ a: L{i + 1} b: L{i + 1} c: L{i + 1} }}" for i in range(8)
+    ) + "\ninput L8 { leaf: String }"
+    with pytest.raises(PydanticValidationError, match="maximum size .*trim schema_sdl"):
+        GraphQLAdapterSettings.model_validate(
+            {
+                "url": URL,
+                "schema_sdl": diamond,
+                "operations": [{"name": "q", "query": "query Q($f: L0) { invoices { id } }"}],
+            }
+        )
+
+    chain = "\n".join(f"input D{i} {{ next: D{i + 1} }}" for i in range(11)) + "\ninput D11 { leaf: String }"
+    with pytest.raises(PydanticValidationError, match="maximum depth .*trim schema_sdl"):
+        GraphQLAdapterSettings.model_validate(
+            {
+                "url": URL,
+                "schema_sdl": chain,
+                "operations": [{"name": "q", "query": "query Q($f: D0) { invoices { id } }"}],
+            }
+        )
+
+

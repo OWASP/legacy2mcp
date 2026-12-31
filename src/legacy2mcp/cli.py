@@ -321,6 +321,13 @@ def _cmd_generate(args: argparse.Namespace) -> None:
     from legacy2mcp.analysis.generate import GenerateError, build_config, load_selections
 
     source, analysis = _load_analysis_arg(args.path)
+    if args.scaffold:
+        _cmd_generate_scaffold(args, analysis)
+        return
+    if args.functions or args.force:
+        print("error: --functions and --force only apply with --scaffold", file=sys.stderr)
+        sys.exit(1)
+    args.out = args.out or "./config.yaml"
     flows = [f for f in (args.flows or "").split(",") if f.strip()] or None
     try:
         selections = load_selections(args.selections) if args.selections else None
@@ -336,14 +343,73 @@ def _cmd_generate(args: argparse.Namespace) -> None:
     print(f"Wrote {out}: {len(result.selected)} tool(s) ({len(result.selected) - writes} read-only, {writes} write"
           f"{'' if args.allow_writes else ', hidden until allow_write_operations: true'}).")
     for t in result.selected:
-        print(f"  - {t.name}  [{t.risk}]  {t.method} {t.path}")
+        target = f"{t.method} {t.path}" if t.method else "stored procedure"
+        print(f"  - {t.name}  [{t.risk}]  {target}")
     for reason in result.skipped:
         print(f"note: skipped {reason}", file=sys.stderr)
+    packaged = sum("is inside a package" in todo for todo in result.todos)
+    if packaged:
+        print(f"Skipped {packaged} packaged procedure(s); they are listed at the top of {out}.")
     if result.todos:
         print(f"Review the {len(result.todos)} TODO comment(s) at the top of {out} before running it.")
     print(f"Next: legacy2mcp inspect --config {out}")
     print()
     print(client_snippet.render_client_snippets(out))
+
+
+def _cmd_generate_scaffold(args: argparse.Namespace, analysis) -> None:
+    """`generate --scaffold <language>`: write a thin HTTP wrapper around
+    plain functions. It only writes source code; nothing is imported or run."""
+    from legacy2mcp.analysis.generate import GenerateError, scaffold
+
+    config_only = {
+        "--flows": args.flows, "--selections": args.selections, "--base-url": args.base_url,
+        "--allow-writes": args.allow_writes, "--auth-token-env": args.auth_token_env,
+        "--server-name": args.server_name,
+    }
+    clash = [flag for flag, value in config_only.items() if value]
+    if clash:
+        print(f"error: {', '.join(clash)} can't be used with --scaffold, which writes a wrapper, not a config",
+              file=sys.stderr)
+        sys.exit(1)
+    if not args.functions:
+        candidates = scaffold.candidate_functions(analysis)
+        if not candidates:
+            print("No Python functions in this analysis can be wrapped.", file=sys.stderr)
+            sys.exit(1)
+        print("Pick the functions to wrap with --functions (comma-separated ids):")
+        for function_id in candidates:
+            print(f"  {function_id}")
+        return
+    try:
+        result = scaffold.build_scaffold(analysis, args.functions.split(","), args.scaffold)
+    except GenerateError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    out = Path(args.out or ".")
+    if out.suffix:
+        print(f"error: --out is a folder for --scaffold (the file is always {scaffold.WRAPPER_FILE}), not '{out}'",
+              file=sys.stderr)
+        sys.exit(1)
+    target = out / scaffold.WRAPPER_FILE
+    if target.exists() and not args.force:
+        print(f"error: {target} already exists; review it, then pass --force to overwrite it", file=sys.stderr)
+        sys.exit(1)
+    out.mkdir(parents=True, exist_ok=True)
+    target.write_text(result.text, encoding="utf-8")
+    writes = sum(1 for r in result.routes if r.method == "POST")
+    print(f"Wrote {target}: {len(result.routes)} route(s) ({len(result.routes) - writes} GET, {writes} POST).")
+    for r in result.routes:
+        print(f"  - {r.method:4} {r.path}" + (f"  (POST: {r.why_post})" if r.why_post else ""))
+    for reason in result.skipped:
+        print(f"note: skipped {reason}", file=sys.stderr)
+    for todo in result.todos:
+        print(f"TODO: {todo}")
+    print()
+    print(f"Review {target.name} before committing it: it has no authentication, so keep it on localhost.")
+    print("Then, with it in the repository root, run from there:")
+    print(f"  {scaffold.RUN_COMMAND}")
+    print(f"  {scaffold.INIT_COMMAND}")
 
 
 def _cmd_report(args: argparse.Namespace) -> None:
@@ -411,7 +477,7 @@ def _cmd_discover(args: argparse.Namespace) -> None:
             source_label = args.html_file
         elif args.stored_procs:
             if not args.db_dialect:
-                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,teradata,firebird,sqlanywhere,sybase}.", file=sys.stderr)
+                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,teradata,firebird,sqlanywhere,sybase,snowflake}.", file=sys.stderr)
                 sys.exit(1)
             dsn = os.environ.get(args.db_dsn_env or "")
             if dsn is None:
@@ -619,7 +685,8 @@ def _detect_source(args: argparse.Namespace) -> tuple[str, str]:
 
 def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, str]:
     """Return (kind, value): kind is "wsdl" / "rest" / "webpage" / "html_file" / "db" / "github_url" / "local_path" /
-    "from_contract", or, from a detected target, also "openapi_url" / "openapi_file" / "postman" / "har"."""
+    "from_contract", or, from a detected target, also "openapi_url" / "openapi_file" / "postman" / "har" /
+    "spreadsheet" / "google_sheets"."""
     if getattr(args, "target", None):
         return _detect_source(args)
     if args.wsdl_url:
@@ -786,10 +853,12 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
     sheets = [s for s in described["sheets"] if s["tool"]]
-    todos = [
-        "The tools read this file on every call (re-reading it when it changes); keep the path valid "
-        "where `legacy2mcp run` runs, or make it absolute.",
-    ]
+    todos = []
+    if not Path(path).is_absolute():
+        todos.append(
+            "The tools read this file on every call (re-reading it when it changes); keep the path valid "
+            "where `legacy2mcp run` runs, or make it absolute."
+        )
     if Path(path).suffix.lower() in (".xlsx", ".xlsm") and len(described["sheets"]) > 1:
         todos.append(
             "Every sheet is exposed. To expose only some, add `sheets: [Name, ...]` to this adapter's config."
@@ -798,7 +867,56 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
         "server": {"name": "legacy-mcp"},
         "adapters": [{"id": adapter_id, "type": "spreadsheet", "config": {"path": path}}],
         "_spreadsheet_sheets": [s["name"] for s in sheets],
+        # What `init` prints, so nobody needs `inspect` just to see the tool names.
+        "_spreadsheet_tools": [f"{adapter_id}_describe  (sheets, columns and row counts)"]
+        + [f"{s['tool']}  ({s['row_count']} row{'' if s['row_count'] == 1 else 's'} of '{s['name']}')" for s in sheets],
     }
+    return config, todos
+
+
+def _pdf_config(path: str) -> tuple[dict, list[str]]:
+    import glob as _glob
+
+    p = Path(path)
+    if p.is_dir():
+        root, include = str(p.resolve()), ["**/*.[pP][dD][fF]"]
+        adapter_id = "manuals"
+    else:
+        root = str(p.resolve().parent)
+        include = [_glob.escape(p.name)]
+        adapter_id = re.sub(r"[^a-z0-9]+", "_", p.stem.lower()).strip("_") or "manuals"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {"id": adapter_id, "type": "pdf", "config": {"root": root, "include": include}}
+        ],
+    }
+    return config, ["PDF tools are read-only."]
+
+
+def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
+    """A read-only `type: google_sheets` config for one spreadsheet. Nothing is
+    fetched: reading it needs a service-account key, which only the user can set up."""
+    credentials_env = "GOOGLE_APPLICATION_CREDENTIALS"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{
+            "id": "sheets",
+            "type": "google_sheets",
+            "config": {
+                "credentials_env": credentials_env,
+                "spreadsheets": [{"name": "main", "spreadsheet_id": spreadsheet_id}],
+            },
+        }],
+    }
+    todos = [
+        f"credentials_env: set the environment variable {credentials_env} to the path of a Google service-account "
+        f"key (JSON), or put the name of another variable here. Never put the path or the key in this file.",
+        "Share the spreadsheet with the service account's email address (Viewer is enough).",
+        "`name: main` is part of every tool name. Change it to a short name for this spreadsheet before you "
+        "connect an agent.",
+        "Every sheet is exposed. To expose only some, add `sheets: [Name, ...]` next to spreadsheet_id.",
+    ]
     return config, todos
 
 
@@ -886,6 +1004,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
     cloned_path = None
     spreadsheet_sheets: list[str] = []
+    spreadsheet_tools: list[str] = []
     try:
         if kind == "wsdl":
             operations = _introspect_soap_operations(value, auth_file_path)
@@ -963,10 +1082,18 @@ def _cmd_init(args: argparse.Namespace) -> None:
             routes = openapi._routes_from_spec(spec)
             config, todos = classify.build_config(ScanResult(routes=routes), base_url=detect.spec_base_url(spec, value))
 
+        elif kind == "pdf":
+            source_label = value
+            config, todos = _pdf_config(value)
         elif kind == "spreadsheet":
             source_label = value
             config, todos = _spreadsheet_config(value)
             spreadsheet_sheets = config.pop("_spreadsheet_sheets")
+            spreadsheet_tools = config.pop("_spreadsheet_tools")
+
+        elif kind == "google_sheets":
+            source_label = f"https://docs.google.com/spreadsheets/d/{value}"
+            config, todos = _google_sheets_config(value)
 
         elif kind in ("openapi_file", "postman", "har"):
             source_label = value
@@ -1052,9 +1179,16 @@ def _cmd_init(args: argparse.Namespace) -> None:
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
+    if spreadsheet_tools:
+        print("Read-only tools:", file=sys.stderr)
+        for line in spreadsheet_tools:
+            print(f"  - {line}", file=sys.stderr)
     if todos:
         print(f"{len(todos)} TODO(s) left in the file -- review before running.", file=sys.stderr)
-    print(f"Next: legacy2mcp inspect --config {out_path}", file=sys.stderr)
+    if spreadsheet_tools:
+        print("Next: paste the client config below into your MCP client, and ask about the data.", file=sys.stderr)
+    else:
+        print(f"Next: legacy2mcp inspect --config {out_path}", file=sys.stderr)
     print("", file=sys.stderr)
     print(client_snippet.render_client_snippets(out_path), file=sys.stderr)
 
@@ -1236,7 +1370,7 @@ def main(argv: list[str] | None = None) -> None:
         "--max-depth", type=int, default=None, help="Max link depth to follow for --webpage-url (default: 2)."
     )
     discover_parser.add_argument(
-        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2", "teradata", "firebird", "sqlanywhere", "sybase"], help="Required with --stored-procs."
+        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2", "teradata", "firebird", "sqlanywhere", "sybase", "snowflake"], help="Required with --stored-procs."
     )
     discover_parser.add_argument(
         "--db-dsn-env", help="Env var holding the DB connection string (required with --stored-procs)."
@@ -1349,7 +1483,10 @@ def main(argv: list[str] | None = None) -> None:
     generate_parser.add_argument("path", help="analysis.json, or the `analyze --out` directory containing it.")
     generate_parser.add_argument("--flows", help="Comma-separated flow ids or tool names to expose (overrides --selections).")
     generate_parser.add_argument("--selections", help="selections.json exported from the HTML report.")
-    generate_parser.add_argument("--out", default="./config.yaml", help="Where to write the config (default: ./config.yaml).")
+    generate_parser.add_argument(
+        "--out",
+        help="Where to write the config (default: ./config.yaml). With --scaffold, the folder for the wrapper (default: .).",
+    )
     generate_parser.add_argument("--base-url", help="Where the analyzed app is running, e.g. https://staging.example.com.")
     generate_parser.add_argument(
         "--allow-writes", action="store_true",
@@ -1357,6 +1494,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     generate_parser.add_argument("--auth-token-env", help="Env var holding a bearer token the server sends to the app.")
     generate_parser.add_argument("--server-name", help="MCP server name (default: derived from the project name).")
+    generate_parser.add_argument(
+        "--scaffold", choices=["python"],
+        help=(
+            "Instead of a config, write legacy2mcp_wrapper.py: a FastAPI app that exposes the --functions you pick "
+            "as HTTP routes, for code with no entry point. legacy2mcp never runs it."
+        ),
+    )
+    generate_parser.add_argument(
+        "--functions",
+        help="With --scaffold: comma-separated function ids (path/to/file.py::Class.method). Leave out to list them.",
+    )
+    generate_parser.add_argument("--force", action="store_true", help="With --scaffold: overwrite an existing wrapper.")
     generate_parser.set_defaults(func=_cmd_generate)
 
     demo_parser = subparsers.add_parser(
@@ -1398,7 +1547,7 @@ def main(argv: list[str] | None = None) -> None:
         nargs="?",
         help=(
             "What to point at; legacy2mcp works out which kind it is. A URL (SOAP/WSDL, REST with an "
-            "OpenAPI spec, or a plain website), a git repo URL, a folder of source code, a file (WSDL, "
+            "OpenAPI spec, a Google Sheets spreadsheet, or a plain website), a git repo URL, a folder of source code, a file (WSDL, "
             "OpenAPI, Postman, HAR, contract.yaml, saved HTML page), or the NAME of an environment variable "
             "holding a database connection string. Prints what it detected and why. Use the flags below "
             "instead to force a choice."
@@ -1442,6 +1591,7 @@ def main(argv: list[str] | None = None) -> None:
             "openedge",
             "sybase",
             "informix",
+            "snowflake",
         ],
         help=(
             "A live database: read its tables and columns from the system catalog and write a "
@@ -1477,7 +1627,7 @@ def main(argv: list[str] | None = None) -> None:
         "--db-schema",
         help=(
             "Schema/owner to read (--db-dialect only; default: public / dbo / your own / "
-            "main / the DSN's database / CURRENT SCHEMA / PUB / the session's DATABASE / the table owner USER for Informix; Firebird has no schemas)."
+            "main / the DSN's database / CURRENT SCHEMA / PUB / the session's DATABASE / the table owner USER for Informix / the DSN's or session's schema for Snowflake; Firebird has no schemas)."
         ),
     )
     init_parser.add_argument(

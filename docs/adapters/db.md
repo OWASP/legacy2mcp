@@ -9,7 +9,7 @@ Everything about the `db` adapter on one page. Its code, tests and a short overv
 ### Point it at your own database
 
 ```bash
-pip install "legacy2mcp[db-postgres]"   # or db-access / db-mssql / db-oracle / db-mysql / db-db2 / db-teradata / db-firebird / db-sqlanywhere / db-openedge / db-sybase / db-informix; sqlite needs no extra
+pip install "legacy2mcp[db-postgres]"   # or db-access / db-mssql / db-oracle / db-mysql / db-db2 / db-teradata / db-firebird / db-sqlanywhere / db-openedge / db-sybase / db-informix / db-snowflake; sqlite needs no extra
 ```
 
 ```yaml
@@ -18,7 +18,7 @@ adapters:
   - id: orders
     type: db
     config:
-      dialect: postgres             # postgres | access | mssql | oracle | sqlite | mysql | db2 | teradata | firebird | sqlanywhere | openedge | sybase | informix
+      dialect: postgres             # postgres | access | mssql | oracle | sqlite | mysql | db2 | teradata | firebird | sqlanywhere | openedge | sybase | informix | snowflake
       dsn_env: "ORDERS_DB_DSN"      # connection string, read from the environment
       allow_write_operations: false # insert_<table> / write: true queries stay hidden
       tables:
@@ -194,6 +194,26 @@ a follow-up). So far this dialect has only been tested offline, against fake
 connections: neither a real Informix server nor the Informix ODBC driver was
 involved yet.
 
+`dialect: snowflake` goes through snowflake-connector-python (`pip install
+"legacy2mcp[db-snowflake]"`). **Give it a login that can only read**: Snowflake has no
+read-only session, so the role's grants are what stop a write. See
+[Snowflake: use a read-only role](#snowflake-use-a-read-only-role). The DSN is a URL,
+`snowflake://user:password@account/database/schema?warehouse=WH&role=ROLE`, where `account`
+is the account identifier (`myorg-myaccount`, or a locator such as `xy12345.us-east-1`), the
+schema is optional, and user, password, database and schema are percent-encoded where needed.
+Its query string takes `warehouse`, `role` and `authenticator`. For key-pair authentication,
+give `private_key_file` (the path of the private key) in place of the password, and, if the key
+is encrypted, `private_key_file_pwd_env`, the name of the environment variable that holds its
+passphrase, so the passphrase stays out of the DSN. Any other option is an error. A table's
+`schema` defaults to the DSN's schema, or else the session's current one. Snowflake stores an
+unquoted name in upper case, so a schema created as `sales` is `SALES` in the catalog.
+In named queries a `::` cast works, but a `column:path` lookup would be read as a placeholder:
+use `GET_PATH(column, 'path')` or `column['path']` for semi-structured data instead. `VARIANT`,
+`OBJECT` and `ARRAY` columns come back as JSON text. Table selects send their row cap as
+`LIMIT n`. `discover --stored-procs` reads Snowflake's procedures and functions from their
+argument signatures, but `procedures:` is Postgres, SQL Server and Oracle only so far. So far
+this dialect has only been tested offline, not against a live Snowflake account.
+
 Each entry under `procedures:` becomes a `proc_<name>` tool for that stored procedure or
 function. Only the name is configured: its parameters, their `IN`/`OUT`/`INOUT` modes and
 whether it's a procedure or a function are read from the live catalog at startup. `IN`
@@ -282,14 +302,42 @@ supplies only the placeholder values a query's `params` declare or a procedure's
 parameter values, never SQL text or a procedure name. A production-shaped template lives at
 [`examples/db/config.template.yaml`](../../examples/db/config.template.yaml).
 
+### Snowflake: use a read-only role
+
+Create a role that can only read, and a login that has no other role:
+
+```sql
+CREATE ROLE legacy2mcp_reader;
+GRANT USAGE ON WAREHOUSE reporting_wh TO ROLE legacy2mcp_reader;
+GRANT USAGE ON DATABASE legacy TO ROLE legacy2mcp_reader;
+GRANT USAGE ON SCHEMA legacy.sales TO ROLE legacy2mcp_reader;
+GRANT SELECT ON TABLE legacy.sales.orders TO ROLE legacy2mcp_reader;
+
+GRANT ROLE legacy2mcp_reader TO USER mcp_app;
+ALTER USER mcp_app SET DEFAULT_ROLE = legacy2mcp_reader, DEFAULT_SECONDARY_ROLES = ();
+```
+
+Name the role in the DSN with `role=LEGACY2MCP_READER`. That alone isn't enough for a login that
+has other roles: Snowflake can turn those on as secondary roles, and their write grants then
+apply as well. The last statement turns that off.
+
+Every query the adapter sends has the query tag `legacy2mcp`, so a DBA can audit them:
+
+```sql
+SELECT start_time, user_name, role_name, query_text
+FROM snowflake.account_usage.query_history
+WHERE query_tag = 'legacy2mcp'
+ORDER BY start_time DESC;
+```
+
 ## Config keys
 
 Every key under this adapter's `config:` block. Keys shared by all adapters (`id`, `type`, `authorization`) are in the [configuration reference](../configuration.md#configuration-reference).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adapters[].config.dialect` | — | `postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), `teradata`, `firebird`, `sqlanywhere`, `openedge` (Progress OpenEdge), `sybase` (SAP ASE), or `informix` (IBM Informix) |
-| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `access`, an Access ODBC DSN or connection string; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `teradata`, a `teradatasql` JSON connection string; for `firebird`, an `inet://` DSN; for `sqlanywhere`, a data-source name or SQL Anywhere connection string; for `openedge`, an ODBC connection string; for `sybase`, an ODBC connection string for the SAP ASE ODBC driver or FreeTDS; for `informix`, an ODBC connection string for the IBM Informix ODBC driver or a data-source name) |
+| `adapters[].config.dialect` | — | `postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql` (MySQL and MariaDB), `db2` (Db2 LUW), `teradata`, `firebird`, `sqlanywhere`, `openedge` (Progress OpenEdge), `sybase` (SAP ASE), `informix` (IBM Informix), or `snowflake` |
+| `adapters[].config.dsn_env` | — | env var holding the connection string/DSN (for `sqlite`, the database file path; for `access`, an Access ODBC DSN or connection string; for `mysql`, a `mysql://` URL; for `db2`, an `ibm_db` connection string; for `teradata`, a `teradatasql` JSON connection string; for `firebird`, an `inet://` DSN; for `sqlanywhere`, a data-source name or SQL Anywhere connection string; for `openedge`, an ODBC connection string; for `sybase`, an ODBC connection string for the SAP ASE ODBC driver or FreeTDS; for `informix`, an ODBC connection string for the IBM Informix ODBC driver or a data-source name; for `snowflake`, a `snowflake://` URL) |
 | `adapters[].config.allow_write_operations` | `false` | expose `insert_<table>` and `write: true` queries |
 | `adapters[].config.timeout_seconds` | `15` | connection timeout |
 | `adapters[].config.tables[].name` / `.schema` | — | table (and optional schema/owner) to allowlist |
@@ -373,6 +421,14 @@ Every key under this adapter's `config:` block. Keys shared by all adapters (`id
    connection. Keep DSNs and credentials in the environment variable named
    by `dsn_env`; pyodbc and the Microsoft Access ODBC driver are optional,
    and the Microsoft driver is primarily available on Windows.
+10. **On Snowflake, only the role's grants enforce read-only access.**
+    There is no read-only session to open, so `allow_write_operations:
+    false` hides `insert_<table>` and `write: true` queries, but Snowflake
+    itself won't refuse a mislabelled one. Use a login with a
+    [read-only role and no other](#snowflake-use-a-read-only-role). The
+    connector runs one statement per call by default, so a query can't
+    chain a second one with `;`, and every query is tagged `legacy2mcp`
+    for auditing.
 
 What it does *not* do yet: no column-level data masking (if a column
 is allowlisted, its values are returned as-is), no query timeout

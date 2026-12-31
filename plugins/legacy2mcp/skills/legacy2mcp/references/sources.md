@@ -113,7 +113,7 @@ A database adapter needs a *live* schema to introspect, so there's no
      - id: legacy
        type: db
        config:
-         dialect: postgres   # or mssql, oracle, sqlite, mysql
+         dialect: postgres   # or mssql, oracle, sqlite, mysql, snowflake
          dsn_env: LEGACY_DB_DSN   # set this env var to the real connection string
          allow_write_operations: false
          tables:

@@ -6,7 +6,7 @@ schema, not hand-maintained in config, so `jsonschema.validate()` can
 reject malformed calls before any SQL is executed.
 
 Column type names come straight from each dialect's introspection
-query (Postgres/SQL Server/MySQL information_schema.columns.data_type,
+query (Postgres/SQL Server/MySQL/Snowflake information_schema.columns.data_type,
 Oracle ALL_TAB_COLUMNS.DATA_TYPE) and are matched case-insensitively.
 Anything unrecognized falls back to "string" -- permissive rather than
 silently dropping a column, mirroring the XSD mapper's fallback.
@@ -78,6 +78,9 @@ _SQL_TYPE_MAP: dict[str, tuple[str, str | None]] = {
     "datetime": ("string", "date-time"),
     "datetime2": ("string", "date-time"),
     "smalldatetime": ("string", "date-time"),
+    "timestamp_ntz": ("string", "date-time"),
+    "timestamp_ltz": ("string", "date-time"),
+    "timestamp_tz": ("string", "date-time"),
     # misc
     "uuid": ("string", "uuid"),
     "uniqueidentifier": ("string", "uuid"),

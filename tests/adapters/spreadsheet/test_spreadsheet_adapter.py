@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 
+import openpyxl  # a core dependency
 import pytest
 from pydantic import ValidationError
 
@@ -15,8 +16,6 @@ from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.spreadsheet.adapter import SpreadsheetAdapter
 from legacy2mcp.config import Legacy2McpConfig, SpreadsheetAdapterSettings
 from legacy2mcp.server import Legacy2McpApp
-
-openpyxl = pytest.importorskip("openpyxl")
 
 ORDERS_CSV = """order_id,customer,amount,paid,ordered_on
 1001,Acme Corp,250.50,true,2026-11-02
@@ -250,11 +249,19 @@ def test_init_writes_a_runnable_read_only_config(tmp_path, workbook, capsys):
     err = capsys.readouterr().err
     assert "Detected: Spreadsheet (Excel workbook)" in err
     assert "spreadsheet adapter, 4 tool source(s)" in err  # 3 non-empty sheets + describe
-    assert "_spreadsheet_sheets" not in out.read_text()
+    text = out.read_text()
+    assert "_spreadsheet_sheets" not in text and "_spreadsheet_tools" not in text
+    # init writes an absolute path, so there's nothing to review about it.
+    assert "keep the path valid" not in text
     cfg = load_config(str(out))
     app = Legacy2McpApp(cfg)
     names = {name for name in app._tools}
     assert {"sales_describe", "sales_orders_rows", "sales_customers_rows"} <= names
+    # init lists exactly the tools the server will expose, so `inspect` isn't needed to see them.
+    listed = {line.split()[1] for line in err.splitlines() if line.startswith("  - ")}
+    assert listed == names - {"describe_capabilities"}  # the server's own built-in tool
+    assert "Next: paste the client config below" in err
+    assert "Next: legacy2mcp inspect" not in err
 
 
 def test_init_on_a_damaged_workbook_fails_before_writing(tmp_path, capsys):

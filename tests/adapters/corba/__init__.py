@@ -1,0 +1,1 @@
+"""CORBA adapter tests."""

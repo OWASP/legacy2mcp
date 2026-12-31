@@ -10,9 +10,11 @@ import re
 
 from legacy2mcp.analysis.model import Analysis, Flow, Param, ToolProposal
 from legacy2mcp.analysis.risk import rules
+from legacy2mcp.schema.sql_to_jsonschema import sql_type_to_jsonschema
 
 _EXPOSABLE_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 _METHOD_VERB = {"GET": "get", "POST": "create", "PUT": "replace", "PATCH": "update", "DELETE": "delete"}
+_TEXT_TYPES = {"char", "nchar", "varchar", "nvarchar", "varchar2", "nvarchar2", "text", "ntext", "clob", "nclob"}
 _SKIP_SEGMENTS = {"api", "rest", "v1", "v2", "v3", "v4"}
 _TYPE_MAP = {
     "int": "integer", "integer": "integer", "float": "number", "number": "number", "decimal": "number",
@@ -182,6 +184,25 @@ def input_schema(params: list[Param], path: str | None = None) -> dict:
     return out
 
 
+def sql_input_schema(params: list[Param]) -> dict:
+    props: dict[str, dict] = {}
+    required: list[str] = []
+    for p in params:
+        # NVARCHAR(200) -> nvarchar
+        base = (p.type or "").split("(")[0].strip().lower()
+        schema = sql_type_to_jsonschema(base)
+        # Unknown types also come back as "string", so mark them.
+        if schema == {"type": "string"} and base not in _TEXT_TYPES:
+            schema["description"] = f"TODO: check type {p.type}"
+        props[p.name] = schema
+        if p.required:
+            required.append(p.name)
+    out: dict = {"type": "object", "properties": props, "additionalProperties": False}
+    if required:
+        out["required"] = required
+    return out
+
+
 def _is_server_action(flow: Flow) -> bool:
     """A Next.js server action: a `POST` entry point with no URL of its own."""
     return flow.framework == "nextjs" and flow.method == "POST" and not flow.path
@@ -213,6 +234,25 @@ def propose_tools(analysis: Analysis) -> list[ToolProposal]:
     used: set[str] = set()
     tools: list[ToolProposal] = []
     for flow in analysis.flows:
+        if flow.entry_kind == "stored_procedure":
+            entry = entries.get(flow.entry_name + "|" + flow.handler)
+            safe = flow.risk == rules.READ_ONLY and all(r.op == "read" for r in flow.resources)
+            tools.append(
+            ToolProposal(
+                name=_unique_tool_name(flow.entry_name, used),
+                flow_id=flow.id,
+                description=f"Stored procedure {flow.entry_name}.",
+                risk=flow.risk,
+                safe=safe,
+                include=safe,
+                exposable=True,
+                method=None,
+                path=None,
+                input_schema=sql_input_schema(entry.params if entry else []),
+                notes=[],
+                )
+            )
+            continue
         if flow.entry_kind != "http_route":
             continue
         entry = entries.get(flow.entry_name + "|" + flow.handler)

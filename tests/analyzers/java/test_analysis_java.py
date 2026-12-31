@@ -737,3 +737,125 @@ def test_a_route_that_deletes_through_this_is_not_offered_as_read_only(tmp_path)
     assert [r.resource for r in flows["/read"].resources] == ["db:OwnerRepository"]
     assert risks["/direct"] != "read_only"
     assert risks["/helper"] != "read_only"
+
+
+_OWNERS = """
+    import org.springframework.web.bind.annotation.*;
+    @RestController class Owners {
+        private final Cleaner cleaner;
+        Owners(Cleaner cleaner) { this.cleaner = cleaner; }
+        @GetMapping("/clean") String clean() { cleaner.clean(); return ""; }
+        @GetMapping("/static") String all() { Cleaner.sweep(); return ""; }
+        @GetMapping("/look") String look() { return ""; }
+    }
+"""
+_CLEANER = """
+    class Cleaner {
+        private OwnerRepository owners;
+        void clean() { owners.deleteAll(); }
+        private static OwnerRepository all;
+        static void sweep() { all.deleteAll(); }
+    }
+"""
+
+
+@pytest.mark.parametrize("package", ["", "package com.shop;\n"])
+def test_a_call_into_another_class_of_the_same_file_is_followed(tmp_path, package):
+    folder = tmp_path / "com/shop"
+    folder.mkdir(parents=True)
+    (folder / "Owners.java").write_text(package + _OWNERS + _CLEANER, encoding="utf-8")
+    one_file = {f.path: f.risk for f in run_analysis(tmp_path).flows}
+    (folder / "Owners.java").write_text(package + _OWNERS, encoding="utf-8")
+    (folder / "Cleaner.java").write_text(package + _CLEANER, encoding="utf-8")
+    two_files = {f.path: f.risk for f in run_analysis(tmp_path).flows}
+    assert one_file == two_files
+    assert one_file["/clean"] != "read_only" and one_file["/look"] == "read_only"
+    assert one_file["/static"] == "low_risk_write"
+
+
+def test_a_static_call_means_the_imported_class(tmp_path):
+    # Another package's `Cleaner` hides the one of this package.
+    for name, code in {"Owners": "import lib.Cleaner;" + _OWNERS, "Cleaner": _CLEANER}.items():
+        (tmp_path / f"{name}.java").write_text("package com.shop;\n" + code, encoding="utf-8")
+    assert {f.path: f.risk for f in run_analysis(tmp_path).flows}["/static"] == "read_only"
+
+
+def test_two_files_of_a_package_name_keep_their_own_helper(tmp_path):
+    # Two modules of one repository, each with a class `Cleaner` in `com.shop`.
+    for folder, cleaner in (("a", "class Cleaner { void clean() {} }"), ("b", _CLEANER)):
+        path = tmp_path / folder / "Owners.java"
+        path.parent.mkdir()
+        path.write_text("package com.shop;\n" + _OWNERS.replace("/clean", f"/{folder}") + cleaner, encoding="utf-8")
+    risks = {f.path: f.risk for f in run_analysis(tmp_path).flows}
+    assert (risks["/a"], risks["/b"]) == ("read_only", "low_risk_write")
+
+
+@pytest.mark.parametrize("writes", ["a", "b"])
+@pytest.mark.parametrize("folder", ["", "src/main/java/com/shop/"])
+@pytest.mark.parametrize("cleaner", ["Cleaner", "Helpers"])
+def test_the_class_next_to_the_caller_is_followed(tmp_path, writes, folder, cleaner):
+    # Both modules have `com.shop.Cleaner`, in a file of its own. Only one of them deletes.
+    harmless = "class Cleaner { void clean() {} static void sweep() {} }"
+    for module in "ab":
+        path = tmp_path / module / folder
+        path.mkdir(parents=True)
+        owners = _OWNERS.replace("/clean", f"/{module}/clean").replace("/static", f"/{module}/static")
+        (path / "Owners.java").write_text("package com.shop;\n" + owners, encoding="utf-8")
+        code = _CLEANER if module == writes else harmless
+        (path / f"{cleaner}.java").write_text("package com.shop;\n" + code, encoding="utf-8")
+    risks = {f.path: f.risk for f in run_analysis(tmp_path).flows}
+    for route in ("clean", "static"):
+        found = {module: risks[f"/{module}/{route}"] != "read_only" for module in "ab"}
+        assert found == {module: module == writes for module in "ab"}
+
+
+@pytest.mark.parametrize("caller, copy", [
+    ("web/src/main/java/com/shop", "web/src/test/java/com/shop"),
+    ("web/src/main/java/com/shop", "web/src/debug/java/com/shop"),
+    ("web/src/main/java/com/shop", "web/src/mock/java/com/shop"),
+    ("src/web/src/main/java/com/shop", "src/web/src/debug/java/com/shop"),
+])
+def test_a_copy_for_tests_or_debug_builds_does_not_hide_the_real_class(tmp_path, caller, copy):
+    for path, code in {
+        f"{caller}/Owners.java": _OWNERS,
+        f"{copy}/Cleaner.java": "class Cleaner { void clean() {} static void sweep() {} }",
+        "common/src/main/java/com/shop/Cleaner.java": _CLEANER,
+    }.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("package com.shop;\n" + code, encoding="utf-8")
+    risks = {f.path: f.risk for f in run_analysis(tmp_path).flows}
+    assert risks["/clean"] != "read_only" and risks["/static"] != "read_only"
+
+
+@pytest.mark.parametrize("copy", ["zold", "src/old"])
+def test_a_class_next_to_the_caller_comes_before_an_old_copy(tmp_path, copy):
+    for path, code in {
+        "src/Owners.java": _OWNERS,
+        "src/Cleaner.java": _CLEANER,
+        f"{copy}/Cleaner.java": "class Cleaner { void clean() {} static void sweep() {} }",
+    }.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("package com.shop;\n" + code, encoding="utf-8")
+    risks = {f.path: f.risk for f in run_analysis(tmp_path).flows}
+    assert risks["/clean"] != "read_only" and risks["/static"] != "read_only"
+
+
+def test_a_file_named_after_a_class_comes_before_one_that_only_contains_it(tmp_path):
+    (tmp_path / "Owners.java").write_text(_OWNERS, encoding="utf-8")
+    (tmp_path / "Cleaner.java").write_text(_CLEANER, encoding="utf-8")
+    (tmp_path / "Zoo.java").write_text("class Zoo {} class Cleaner { void clean() {} }", encoding="utf-8")
+    assert {f.path: f.risk for f in run_analysis(tmp_path).flows}["/clean"] != "read_only"
+
+
+def test_a_class_of_that_name_in_another_package_is_not_followed(tmp_path):
+    (tmp_path / "Owners.java").write_text("package com.shop;\n" + _OWNERS, encoding="utf-8")
+    (tmp_path / "Other.java").write_text("package com.other;\nclass Other {}\n" + _CLEANER, encoding="utf-8")
+    assert {f.path: f.risk for f in run_analysis(tmp_path).flows}["/clean"] == "read_only"
+
+
+@pytest.mark.parametrize("main_class", ["", "class First {}"])
+def test_a_class_in_another_file_of_the_package_is_followed(tmp_path, main_class):
+    for name, code in {"Owners": _OWNERS, "Helpers": main_class + _CLEANER}.items():
+        (tmp_path / f"{name}.java").write_text("package com.shop;\n" + code, encoding="utf-8")
+    risks = {f.path: f.risk for f in run_analysis(tmp_path).flows}
+    assert risks["/static"] == "low_risk_write" and risks["/clean"] != "read_only" and risks["/look"] == "read_only"

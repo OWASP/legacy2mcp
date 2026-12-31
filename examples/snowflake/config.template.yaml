@@ -1,0 +1,39 @@
+# Snowflake: expose only the tables and columns named here.
+#
+# Use a login whose only role can do nothing but read. Snowflake has no
+# read-only session, so the role is what stops a write; see
+# docs/adapters/db.md#snowflake-use-a-read-only-role for the GRANT statements.
+#
+#   pip install "legacy2mcp[db-snowflake]"
+#   export LEGACY_SNOWFLAKE_DSN='snowflake://user:password@account/LEGACY/SALES?warehouse=REPORTING_WH&role=LEGACY2MCP_READER'
+#   legacy2mcp inspect --config examples/snowflake/config.template.yaml
+#
+# The DSN stays in the environment and is never written to this file or
+# exposed as a tool input.
+
+server:
+  name: legacy-snowflake-mcp
+  transport: stdio
+
+adapters:
+  - id: orders
+    type: db
+    enabled: true
+    config:
+      dialect: snowflake
+      dsn_env: LEGACY_SNOWFLAKE_DSN
+      allow_write_operations: false
+      timeout_seconds: 15
+      tables:
+        # Snowflake stores an unquoted name in upper case.
+        - name: ORDERS
+          schema: SALES
+          operations: [select]
+          columns: [ID, STATUS, TOTAL, CREATED_AT]
+          filterable_columns: [STATUS]
+          max_rows: 50   # sent to Snowflake as LIMIT n
+
+security:
+  audit:
+    enabled: true
+    path: "/var/log/legacy2mcp/audit.log"

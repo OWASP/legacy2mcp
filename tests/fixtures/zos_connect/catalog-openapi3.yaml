@@ -1,0 +1,77 @@
+# Synthetic z/OS Connect style API. Not exported from a real server.
+openapi: 3.0.0
+info:
+  title: catalogManager
+  version: 1.0.0
+servers:
+  - url: /catalogManager
+security:
+  - BasicAuth: []
+  - BearerAuth: []
+paths:
+  /items:
+    get:
+      operationId: getInquireCatalog
+      summary: List catalog items
+      parameters:
+        - name: startItemID
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: OK}
+        "500": {description: Error}
+  /items/{itemID}:
+    get:
+      operationId: getInquireSingle
+      summary: Get one catalog item
+      parameters:
+        - name: itemID
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {description: OK}
+        "404": {description: Not found}
+  /itemInquiry:
+    post:
+      operationId: postInquireStock
+      summary: Inquire on stock for an item (read-only program)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StockInquiry"}
+      responses:
+        "200": {description: OK}
+  /orders:
+    post:
+      operationId: postPlaceOrder
+      summary: Place an order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/PlaceOrder"}
+      responses:
+        "200": {description: OK}
+        "400": {description: Bad request}
+components:
+  securitySchemes:
+    BasicAuth: {type: http, scheme: basic}
+    BearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    StockInquiry:
+      type: object
+      required: [itemRef]
+      properties:
+        itemRef: {type: integer, minimum: 0, maximum: 9999}
+        department: {type: integer, minimum: 0, maximum: 999}
+    PlaceOrder:
+      type: object
+      required: [orderRequest]
+      properties:
+        orderRequest:
+          type: object
+          properties:
+            itemRef: {type: integer, minimum: 0, maximum: 9999}
+            quantity: {type: integer, minimum: 0, maximum: 999}

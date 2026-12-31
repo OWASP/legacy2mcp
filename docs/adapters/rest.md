@@ -61,6 +61,26 @@ backend. Redirects are not followed with `api_key` authentication because
 a custom credential header could otherwise be forwarded to another host;
 configure the final endpoint URL instead.
 
+For APIs that use the OAuth 2.0 client credentials flow (for example
+[Microsoft Dataverse](../connecting/dynamics.md)), use `oauth2`. The adapter
+requests the access token itself and renews it before it expires:
+
+```yaml
+auth:
+  type: oauth2
+  token_url: https://login.example.com/oauth2/token
+  client_id: my-client-id
+  client_secret_env: ORDERS_CLIENT_SECRET
+  scope: orders.read   # optional
+```
+
+This is the same block the SOAP adapter accepts. `file: auth.json` can replace
+the other keys: a JSON file with `token_url`, `client_id`, `client_secret` and
+an optional `scope`. A relative path is resolved from the config file's folder,
+and the file holds a secret, so keep it out of git. If the API answers 401, the
+adapter drops the token and repeats the call once with a new one. A write that
+was redirected is not repeated, because it may have run already.
+
 > [!NOTE]
 > Both a non-`GET` method and an LLM-assisted classification are
 > heuristics, not a guarantee the endpoint is actually safe to call
@@ -75,7 +95,7 @@ Every key under this adapter's `config:` block. Keys shared by all adapters (`id
 | Key | Default | Meaning |
 |---|---|---|
 | `adapters[].config.base_url` | — | base URL the configured endpoints are relative to |
-| `adapters[].config.auth` | `{type: none}` | `none`, `{type: basic, username, password_env}`, `{type: bearer, token_env}`, or `{type: api_key, header_name, key_env}` |
+| `adapters[].config.auth` | `{type: none}` | `none`, `{type: basic, username, password_env}`, `{type: bearer, token_env}`, `{type: oauth2, token_url, client_id, client_secret_env, scope}` (or `{type: oauth2, file: "auth.json"}`), or `{type: api_key, header_name, key_env}` |
 | `adapters[].config.accept` | unset | one reviewed `Accept` media type, such as `application/fhir+json` or `application/json; charset=utf-8`; optional parameters use unquoted ASCII values; empty values, CR/LF and media-type lists are rejected |
 | `adapters[].config.allow_write_operations` | `false` | expose endpoints marked `write: true` |
 | `adapters[].config.timeout_seconds` | `15` | per-call HTTP timeout |

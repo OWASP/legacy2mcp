@@ -41,6 +41,7 @@ from legacy2mcp.adapters.cassandra.settings import (
     CassandraAdapterSettings,
     CassandraTableSettings,
 )
+from legacy2mcp.adapters.corba.settings import CorbaAdapterSettings
 from legacy2mcp.adapters.db.settings import (
     PROCEDURE_NAME_PATTERN,
     DbAdapterSettings,
@@ -57,11 +58,16 @@ from legacy2mcp.adapters.elasticsearch.settings import (
     ElasticsearchAdapterSettings,
     SearchIndexSettings,
 )
+from legacy2mcp.adapters.email.settings import EmailAdapterSettings
 from legacy2mcp.adapters.file_drop.settings import (
     ISO8583_DEFAULT_SENSITIVE_FIELDS,
     FileDropAdapterSettings,
     FileDropColumnSettings,
     FileDropSettings,
+)
+from legacy2mcp.adapters.google_sheets.settings import (
+    GoogleSheetsAdapterSettings,
+    GoogleSpreadsheetSettings,
 )
 from legacy2mcp.adapters.graphql.settings import (
     GraphQLAdapterSettings,
@@ -90,6 +96,14 @@ from legacy2mcp.adapters.hl7.settings import (
     _hl7_fixed_value,
     hl7_unsafe_character,
     is_hl7_segment_name,
+)
+from legacy2mcp.adapters.ims.settings import (
+    _IMS_FIELD_NAME,
+    _IMS_ID,
+    _IMS_NAME,
+    ImsAdapterSettings,
+    ImsFieldSettings,
+    ImsTransactionSettings,
 )
 from legacy2mcp.adapters.iso8583.settings import (
     _ISO8583_FIELD_ID_RE,
@@ -132,6 +146,7 @@ from legacy2mcp.adapters.opcua.settings import (
     OpcUaAdapterSettings,
     OpcUaNodeSettings,
 )
+from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
 from legacy2mcp.adapters.queue.settings import (
     _CREDENTIAL_KEYS,
     _IBMMQ_KEYS,
@@ -175,6 +190,9 @@ from legacy2mcp.adapters.spreadsheet.settings import SpreadsheetAdapterSettings
 from legacy2mcp.adapters.swift_mt.settings import (
     SwiftMtAdapterSettings,
     SwiftMtFolderSettings,
+)
+from legacy2mcp.adapters.tn3270.settings import (
+    Tn3270AdapterSettings,
 )
 
 # Each adapter's config model lives next to its code, in
@@ -251,14 +269,14 @@ class AdapterConfig(BaseModel):
         "queue",
         "sap_rfc",
         "rmi",
+        "corba",
         "graphql",
         "elasticsearch",
         "redis",
         "cassandra",
         "jms",
-
-
         "edi",
+        "email",
         "mongodb",
         "ldap",
         "mqtt",
@@ -266,10 +284,14 @@ class AdapterConfig(BaseModel):
         "grpc",
         "oncrpc",
         "opcua",
+        "tn3270",
         "swift_mt",
         "iso8583",
         "file_drop",
         "spreadsheet",
+        "pdf",
+        "google_sheets",
+        "ims",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -287,7 +309,14 @@ class AdapterConfig(BaseModel):
             SoapAdapterSettings.model_validate(self.config)
         if self.type == "rmi":
             self.rmi_settings()
+        if self.type == "corba":
+            self.corba_settings()
         return self
+
+    def corba_settings(self) -> CorbaAdapterSettings:
+        if self.type != "corba":
+            raise ValueError(f"Adapter '{self.id}' is not CORBA.")
+        return CorbaAdapterSettings.model_validate(self.config)
 
     def rmi_settings(self) -> RmiAdapterSettings:
         if self.type != "rmi":
@@ -350,10 +379,25 @@ class AdapterConfig(BaseModel):
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'edi'.")
         return EdiAdapterSettings.model_validate(self.config)
 
+    def email_settings(self) -> EmailAdapterSettings:
+        if self.type != "email":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'email'.")
+        return EmailAdapterSettings.model_validate(self.config)
+
     def spreadsheet_settings(self) -> SpreadsheetAdapterSettings:
         if self.type != "spreadsheet":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'spreadsheet'.")
         return SpreadsheetAdapterSettings.model_validate(self.config)
+
+    def pdf_settings(self) -> PdfAdapterSettings:
+        if self.type != "pdf":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
+        return PdfAdapterSettings.model_validate(self.config)
+
+    def google_sheets_settings(self) -> GoogleSheetsAdapterSettings:
+        if self.type != "google_sheets":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'google_sheets'.")
+        return GoogleSheetsAdapterSettings.model_validate(self.config)
 
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":
@@ -394,6 +438,11 @@ class AdapterConfig(BaseModel):
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'oncrpc'.")
         return OncRpcAdapterSettings.model_validate(self.config)
 
+    def tn3270_settings(self) -> Tn3270AdapterSettings:
+        if self.type != "tn3270":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'tn3270'.")
+        return Tn3270AdapterSettings.model_validate(self.config)
+
     def opcua_settings(self) -> OpcUaAdapterSettings:
         if self.type != "opcua":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'opcua'.")
@@ -403,6 +452,11 @@ class AdapterConfig(BaseModel):
         if self.type != "file_drop":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'file_drop'.")
         return FileDropAdapterSettings.model_validate(self.config)
+
+    def ims_settings(self) -> ImsAdapterSettings:
+        if self.type != "ims":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ims'.")
+        return ImsAdapterSettings.model_validate(self.config)
 
 
 class AuditConfig(BaseModel):
@@ -583,11 +637,11 @@ def load_config(path: str) -> Legacy2McpConfig:
         cfg = Legacy2McpConfig.model_validate(raw)
         config_dir = Path(path).resolve().parent
         for adapter in cfg.adapters:
-            if adapter.type == "soap" and isinstance(adapter.config, dict):
+            if adapter.type in ("soap", "rest") and isinstance(adapter.config, dict):
                 auth_cfg = adapter.config.get("auth")
                 if isinstance(auth_cfg, dict) and auth_cfg.get("type") == "oauth2":
                     f_val = auth_cfg.get("file")
-                    if f_val and not Path(f_val).is_absolute():
+                    if isinstance(f_val, str) and f_val and not Path(f_val).is_absolute():
                         auth_cfg["file"] = str((config_dir / f_val).resolve())
             # Files that are named relative to the config file.
             file_key = {"grpc": "descriptor_set", "oncrpc": "definition"}.get(adapter.type)

@@ -1,0 +1,17 @@
+# Email adapter configuration
+
+adapters:
+  - id: support_mail
+    type: email
+    config:
+      imap_url_env: SUPPORT_MAIL_IMAP_URL
+      username_env: SUPPORT_MAIL_USERNAME
+      password_env: SUPPORT_MAIL_PASSWORD
+      folders:
+        - INBOX
+        - Support
+      max_messages_per_call: 25
+      max_body_bytes: 102400
+      timeout_seconds: 15
+      allow_insecure: false
+      allow_write_operations: false

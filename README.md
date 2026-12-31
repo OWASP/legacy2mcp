@@ -63,7 +63,7 @@
   <img alt="GraphQL" title="GraphQL" src="https://cdn.simpleicons.org/graphql" width="32">
   <img alt="OpenAPI / REST" title="OpenAPI / REST" src="https://cdn.simpleicons.org/openapiinitiative" width="32">
 </div>
-<p align="center"><sub>…plus SOAP/WSDL, IBM MQ, Amazon SQS, JMS, gRPC, ONC RPC, OPC UA, HL7 v2, SWIFT MT, ISO 8583, EDI, SFTP/FTP file drops and plain websites.</sub></p>
+<p align="center"><sub>…plus SOAP/WSDL, IBM MQ, Amazon SQS, JMS, gRPC, ONC RPC, OPC UA, HL7 v2, SWIFT MT, ISO 8583, EDI, TN3270 mainframe screens, SFTP/FTP file drops and plain websites.</sub></p>
 
 <p align="center"><strong>Understand the code behind them:</strong></p>
 <div class="flex" align="center">
@@ -81,7 +81,7 @@
   <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
   <img alt="PHP" title="PHP" src="https://cdn.simpleicons.org/php" width="32">
 </div>
-<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
+<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, VB6/VBA, Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
 
 <p align="center"><strong>With your favorite AI client:</strong></p>
 <div class="flex" align="center">
@@ -100,6 +100,14 @@
   <img alt="One legacy2mcp init command against openIMIS insurance data in Postgres, then questions answered from the live MCP server (33 seconds)" src="assets/demo.gif" width="100%" />
   <br />
   <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-one-command-demo.mp4">legacy2mcp-one-command-demo.mp4</a> (33 s, 360 KB)</sub>
+</p>
+
+### Excel → MCP in one command
+
+<p align="center">
+  <img alt="legacy2mcp init sales-2026.xlsx detects an Excel workbook and lists one read-only tool per sheet; an AI agent's MCP call returns the paid orders over 1000, and the call lands in the audit log (35 seconds)" src="demo/legacy2mcp-spreadsheet.gif" width="100%" />
+  <br />
+  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (35 s, 410 KB). Try it: <code>uvx legacy2mcp init your-file.xlsx</code>, then paste the client config it prints.</sub>
 </p>
 
 ## ✨ Features
@@ -133,7 +141,7 @@ legacy2mcp start
 
 `legacy2mcp start` asks what you have and runs the right command. No install? `uvx legacy2mcp start` runs it without installing anything. If something doesn't work, `legacy2mcp doctor` checks your install and prints the exact fix.
 
-Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, or the *name* of an env var holding a database connection string) and prints what it detected and why.
+Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, a Google Sheets URL, or the *name* of an env var holding a database connection string) and prints what it detected and why.
 
 | You have | Run |
 |---|---|
@@ -143,7 +151,8 @@ Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (
 | A REST API | `legacy2mcp init --rest-url <url>` |
 | A website or web app | `legacy2mcp init --webpage-url <url>` |
 | A database | `legacy2mcp init --db-dialect <dialect> --db-dsn-env <ENV_VAR>` |
-| An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` (needs `pip install "legacy2mcp[spreadsheet]"` for Excel) |
+| An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` |
+| A Google Sheets spreadsheet | `legacy2mcp init "https://docs.google.com/spreadsheets/d/<id>/edit"` (needs `pip install "legacy2mcp[google-sheets]"`) |
 
 For a codebase, open `legacy2mcp-analysis/report.html`, tick the tools you want (read-only tools are ticked for you), export `selections.json`, then:
 
@@ -203,9 +212,11 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **PHP** | Laravel (routes, Artisan, scheduler), Symfony (attributes, annotations), plain PHP pages |
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
 | **VB.NET** | ASP.NET MVC / Web API controllers, WebForms code-behind, `Web.config` authorization, ADO.NET, Entity Framework, typed DataSets, `HttpWebRequest`/`WebClient`/`HttpClient`, `SmtpClient`, MSMQ |
+| **VB6 / VBA** | Exported `.bas`, `.cls` and `.frm` files: form and workbook events, macros, ADO, DAO, Access `DoCmd`, `FileSystemObject`, Outlook/CDO, `MSXML2`, `Shell`, DLL calls |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |
+| **Progress 4GL / OpenEdge ABL** | PASOE `WebHandler` routes (placeholder paths non-exposable), standalone `.p`/`.w` batch procedures, `.i` includes, buffer-resolved DB reads/writes, `OUTPUT TO`, `OpenEdge.Net.HTTP`, `smtpmail.p` |
 
 Every flag, the side effects detected per language, and optional AI enrichment (bring your own key) are in the [analyze guide](docs/analyze.md). Each adapter's settings are in [Configuration](docs/configuration.md).
 

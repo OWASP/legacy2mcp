@@ -16,8 +16,9 @@ surfaces them as `# TODO` comments either way.
 from __future__ import annotations
 
 import ast
+import builtins
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from legacy2mcp._url_userinfo import strip_url_userinfo
@@ -31,6 +32,11 @@ _HTTP_METHOD_ATTRS = {"get", "post", "put", "patch", "delete"}
 _SKIP_PARAM_NAMES = {"self", "request", "req", "response", "res", "db", "session"}
 _FLASK_TYPED_PATH_RE = re.compile(r"<(?:\w+:)?(\w+)>")
 _BRACE_PATH_RE = re.compile(r"\{(\w+)\}")
+_PATH_CONVERTER_RE = re.compile(r"\{(\w+):\w+\}")
+
+_APP_FACTORIES = {"FastAPI", "Flask"}
+_ROUTE_GROUPS = {"APIRouter", "Blueprint"}
+_PREFIX_CALLS = {"include_router", "register_blueprint", "mount"}
 
 _SIMPLE_TYPE_MAP = {"int": "integer", "float": "number", "bool": "boolean", "str": "string"}
 
@@ -44,6 +50,7 @@ _DB_DRIVER_DIALECT = {
     "pymysql": "mysql",
     "MySQLdb": "mysql",
     "mysql": "mysql",  # mysql.connector
+    "snowflake": "snowflake",  # snowflake.connector
 }
 
 # The backend part of a SQLAlchemy URL scheme ("postgresql" in "postgresql+psycopg2://").
@@ -55,8 +62,14 @@ _DB_URL_DIALECT = {
     "sqlite": "sqlite",
     "mysql": "mysql",
     "mariadb": "mysql",
+    "snowflake": "snowflake",
 }
 _ENGINE_FACTORIES = {"create_engine", "create_async_engine"}
+
+_COLUMN_FACTORIES = {"Column", "mapped_column"}
+# The rule in Flask-SQLAlchemy's camel_to_snake_case(), which names the table of a
+# model without a __tablename__: OrderItem is order_item, HTTPRequest is http_request.
+_CAMEL_WORD_RE = re.compile(r"((?<=[a-z0-9])[A-Z]|(?!^)[A-Z](?=[a-z]))")
 
 
 @dataclass
@@ -76,6 +89,11 @@ class RouteFinding:
     description: str
     params: list[RouteParam] = field(default_factory=list)
     file: str = ""
+    line: int = 0  # of the handler's `def`
+    # Declared on a router or blueprint (or on something that may be one), not on
+    # an app created in the same file.
+    grouped: bool = False
+    prefix_todo: str = ""  # why `path` may lack a prefix, for a review TODO
 
 
 @dataclass
@@ -284,6 +302,14 @@ def _decorator_route(dec: ast.AST) -> tuple[str, list[str]] | None:
 
 def _scan_routes(tree: ast.Module, file_label: str) -> list[RouteFinding]:
     findings: list[RouteFinding] = []
+    apps = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+        and (_call_name(node.value.func) or "").rsplit(".", 1)[-1] in _APP_FACTORIES
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -292,6 +318,7 @@ def _scan_routes(tree: ast.Module, file_label: str) -> list[RouteFinding]:
             if matched is None:
                 continue
             methods, raw_path = matched
+            owner = _call_name(dec.func.value) if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute) else None
             normalized_path, path_names = _normalize_path(raw_path)
             params = _route_params(tree, node, path_names, raw_path)
             description = (ast.get_docstring(node) or "").strip().splitlines()[0] if ast.get_docstring(node) else ""
@@ -306,9 +333,67 @@ def _scan_routes(tree: ast.Module, file_label: str) -> list[RouteFinding]:
                         description=description,
                         params=params,
                         file=file_label,
+                        line=node.lineno,
+                        grouped=owner not in apps,
                     )
                 )
     return findings
+
+
+def _scan_prefixes(tree: ast.Module) -> tuple[bool, bool]:
+    """Whether the file puts routes under a prefix, and whether one of its prefixes
+    isn't a plain string (`prefix=settings.API`), so that it can't be read."""
+    found = unreadable = False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = (_call_name(node.func) or "").rsplit(".", 1)[-1]
+        prefix = next((kw.value for kw in node.keywords if kw.arg in {"prefix", "url_prefix"}), None)
+        if name in _PREFIX_CALLS or (name in _ROUTE_GROUPS and prefix is not None):
+            found = True
+            unreadable = unreadable or not (prefix is None or isinstance(prefix, ast.Constant))
+    return found, unreadable
+
+
+def _add_route_prefixes(root: Path, routes: list[RouteFinding], unreadable: bool) -> list[RouteFinding]:
+    """Put the prefix of the blueprint or router in front of each route. It can come
+    from another file and a route can be served at more than one, so this takes what
+    `analyze` works out. A route that may still lack its prefix gets a `prefix_todo`."""
+    from legacy2mcp.analysis.analyzers.python import PythonAnalyzer
+    from legacy2mcp.analysis.pipeline import run_analysis
+    from legacy2mcp.analysis.walk import WalkError
+
+    todo = "it may be missing a router or blueprint prefix that couldn't be read from the code."
+    try:
+        entry_points = run_analysis(root, analyzers=[PythonAnalyzer()]).entry_points
+    except WalkError:  # the analyze extra isn't installed
+        entry_points = []
+        todo = (
+            "it may be missing a router or blueprint prefix; install legacy2mcp[analyze] "
+            "and re-run `init` to resolve it."
+        )
+
+    served: dict[tuple[str, int, str], list[str]] = {}
+    for entry in entry_points:
+        if entry.method and entry.path:
+            path = _PATH_CONVERTER_RE.sub(r"{\1}", entry.path)
+            served.setdefault((entry.file, entry.line, entry.method), []).append(path)
+
+    prefixed: dict[int, list[RouteFinding]] = {}
+    # Longest first: a handler can have both "/{id}" and "/", and every path ends like "/".
+    for route in sorted(routes, key=lambda r: -len(r.path)):
+        paths = served.get((Path(route.file).as_posix(), route.line, route.method), [])
+        own = _PATH_CONVERTER_RE.sub(r"{\1}", route.path)
+        matching = [path for path in paths if path.endswith(own)]
+        for path in matching:
+            paths.remove(path)
+        # `@router.get("")` is served at the prefix itself, without a slash after it.
+        prefixes = [path[: len(path) - len(own)] if own else path.rstrip("/") for path in matching]
+        note = todo if route.grouped and (unreadable or not matching) else ""
+        prefixed[id(route)] = [
+            replace(route, path=prefix + route.path, prefix_todo=note) for prefix in prefixes or [""]
+        ]
+    return [new for route in routes for new in prefixed[id(route)]]
 
 
 def _scan_soap(tree: ast.Module, file_label: str) -> SoapFinding | None:
@@ -352,6 +437,34 @@ def _engine_url_dialect(call: ast.Call) -> str | None:
     return _DB_URL_DIALECT.get(url.split("://", 1)[0].split("+", 1)[0].lower())
 
 
+def _last_name(node: ast.AST) -> str:
+    """The last part of a dotted name: "Column" for `db.Column`."""
+    return (_call_name(node) or "").rsplit(".", 1)[-1]
+
+
+def _is_model(node: ast.AST) -> bool:
+    return isinstance(node, ast.ClassDef) and any(_last_name(base) in {"Base", "Model"} for base in node.bases)
+
+
+def _is_column(stmt: ast.Assign | ast.AnnAssign, models: set[str], known: set[str]) -> bool:
+    """Whether a statement in a model's body declares a column: `id = Column(...)`,
+    `id = db.Column(...)`, `id: Mapped[int] = mapped_column(...)` or `id: Mapped[int]`.
+
+    A bare `Mapped[...]` of another model isn't one. `models` are the model classes
+    in the file, and `known` the names it defines or imports: a quoted name that is
+    in neither is a model from another file."""
+    if stmt.value is not None:
+        return isinstance(stmt.value, ast.Call) and _last_name(stmt.value.func) in _COLUMN_FACTORIES
+    annotation = stmt.annotation
+    if not isinstance(annotation, ast.Subscript) or _last_name(annotation.value) != "Mapped":
+        return False
+    names = {n.id for n in ast.walk(annotation.slice) if isinstance(n, ast.Name)}
+    for quoted in filter(None, map(_str_const, ast.walk(annotation.slice))):
+        names.update(re.findall(r"\w+", quoted))
+    target = _str_const(annotation.slice) or ""
+    return not names & models and not (target.isidentifier() and target not in known)
+
+
 def _scan_db(tree: ast.Module, file_label: str) -> tuple[str | None, str | None, list[DbTableFinding]]:
     dialect: str | None = None
     url_dialect: str | None = None
@@ -369,28 +482,35 @@ def _scan_db(tree: ast.Module, file_label: str) -> tuple[str | None, str | None,
                 dialect = _prefer_dialect(dialect, _DB_DRIVER_DIALECT[root])
 
     tables: list[DbTableFinding] = []
+    models = {node.name for node in ast.walk(tree) if _is_model(node)}
+    known = set(dir(builtins))
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            known.update(alias.asname or alias.name for alias in stmt.names)
+        elif isinstance(stmt, ast.ClassDef):
+            known.add(stmt.name)
+
     for node in ast.walk(tree):
-        if not isinstance(node, ast.ClassDef):
-            continue
-        looks_like_model = any(
-            (isinstance(base, ast.Name) and base.id in {"Base", "Model"})
-            or (isinstance(base, ast.Attribute) and base.attr == "Model")
-            for base in node.bases
-        )
-        if not looks_like_model:
+        if not _is_model(node):
             continue
 
         table_name = node.name.lower()
+        if any(_last_name(base) == "Model" for base in node.bases):
+            table_name = _CAMEL_WORD_RE.sub(r"_\1", node.name).lower().lstrip("_")
         columns: list[str] = []
         for stmt in node.body:
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-                target_name = stmt.targets[0].id
-                if target_name == "__tablename__":
-                    value = _str_const(stmt.value)
-                    if value:
-                        table_name = value
-                elif isinstance(stmt.value, ast.Call) and _call_name(stmt.value.func) in {"Column", "sqlalchemy.Column"}:
-                    columns.append(target_name)
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+            elif isinstance(stmt, ast.AnnAssign):
+                target = stmt.target
+            else:
+                continue
+            if not isinstance(target, ast.Name):
+                continue
+            if target.id == "__tablename__":
+                table_name = _str_const(stmt.value) or table_name
+            elif _is_column(stmt, models, known):
+                columns.append(target.id)
 
         if columns:
             tables.append(DbTableFinding(table=table_name, columns=columns, file=file_label))
@@ -406,6 +526,7 @@ def scan_repo(root: Path) -> ScanResult:
     url_dialect: str | None = None
     url_dialect_file: str | None = None
     server_dialects: dict[str, str] = {}
+    has_prefixes = unreadable_prefix = False
 
     for path in _iter_python_files(root):
         tree = _parse(path)
@@ -414,6 +535,8 @@ def scan_repo(root: Path) -> ScanResult:
         file_label = str(path.relative_to(root))
 
         result.routes.extend(_scan_routes(tree, file_label))
+        found, unreadable = _scan_prefixes(tree)
+        has_prefixes, unreadable_prefix = has_prefixes or found, unreadable_prefix or unreadable
 
         if result.soap is None:
             result.soap = _scan_soap(tree, file_label)
@@ -429,6 +552,9 @@ def scan_repo(root: Path) -> ScanResult:
             if found and found != "sqlite":
                 server_dialects.setdefault(found, file_label)
         db_tables.extend(tables)
+
+    if result.routes and has_prefixes:
+        result.routes = _add_route_prefixes(root, result.routes, unreadable_prefix)
 
     # A create_engine() URL names the database the app connects to, so it wins
     # over a driver import, except that a sqlite URL doesn't replace a server driver.

@@ -242,10 +242,11 @@ A read-only adapter is not a substitute for a least-privilege service
 account. Tool calls are audit logged; protect those logs and customer data.
 
 OData responses can carry `@odata.nextLink`; these samples return only the
-first page and do not follow links. Token acquisition/renewal and native
-CSDL discovery are separate gaps already tracked in
-[#417](https://github.com/OWASP/legacy2mcp/issues/417) and
-[#396](https://github.com/OWASP/legacy2mcp/issues/396), respectively.
+first page and do not follow links. The samples use a fixed token. The REST
+adapter can also [request and renew the token itself](dynamics.md#let-the-adapter-renew-the-token)
+with `type: oauth2`, but that has not been tested against these products.
+Native CSDL discovery is a separate gap already tracked in
+[#396](https://github.com/OWASP/legacy2mcp/issues/396).
 
 ## Tested vs not tested
 

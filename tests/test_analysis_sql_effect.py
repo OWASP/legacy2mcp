@@ -524,6 +524,24 @@ def test_a_javascript_route_with_a_write_after_begin_or_set_is_not_exposed_by_de
     assert not any(t["include"] for t in analysis["tools"])
 
 
+@pytest.mark.parametrize("call", [
+    'db.exec("DELETE FROM orders")',
+    'sequelize.query("DELETE FROM orders")',
+    'knex.raw("DELETE FROM orders")',
+    'db.none("DELETE FROM orders")',
+    "sql`DELETE FROM orders`",
+    "prisma.$queryRaw`DELETE FROM orders RETURNING id`",
+])
+def test_a_javascript_route_that_deletes_through_any_sql_library_is_not_exposed_by_default(tmp_path, call):
+    pytest.importorskip("tree_sitter_javascript")
+    analysis = _analyze(tmp_path, "app.js", f"""
+        const app = require("express")();
+        app.get("/run", async (req, res) => {{ await {call}; res.json({{}}); }});
+    """)
+    assert [f["risk"] for f in analysis["flows"]] == ["high_risk"]
+    assert analysis["tools"] and not any(t["include"] for t in analysis["tools"])
+
+
 @pytest.mark.parametrize("sql", [
     "EXPLAIN ANALYZE DELETE FROM orders",
     "SELECT * INTO backup FROM orders",

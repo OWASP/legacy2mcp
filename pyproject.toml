@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "legacy2mcp"
-version = "0.15.0"
+version = "0.17.0"
 description = "OWASP legacy2mcp: understand any Python, JS/TS or Java codebase and turn its business flows, SOAP/WSDL services, databases, and REST APIs into safe, typed, audit-logged MCP servers for AI agents."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,7 +14,7 @@ keywords = [
     "mcp", "model-context-protocol", "soap", "wsdl", "ai-agents", "llm",
     "legacy-modernization", "enterprise-integration", "zeep", "claude",
     "database", "postgres", "sql-server", "oracle", "mysql", "mariadb",
-    "sql-anywhere", "openedge", "sybase", "sap-ase", "informix", "access",
+    "sql-anywhere", "openedge", "sybase", "sap-ase", "informix", "access", "snowflake",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -38,6 +38,10 @@ dependencies = [
     "pydantic>=2.6,<3",
     "PyYAML>=6.0,<7",
     "requests>=2.31,<3",
+    "defusedxml>=0.7.1,<1",
+    # Excel files work out of the box (`legacy2mcp init sales.xlsx`), so the
+    # printed `uvx legacy2mcp run` config can open them. Pure Python.
+    "openpyxl>=3.1,<4",
 ]
 
 [project.optional-dependencies]
@@ -89,8 +93,11 @@ dev = [
     "pyiso8583>=4.0,<5",
     # The file drop adapter's SFTP tests run against paramiko's own server side.
     "paramiko>=5.1,<6",
-    # The spreadsheet adapter's Excel tests write small workbooks with openpyxl.
-    "openpyxl>=3.1,<4",
+    "pypdf>=5.0,<7",
+    # The TN3270 adapter's tests drive tnz against an in-process host.
+    "tnz>=0.6.8,<0.7",
+    # The Google Sheets adapter's tests sign in to a fake Google with a throwaway key.
+    "google-auth>=2.23,<3",
 ]
 # `legacy2mcp analyze` (whole-codebase analysis). Kept out of the core install
 # so the SOAP/DB/REST server path stays as light as it is today. Python is
@@ -127,6 +134,7 @@ db-openedge = ["pyodbc>=5.0,<6"]
 db-sybase = ["pyodbc>=5.0,<6"]
 db-informix = ["pyodbc>=5.0,<6"]
 db-teradata = ["teradatasql>=20.0,<21"]
+db-snowflake = ["snowflake-connector-python>=3.6,<5"]
 # Cassandra / ScyllaDB adapter client, imported lazily when an adapter of
 # type `cassandra` connects.
 cassandra = ["cassandra-driver>=3.29,<4"]
@@ -150,8 +158,13 @@ kafka = ["confluent-kafka>=2.3,<3"]
 msmq = ["pywin32>=306; sys_platform == 'win32'"]
 # Redis adapter client, imported lazily when a Redis tool is called.
 redis = ["redis>=5.0,<9"]
-# Spreadsheet adapter: Excel .xlsx/.xlsm (CSV needs nothing extra).
+# Kept so `pip install "legacy2mcp[spreadsheet]"` from older docs still works;
+# openpyxl is a core dependency now.
 spreadsheet = ["openpyxl>=3.1,<4"]
+pdf = ["pypdf>=5.0,<7"]
+# Google Sheets adapter: signs in with a service account; the Sheets API is
+# called through `requests` (already core). Imported lazily.
+google-sheets = ["google-auth>=2.23,<3"]
 # LDAP / Active Directory adapter client, imported lazily when an LDAP tool is called.
 ldap = ["ldap3>=2.9,<3"]
 # MQTT adapter client, imported lazily when an MQTT tool is called.
@@ -181,6 +194,8 @@ elasticsearch = ["elasticsearch>=8,<10"]
 opensearch = ["opensearch-py>=2,<4"]
 # MongoDB adapter driver, imported lazily when a find tool is first called.
 mongodb = ["pymongo>=4.6,<5"]
+# TN3270 adapter client. Capped below 0.7: the adapter overrides tnz internals.
+tn3270 = ["tnz>=0.6.8,<0.7"]
 # gRPC adapter: grpcio for calls, protobuf for descriptors and the JSON
 # mapping, grpcio-reflection for server reflection. Imported lazily.
 grpc = ["grpcio>=1.86.1,<2", "grpcio-reflection>=1.86.1,<2", "protobuf>=7.35.1,<8"]

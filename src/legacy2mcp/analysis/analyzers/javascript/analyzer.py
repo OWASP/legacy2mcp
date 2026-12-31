@@ -102,7 +102,24 @@ _JS_BUILTINS = {
     "Object", "Array", "Promise", "JSON", "Math", "Date", "Reflect", "Number", "String", "Map", "Set",
     "WeakMap", "Buffer", "URL", "Intl", "Symbol", "Error", "Response", "Request", "NextResponse", "Headers",
 }
-_DB_RECEIVER_RE = re.compile(r"(pool|client|db|conn|connection|knex|sql|database|pg|mysql)", re.IGNORECASE)
+_DB_RECEIVER_RE = re.compile(
+    r"(pool|client|db|conn|connection|knex|sql|database|pg|mysql"
+    r"|sequelize|data_?source|query_?runner|entity_?manager)",
+    re.IGNORECASE,
+)
+# Methods whose first argument is SQL: pg, mysql2, mssql, sqlite3, better-sqlite3, Knex,
+# Sequelize, TypeORM and pg-promise.
+_SQL_CALLS = {
+    "query", "execute", "run", "all", "get", "prepare", "exec", "each", "raw", "batch",
+    "none", "one", "any", "many", "oneOrNone", "manyOrNone",
+}
+# Specific enough to count on any receiver, when the SQL names a table: t.none("DELETE FROM orders")
+_SQL_ONLY_CALLS = {"query", "none", "oneOrNone", "manyOrNone"}
+# These also run SQL that isn't a literal, but only a database handle's do: `dockerClient.run(image)`
+_SQL_RUN_CALLS = {"run", "exec", "prepare", "raw"}
+_DB_HANDLE_RE = re.compile(r"(?:db|database|conn|connection|knex|sqlite3?)$", re.IGNORECASE)
+_NOT_SQL_ARGS = _FUNCTION_TYPES | {"object", "array", "number"}
+_PRISMA_RAW = {"$queryRaw", "$executeRaw", "$queryRawUnsafe", "$executeRawUnsafe"}
 
 
 def available() -> bool:
@@ -158,7 +175,7 @@ def _dotted(node) -> str | None:
     if t == "subscript_expression":
         obj = _dotted(node.child_by_field_name("object"))
         return f"{obj}[]" if obj else None
-    if t == "non_null_expression":
+    if t in ("non_null_expression", "instantiation_expression"):  # x!, sql<Order[]>`...`
         return _dotted(node.named_children[0]) if node.named_children else None
     return None
 
@@ -315,6 +332,9 @@ def classify_js_call(call, name: str, qualified: str) -> SideEffect | None:
     root = segs[0]
     args = _args(call)
     first = _string_value(args[0]) if args else None
+    # sql`DELETE FROM orders`: the template takes the place of the argument list
+    template = call.child_by_field_name("arguments")
+    tagged = _string_value(template) if template is not None and template.type == "template_string" else None
     line = _line(call)
 
     def effect(kind: str, op: str, detail: str | None = "", verb: str | None = None) -> SideEffect:
@@ -363,15 +383,28 @@ def classify_js_call(call, name: str, qualified: str) -> SideEffect | None:
         if last in _PRISMA_READ or last in _PRISMA_WRITE:
             model = segs[-2] if len(segs) >= 2 else ""
             return effect("db", "read" if last in _PRISMA_READ else "write", model)
-        if last in {"$queryRaw", "$executeRaw", "$queryRawUnsafe", "$executeRawUnsafe"}:
-            return effect("db", "read" if "query" in last else "write")
-
-    # Raw SQL: pool.query("SELECT ..."), db.execute(`UPDATE ...`)
-    if last in {"query", "execute", "run", "all", "get", "prepare"} and _DB_RECEIVER_RE.search(receiver or ""):
-        parsed = sql_effect(first) if first else None
-        if parsed:
+    if last in _PRISMA_RAW:  # also on the `tx` of a transaction
+        sql = first if tagged is None else tagged
+        parsed = sql_effect(sql) if sql else None
+        # $queryRaw can write too: DELETE ... RETURNING
+        if parsed and (parsed[0] != "read" or "query" in last):
             return effect("db", parsed[0], parsed[1], verb=parsed[2])
-        if last in {"query", "execute"}:
+        return effect("db", "read" if "query" in last else "write")
+
+    # Raw SQL: pool.query("SELECT ..."), db.execute(`UPDATE ...`), sql`DELETE ...`
+    if tagged is not None:
+        parsed = sql_effect(tagged) if orig[-1].lower() == "sql" else None
+        return effect("db", parsed[0], parsed[1], verb=parsed[2]) if parsed else None
+    if last in _SQL_CALLS and receiver:
+        parsed = sql_effect(first) if first else None
+        is_db = _DB_RECEIVER_RE.search(receiver)
+        if parsed and (is_db or (last in _SQL_ONLY_CALLS and parsed[1] != parsed[2])):
+            return effect("db", parsed[0], parsed[1], verb=parsed[2])
+        if is_db and last in {"query", "execute"}:
+            return effect("db", "unknown")
+        if last in _SQL_RUN_CALLS and args and _literal_js(args[0]) is None \
+                and args[0].type not in _NOT_SQL_ARGS \
+                and any(len(s) > 1 and _DB_HANDLE_RE.search(s[-2]) for s in (orig, segs)):
             return effect("db", "unknown")
 
     # Knex: knex("orders").insert(...)

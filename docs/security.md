@@ -86,6 +86,10 @@ Moved to [gRPC](adapters/grpc.md#grpc-adapter).
 
 Moved to [ONC RPC (Sun RPC)](adapters/oncrpc.md#onc-rpc-adapter).
 
+## IBM IMS Connect adapter
+
+Moved to [IBM IMS Connect](adapters/ims.md#ibm-ims-connect-adapter).
+
 ## Java RMI
 
 Moved to [Java RMI](adapters/rmi.md#java-rmi).
