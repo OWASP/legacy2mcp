@@ -15,7 +15,13 @@ import mcp.types as types
 import pytest
 
 from legacy2mcp.capabilities import META_TOOL_NAME
-from legacy2mcp.config import AdapterConfig, AuditConfig, Legacy2McpConfig, SecurityConfig, ServerConfig
+from legacy2mcp.config import (
+    AdapterConfig,
+    AuditConfig,
+    Legacy2McpConfig,
+    SecurityConfig,
+    ServerConfig,
+)
 from legacy2mcp.server import Legacy2McpApp
 
 
