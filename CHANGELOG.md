@@ -45,8 +45,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   now ends with the read-only tools and "paste the client config", so one command does
   the job; `inspect` stays for the full schemas. If the tools can't be listed, `init`
   points at `inspect` as before.
+- **The README leads with databases**: what the agent can't do, and a "Try it now"
+  that needs only uv and Python. Each row of that table now has a test, and the
+  README's images use absolute URLs so they also show on PyPI.
 
 ### Fixed
+- **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
+  was detected as SQLite and then failed with `OperationalError`, because the URL was
+  opened as a file path. `sqlite:////abs.db`, `sqlite:///relative.db` and
+  `sqlite:file.db` are accepted; a URL that names a host or no file is refused.
 - **`analyze` reports a query that moves a sequence as a write**: `NEXT VALUE FOR`,
   Oracle's `NEXTVAL`, PostgreSQL's `nextval()` and `setval()`, and Firebird's `GEN_ID()`
   were reported as reads, also in PL/SQL and T-SQL routines, so their tools could be

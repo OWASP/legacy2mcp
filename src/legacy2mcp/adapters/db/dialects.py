@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from legacy2mcp.adapters.base import AdapterError
 
@@ -1638,7 +1639,7 @@ class SqliteDialect(DbDialect):
         # as_uri() percent-encodes the path, so a `#` or `?` in a file name
         # isn't read as the start of the URI's fragment or query.
         mode = "rw" if self.allow_writes else "ro"
-        uri = f"{Path(dsn).resolve().as_uri()}?mode={mode}"
+        uri = f"{Path(sqlite_path(dsn)).resolve().as_uri()}?mode={mode}"
         # For sqlite3 the timeout is how long to wait on a file another
         # process has locked. The connection only works on the thread that
         # opened it, which is fine while DbAdapter calls the dialect on the
@@ -2489,6 +2490,26 @@ _DIALECTS: dict[str, type[DbDialect]] = {
     "sybase": SybaseAseDialect,
     "informix": InformixDialect,
 }
+
+
+def sqlite_path(dsn: str) -> str:
+    """The file a SQLite DSN names. A plain path is used as is; a URL in the
+    usual SQLAlchemy shape is accepted too: `sqlite:////abs/shop.db` (absolute),
+    `sqlite:///shop.db` (relative) or `sqlite:shop.db`. A query string is
+    dropped -- the dialect sets the open mode itself -- and a host is refused,
+    since SQLite only opens local files."""
+    if not dsn.lower().startswith("sqlite:"):
+        return dsn
+    rest = dsn[len("sqlite:"):].split("?", 1)[0].split("#", 1)[0]
+    if rest.startswith("//"):
+        host, _, path = rest[2:].partition("/")
+        if host:
+            raise ValueError("A sqlite:// URL can't name a host; SQLite opens local files only.")
+        rest = path  # "sqlite:///shop.db" -> "shop.db", "sqlite:////tmp/shop.db" -> "/tmp/shop.db"
+    path = unquote(rest)
+    if not path:
+        raise ValueError("The sqlite: URL names no file.")
+    return path
 
 
 def build_dialect(name: str, allow_writes: bool = False) -> DbDialect:

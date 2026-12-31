@@ -15,7 +15,7 @@ import pytest
 from legacy2mcp import cli
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.db.adapter import DbAdapter
-from legacy2mcp.adapters.db.dialects import ColumnInfo, SqliteDialect, build_dialect
+from legacy2mcp.adapters.db.dialects import ColumnInfo, SqliteDialect, build_dialect, sqlite_path
 from legacy2mcp.config import DbAdapterSettings, load_config
 from legacy2mcp.discovery.contract import ContractError
 from legacy2mcp.discovery.storedproc import contract_from_stored_procedures
@@ -270,3 +270,48 @@ def test_init_db_dialect_sqlite_writes_a_select_only_config(tmp_path, monkeypatc
     assert config["tables"] == [
         {"name": "orders", "operations": ["select"], "columns": ["id", "status", "total", "note"]}
     ]
+
+
+@pytest.mark.parametrize(
+    ("dsn", "path"),
+    [
+        ("/tmp/db/shop.db", "/tmp/db/shop.db"),
+        ("shop.db", "shop.db"),
+        ("sqlite:////tmp/db/shop.db", "/tmp/db/shop.db"),
+        ("sqlite:///shop.db", "shop.db"),
+        ("sqlite:shop.db", "shop.db"),
+        ("SQLITE:////tmp/db/shop.db?mode=rw", "/tmp/db/shop.db"),
+        ("sqlite:////tmp/my%20db/shop.db", "/tmp/my db/shop.db"),
+    ],
+)
+def test_sqlite_path_accepts_a_plain_path_or_a_sqlite_url(dsn, path):
+    assert sqlite_path(dsn) == path
+
+
+@pytest.mark.parametrize("dsn", ["sqlite://otherhost/shop.db", "sqlite:///", "sqlite:"])
+def test_sqlite_path_refuses_a_host_or_no_file(dsn):
+    with pytest.raises(ValueError):
+        sqlite_path(dsn)
+
+
+def test_a_sqlite_url_connects_read_only(db_path):
+    conn = SqliteDialect().connect(f"sqlite:///{db_path}", timeout_seconds=1)
+    try:
+        assert [t for t in SqliteDialect().list_tables(conn, None) if t == "orders"] == ["orders"]
+        with pytest.raises(sqlite3.OperationalError):
+            conn.execute("DELETE FROM orders")
+    finally:
+        conn.close()
+
+
+def test_init_works_with_a_sqlite_url_in_the_env_var(db_path, tmp_path, monkeypatch, capsys):
+    # `SHOP_DB=sqlite:////abs/shop.db legacy2mcp init SHOP_DB` detected SQLite, then failed to connect.
+    monkeypatch.setenv("SHOP_DB", f"sqlite:///{db_path}")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    out = tmp_path / "config.yaml"
+    monkeypatch.setattr(sys, "argv", ["legacy2mcp", "init", "SHOP_DB", "--out", str(out), "--no-chat", "--no-html-report"])
+    cli.main()
+    err = capsys.readouterr().err
+    assert "Read-only tools:" in err
+    assert "legacy_select_orders" in err
+    assert load_config(str(out)).adapters[0].config["dsn_env"] == "SHOP_DB"
