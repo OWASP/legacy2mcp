@@ -131,8 +131,8 @@ TRUTH_TABLE = [
     ({}, "describeSObjects", None),
     ({}, "sendEmail", "write_looking"),
     ({"allow_write_operations": True}, "sendEmail", None),
-    ({"include_operations": []}, "query", None),
-    ({"include_operations": []}, "merge", "write_looking"),
+    ({"include_operations": []}, "query", "not_in_include_operations"),
+    ({"include_operations": []}, "merge", "not_in_include_operations"),
     # heuristic with an include list: it narrows, but never enables a write
     ({"include_operations": ["query"]}, "query", None),
     ({"include_operations": ["query"]}, "describeSObjects", "not_in_include_operations"),

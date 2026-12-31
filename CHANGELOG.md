@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **SOAP `include_operations: []` now exposes no tools instead of all
+  read-looking operations** (#241, #671). Previously, an empty list in
+  `heuristic` mode was treated as unfiltered (since commit `18fbf74`). To keep
+  the old behavior and expose all read-looking operations, omit
+  `include_operations` or set it to `null`. Configs written by
+  `legacy2mcp init` are unaffected because `init` never writes `[]`. The
+  server now logs a startup warning when `include_operations` is empty.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added

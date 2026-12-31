@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import json
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -750,7 +751,7 @@ async def test_wsse_invocation_uses_the_discovered_service_and_port(monkeypatch)
     assert await adapter.invoke("secure_GetRecord", {"value": 7}) == {"value": 7}
 
 
-def test_empty_include_operations_keeps_existing_expose_all_behavior(monkeypatch):
+def test_empty_include_operations_exposes_no_operations(monkeypatch, caplog):
     endpoint = "https://service.example.test/calculator"
 
     class WsdlOnlyTransport(ZeepTransport):
@@ -762,12 +763,10 @@ def test_empty_include_operations_keeps_existing_expose_all_behavior(monkeypatch
         {"wsdl_url": f"{endpoint}?wsdl", "include_operations": []}
     )
 
-    assert {tool.name for tool in SoapAdapter("calc", settings).discover_tools()} == {
-        "calc_Add",
-        "calc_Subtract",
-        "calc_Multiply",
-        "calc_Divide",
-    }
+    with caplog.at_level(logging.WARNING, logger="legacy2mcp.adapters.soap.adapter"):
+        assert SoapAdapter("calc", settings).discover_tools() == []
+
+    assert "include_operations is empty ([])" in caplog.text
 
 
 @pytest.mark.asyncio

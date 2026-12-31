@@ -651,7 +651,7 @@ class SoapAdapter(BaseAdapter):
             # and silently folding case could expose the wrong one.
             if operation_name not in (include or []):
                 return "not_in_allowlist"
-        elif include and operation_name not in include:
+        elif include is not None and operation_name not in include:
             return "not_in_include_operations"
         if _looks_like_write(operation_name) and not self.settings.allow_write_operations:
             return "write_looking"
@@ -816,6 +816,13 @@ class SoapAdapter(BaseAdapter):
         # Startup warning (#241): a listed name matching no operation --
         # including one that differs only by case -- exposes nothing, and
         # must not pass silently. `inspect` reports the same names.
+        if self.settings.include_operations == []:
+            logger.warning(
+                "SOAP adapter '%s': include_operations is empty ([]), so no operations "
+                "are exposed. Omit include_operations (or set it to null) to expose all "
+                "read-looking operations.",
+                self.adapter_id,
+            )
         for name in self.unmatched_include_operations():
             logger.warning(
                 "SOAP adapter '%s': include_operations name '%s' matches no operation "
