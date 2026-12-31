@@ -103,7 +103,7 @@ adapters:
               location: query
               type: string
               required: true
-              enum: [code,name]
+              enum: ["code,name"]
               description: Fields to search ("code,name").
             - name: maxList
               location: query
