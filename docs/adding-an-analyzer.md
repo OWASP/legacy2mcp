@@ -19,7 +19,7 @@ issue (or comment on an existing one) so the work isn't duplicated.
 Wait to be assigned, and for a new language agree a short design note on the
 issue (parser, first-PR scope, entry points, side effects, what stays
 unresolved, offline tests) before writing code. Each contributor has one open
-claim at a time.
+claim, plus one more once their PR is green and only waiting on a maintainer.
 
 ## Smaller first: a new framework in an existing language
 

@@ -44,6 +44,12 @@ issues, not this file -- but in short, the biggest gaps today are:
   and claim existing ones from the
   [Anything → MCP roadmap](https://github.com/OWASP/legacy2mcp/issues/526).
 
+**Claiming an issue:** comment on it and wait to be assigned. Each contributor
+has one open claim. Once your PR is green and only waiting on a maintainer, you
+may claim one more, so at most two at a time. A PR with changes requested still
+counts as in progress. Larger items (new adapters and analyzers) need a short
+design note agreed on the issue before code.
+
 Full version-by-version history: [docs/roadmap.md](docs/roadmap.md).
 
 ## Development setup

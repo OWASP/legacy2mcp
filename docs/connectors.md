@@ -8,7 +8,7 @@ legacy2mcp's goal is `legacy2mcp init <anything>`: any system becomes a safe, ty
 
 1. Pick a 💡 line below, or any system not listed that fits the rules.
 2. Comment on [#644](https://github.com/OWASP/legacy2mcp/issues/644) with the system's name, what an agent would do with it, and how you'd test it (a free sandbox, a public sample, or a fake server).
-3. A maintainer opens a full issue with a design sketch and assigns it to you. One open claim per person, and a design note before code, as always.
+3. A maintainer opens a full issue with a design sketch and assigns it to you. One open claim per person (a second once your PR is green and waiting on review), and a design note before code, as always.
 
 ## What's in scope, and what isn't
 
