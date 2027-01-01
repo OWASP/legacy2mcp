@@ -69,6 +69,20 @@ _FUNCTION_TYPES = {"arrow_function", "function_expression", "function", "generat
 
 _HTTP_PACKAGES = ("axios", "node-fetch", "got", "superagent", "ky", "undici", "http", "https", "cross-fetch")
 _HTTP_READ = {"get", "head", "options"}
+_HTTP_CLIENT_FACTORIES = {
+    "axios.create",
+    "got.extend",
+    "ky.create",
+    "ky.extend",
+    "superagent.agent",
+    "undici.Agent",
+    "undici.Client",
+    "undici.Pool",
+    "undici.Dispatcher",
+}
+_HTTP_NON_CLIENT_FACTORIES = {"http.Agent", "https.Agent"}
+_HTTP_BASE_URL_KEYS = ("baseURL", "prefixUrl")
+_ABSOLUTE_URL_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://|//)")
 _PAYMENT_PACKAGES = (
     "stripe",
     "braintree",
@@ -232,6 +246,8 @@ class _Imports:
         self.rel = rel
         self.map: dict[str, str] = {}
         self.instances: dict[str, str] = {}  # var -> constructed-from, e.g. stripe -> "stripe()"
+        # var -> literal baseURL / prefixUrl, or None when cleared / unreadable / conflicted.
+        self.base_urls: dict[str, str | None] = {}
         self.local_modules: set[str] = set()  # resolved targets that are repo modules
 
     def _target(self, spec: str) -> str:
@@ -404,7 +420,159 @@ def _query_builder_effect(call, qualified: str) -> tuple[str, str, str] | None:
     return op, table, "delete" if verb == "deleteFrom" else verb
 
 
-def classify_js_call(call, name: str, qualified: str) -> SideEffect | None:
+def _is_http_factory_call(segs: list[str]) -> bool:
+    """True for HTTP client / agent factory calls that construct an object rather than sending a request."""
+    if len(segs) < 2 or segs[0] not in _HTTP_PACKAGES:
+        return False
+    rest = segs[1:]
+    if rest[0] == "default":
+        rest = rest[1:]
+    if not rest:
+        return False
+    if len(rest) == 1:
+        canonical = f"{segs[0]}.{rest[0]}"
+        return canonical in _HTTP_CLIENT_FACTORIES or canonical in _HTTP_NON_CLIENT_FACTORIES
+    return segs[0] in {"ky", "got"} and all(s in {"create", "extend"} for s in rest)
+
+
+def _http_factory_name(qualified: str) -> str:
+    segs = [s.rstrip("()[]") for s in qualified.split(".")]
+    if len(segs) >= 3 and segs[1] == "default":
+        segs = [segs[0], *segs[2:]]
+    return f"{segs[0]}.{segs[-1]}" if len(segs) >= 2 else qualified
+
+
+def _object_prop_state(obj, keys: tuple[str, ...]) -> tuple[str, str | None]:
+    """Return ('absent', None), ('literal', value), or ('dynamic', None) for object keys."""
+    if obj is None or obj.type != "object":
+        return "dynamic", None
+    state = "absent"
+    value: str | None = None
+    for pair in obj.named_children:
+        if pair.type == "spread_element":
+            state, value = "dynamic", None
+            continue
+        if pair.type == "shorthand_property_identifier":
+            if _text(pair) in keys:
+                state, value = "dynamic", None
+            continue
+        if pair.type == "method_definition":
+            if _text(pair.child_by_field_name("name")) in keys:
+                state, value = "dynamic", None
+            continue
+        if pair.type != "pair":
+            continue
+        key_node = pair.child_by_field_name("key")
+        if key_node is not None and key_node.type == "computed_property_name":
+            state, value = "dynamic", None
+            continue
+        key = _text(key_node).strip("'\"")
+        if key in keys:
+            lit = _string_value(pair.child_by_field_name("value"))
+            if lit is not None:
+                state, value = "literal", lit
+            else:
+                state, value = "dynamic", None
+    return state, value
+
+
+def _http_factory_base_url_state(node, qualified: str) -> tuple[str, str | None]:
+    if not qualified:
+        return "absent", None
+    name = _http_factory_name(qualified)
+    if name not in _HTTP_CLIENT_FACTORIES:
+        return "absent", None
+    args = _args(node)
+    if not args:
+        return "absent", None
+    if name in {"undici.Client", "undici.Pool"}:
+        lit = _string_value(args[0])
+        return ("literal", lit) if lit is not None else ("dynamic", None)
+    if args[0].type != "object":
+        return "dynamic", None
+    return _object_prop_state(args[0], _HTTP_BASE_URL_KEYS)
+
+
+def _join_http_url(base_url: str | None, detail: str) -> str:
+    if not base_url:
+        return detail
+    if detail and _ABSOLUTE_URL_RE.match(detail):
+        return detail
+    # Joining a relative base onto an unknown or template-prefixed URL could hide an external host.
+    if not _ABSOLUTE_URL_RE.match(base_url) and (not detail or detail.startswith("{}")):
+        return detail
+    if not detail:
+        return base_url
+    return f"{base_url.rstrip('/')}/{detail.lstrip('/')}"
+
+
+def _require_member(node) -> str | None:
+    """Resolve `require('pkg').Member` to `'pkg.Member'` when pkg is an HTTP package."""
+    if node is None:
+        return None
+    if node.type == "parenthesized_expression" and node.named_children:
+        node = node.named_children[0]
+    if node.type == "member_expression":
+        obj = node.child_by_field_name("object")
+        prop = node.child_by_field_name("property")
+        if obj is not None and prop is not None and obj.type == "call_expression" \
+                and _text(obj.child_by_field_name("function")) == "require":
+            args = _args(obj)
+            spec = _string_value(args[0]) if args else None
+            member = f"{spec}.{_text(prop)}"
+            if member in _HTTP_CLIENT_FACTORIES or member in _HTTP_NON_CLIENT_FACTORIES:
+                return member
+    return None
+
+
+def _object_request_base(obj) -> str | None:
+    base_state, base_val = _object_prop_state(obj, ("baseURL", "prefixUrl", "origin"))
+    if base_state == "literal" and base_val:
+        return base_val
+    host_state, host_val = _object_prop_state(obj, ("hostname", "host"))
+    if host_state == "literal" and host_val:
+        return host_val if _ABSOLUTE_URL_RE.match(host_val) else f"https://{host_val}"
+    return None
+
+
+def _request_object_effect(args: list, root: str = "") -> tuple[str, str]:
+    """Extract (op, detail) from `.request(...)` or a direct client call. Fail closed to 'unknown'."""
+    if not args:
+        return "unknown", ""
+    if args[0].type == "object":
+        method_state, raw_method = _object_prop_state(args[0], ("method",))
+        if method_state == "absent":
+            method = "GET"
+        elif method_state == "literal" and raw_method:
+            method = raw_method.upper()
+        else:
+            method = "UNKNOWN"
+        _, raw_detail = _object_prop_state(args[0], ("url", "path"))
+        detail = raw_detail or ""
+        obj_base = _object_request_base(args[0])
+        detail = _join_http_url(obj_base, detail)
+        if root in {"http", "https"} and not obj_base and detail.startswith("/"):
+            detail = ""
+    else:
+        first_lit = _string_value(args[0])
+        detail = first_lit or ""
+        if len(args) == 1 or (len(args) == 2 and args[1].type in _FUNCTION_TYPES):
+            method = "GET" if first_lit is not None else "UNKNOWN"
+        elif len(args) >= 2 and args[1].type == "object":
+            method_state, raw_method = _object_prop_state(args[1], ("method",))
+            if method_state == "absent":
+                method = "GET"
+            elif method_state == "literal" and raw_method:
+                method = raw_method.upper()
+            else:
+                method = "UNKNOWN"
+        else:
+            method = "UNKNOWN"
+    op = "read" if method.lower() in _HTTP_READ else ("unknown" if method == "UNKNOWN" else "write")
+    return op, detail
+
+
+def classify_js_call(call, name: str, qualified: str, base_url: str | None = None) -> SideEffect | None:
     segs = [s.rstrip("()[]") for s in qualified.split(".")]
     last = segs[-1]
     receiver = ".".join(segs[:-1])
@@ -454,8 +622,15 @@ def classify_js_call(call, name: str, qualified: str) -> SideEffect | None:
         op = "read" if method.lower() in _HTTP_READ else ("unknown" if method == "UNKNOWN" else "write")
         return effect("http_out", op, first or "")
     if root in _HTTP_PACKAGES:
-        op = "read" if last in _HTTP_READ else ("write" if last in HTTP_METHODS else "unknown")
-        return effect("http_out", op, first or "")
+        is_direct_instance_call = qualified.endswith("()") and _is_http_factory_call(segs)
+        if _is_http_factory_call(segs) and not is_direct_instance_call:
+            return None
+        if last == "request" or is_direct_instance_call:
+            op, detail = _request_object_effect(args, root=root)
+        else:
+            op = "read" if last in _HTTP_READ else ("write" if last in HTTP_METHODS else "unknown")
+            detail = first or ""
+        return effect("http_out", op, _join_http_url(base_url, detail))
 
     # Prisma: prisma.<model>.<op>(...)
     if "prisma" in segs or any("PrismaClient" in s for s in segs):
@@ -557,7 +732,8 @@ class _FunctionScanner:
         key = (n.start_byte, n.end_byte)
         eff = None
         if key not in self._chained:
-            eff = classify_js_call(n, name, qualified)
+            base_url = self._http_base_url(n.child_by_field_name("function"))
+            eff = classify_js_call(n, name, qualified, base_url=base_url)
             if eff:
                 self.effects.append(eff)
         # Suppress inner calls of a chain only once some outer call matched a rule.
@@ -578,6 +754,27 @@ class _FunctionScanner:
             key_name = _string_value(args[0]) if args else None
             if key_name:
                 self.params.setdefault(key_name, Param(name=key_name, required=False, location="query"))
+
+    def _http_base_url(self, node) -> str | None:
+        """Base URL of the client `node` is, or is reached through; the nearest override wins."""
+        while node is not None:
+            if node.type == "identifier":
+                return self.imports.base_urls.get(_text(node))
+            if node.type == "member_expression":
+                node = node.child_by_field_name("object")
+            elif node.type in ("parenthesized_expression", "await_expression", "non_null_expression") and node.named_children:
+                node = node.named_children[0]
+            elif node.type == "call_expression":
+                fn = node.child_by_field_name("function")
+                qualified = self.imports.qualify(_dotted(fn) or "")
+                if not qualified.endswith("()"):
+                    state, value = _http_factory_base_url_state(node, qualified)
+                    if state != "absent":
+                        return value or None
+                node = fn
+            else:
+                return None
+        return None
 
     def _member(self, n) -> None:
         # req.body.x / req.query.x / req.params.x
@@ -960,6 +1157,27 @@ class JavaScriptAnalyzer:
                 if left is not None and right is not None and left.type == "identifier" and _text(left) not in imports.map:
                     self._binding(_text(left), right, imports, apps, fastify_apps, koa_apps, koa_routers, koa_prefixes)
 
+    @staticmethod
+    def _record_base_url(
+        imports: _Imports,
+        name: str,
+        node,
+        callee: str,
+        inherit_from: str | None = None,
+    ) -> None:
+        state, literal = _http_factory_base_url_state(node, callee)
+        if state == "literal":
+            resolved: str | None = literal or None
+        elif state == "dynamic":
+            resolved = None
+        else:
+            resolved = imports.base_urls.get(inherit_from) if inherit_from else None
+        if name in imports.base_urls:
+            if imports.base_urls[name] != resolved:
+                imports.base_urls[name] = None
+        else:
+            imports.base_urls[name] = resolved
+
     def _binding(
         self,
         name: str,
@@ -976,24 +1194,57 @@ class JavaScriptAnalyzer:
             if callee in {"express", "express.Router", "express.express", "express.default"} or callee.endswith("express.Router") \
                     or callee in {"Router", "express.Router()"}:
                 apps.add(name)
+                imports.base_urls[name] = None
             elif callee.startswith("express") and callee.split(".")[-1] == "Router":
                 apps.add(name)
+                imports.base_urls[name] = None
             elif callee in {"fastify", "fastify.default", "Fastify"}:
                 fastify_apps.add(name)
+                imports.base_urls[name] = None
             elif (inner := value.child_by_field_name("function")) is not None and inner.type == "call_expression" \
                     and _text(inner.child_by_field_name("function")) == "require":
                 # `const app = require("fastify")()`: the instance is made in one step.
                 required = _args(inner)
                 if required and _string_value(required[0]) == "fastify":
                     fastify_apps.add(name)
-            elif imports.is_imported(_dotted(value.child_by_field_name("function")) or ""):
-                # Only calls into an imported module: `nodemailer.createTransport()`.
-                imports.instances[name] = callee + "()"
+                imports.base_urls[name] = None
+            elif (req_callee := _require_member(value.child_by_field_name("function"))) is not None:
+                if _http_factory_name(req_callee) not in _HTTP_NON_CLIENT_FACTORIES:
+                    imports.instances[name] = req_callee + "()"
+                    self._record_base_url(imports, name, value, req_callee)
+                else:
+                    imports.base_urls[name] = None
+            elif (
+                (raw_callee := _dotted(value.child_by_field_name("function")) or "")
+                and (
+                    imports.is_imported(raw_callee)
+                    or (
+                        raw_callee.split(".", 1)[0].rstrip("()[]") in imports.instances
+                        and _is_http_factory_call([s.rstrip("()[]") for s in callee.split(".")])
+                    )
+                )
+            ):
+                # Only calls into an imported module or derived HTTP client instance.
+                if _http_factory_name(callee) not in _HTTP_NON_CLIENT_FACTORIES:
+                    imports.instances[name] = callee + "()"
+                    head = raw_callee.split(".", 1)[0].rstrip("()[]")
+                    inherit_from = head if head in imports.base_urls else None
+                    self._record_base_url(imports, name, value, callee, inherit_from=inherit_from)
+                else:
+                    imports.base_urls[name] = None
+            elif name in imports.base_urls:
+                imports.base_urls[name] = None
         elif value.type == "new_expression":
-            raw = _dotted(value.child_by_field_name("constructor")) or ""
-            qualified = imports.qualify(raw)
-            if imports.is_imported(raw):
+            ctor_node = value.child_by_field_name("constructor")
+            raw = _dotted(ctor_node) or ""
+            req_ctor = _require_member(ctor_node)
+            qualified = req_ctor if req_ctor is not None else imports.qualify(raw)
+            if (req_ctor is not None or imports.is_imported(raw)) \
+                    and _http_factory_name(qualified) not in _HTTP_NON_CLIENT_FACTORIES:
                 imports.instances[name] = qualified + "()"
+                self._record_base_url(imports, name, value, qualified)
+            elif name in imports.base_urls:
+                imports.base_urls[name] = None
             if qualified in _KOA_APP_CTORS:
                 koa_apps.add(name)
             elif qualified in _KOA_ROUTER_CTORS:
@@ -1001,6 +1252,8 @@ class JavaScriptAnalyzer:
                 prefix = _koa_router_prefix(value)
                 if prefix:
                     koa_prefixes[name] = prefix
+        elif name in imports.base_urls:
+            imports.base_urls[name] = None
 
     @staticmethod
     def _frameworks(imports: _Imports) -> set[str]:

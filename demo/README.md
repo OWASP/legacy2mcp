@@ -19,8 +19,20 @@ Outputs:
 
 - `demo/legacy2mcp.gif` — linked from `examples/README.md`
 - `demo/legacy2mcp.mp4` — for a PR description, social, or a docs site
-- `demo/legacy2mcp-one-command-demo.mp4` — a 33-second clip, not made with VHS: one
-  `legacy2mcp init` against openIMIS insurance data in Postgres, linked from the root README
+
+## Database demo (Postgres → MCP)
+
+A ~35-second clip: `legacy2mcp init INSURANCE_DB` (the name of the env var holding the
+connection string, never the value), the read-only tools it lists, a real MCP tool call
+(`mcp_call.py`), and the audit log line it leaves. The data is synthetic
+([`insurance.sql`](insurance.sql)).
+
+```bash
+pip install -e ".[dev,db-postgres]"
+createdb insurance && psql insurance -f demo/insurance.sql
+export INSURANCE_DB=postgresql://localhost/insurance
+vhs demo/database.tape               # writes demo/legacy2mcp-database.mp4 and .gif
+```
 
 ## Spreadsheet demo (Excel → MCP)
 

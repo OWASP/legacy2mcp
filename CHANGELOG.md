@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Notebook adapter (`type: notebook`)** (#583). A Jupyter notebook, or a
+  folder of them, becomes read-only list/read/search tools. Nothing is
+  executed, saved outputs are off by default, and obvious secrets are
+  redacted. `legacy2mcp init analysis.ipynb` detects it.
+  
+- **Documents adapter (`type: documents`)** (#520). A folder of Word
+  (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
+  read-only list/read/search tools. Word headings, tables and lists are kept
+  in document order; only names the list tool returns are readable, paths
+  and symlinks escaping `root` are refused, and binary, hidden and Word
+  lock files are skipped with a note. `legacy2mcp init ./runbooks` detects
+  a folder of documents. Install with `pip install "legacy2mcp[documents]"`.
 - **`analyze` reads saved Access queries** (#70). When VBA code runs a query by
   its name (`DoCmd.OpenQuery "Clear orders"`) and the query is in the repository,
   the flow now shows what it reads or changes instead of "its effects are not
@@ -32,7 +44,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   identity and a `reason` (`role` or `not_served`), without the arguments. The
   caller still gets the same `Unknown tool` answer.
 
+### Changed
+- **`init` lists the tools it serves for any config that can connect as-is**, not only
+  for spreadsheets. `legacy2mcp init MY_DB` (an env var holding a connection string)
+  now ends with the read-only tools and "paste the client config", so one command does
+  the job; `inspect` stays for the full schemas. If the tools can't be listed, `init`
+  points at `inspect` as before.
+- **The README leads with databases**: what the agent can't do, and a "Try it now"
+  that needs only uv and Python. Each row of that table now has a test, and the
+  README's images use absolute URLs so they also show on PyPI.
+
 ### Fixed
+- **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
+  was detected as SQLite and then failed with `OperationalError`, because the URL was
+  opened as a file path. `sqlite:////abs.db`, `sqlite:///relative.db` and
+  `sqlite:file.db` are accepted; a URL that names a host or no file is refused.
+- **`analyze` reports a query that moves a sequence as a write**: `NEXT VALUE FOR`,
+  Oracle's `NEXTVAL`, PostgreSQL's `nextval()` and `setval()`, and Firebird's `GEN_ID()`
+  were reported as reads, also in PL/SQL and T-SQL routines, so their tools could be
+  selected by default. `currval` and `GEN_ID(name, 0)`, which only look at the value,
+  are still reads.
 - **SOAP tools can send XML attributes** (#572). A type's attributes, such as the
   currency of an amount, are now properties of the tool schema, so an operation
   with a required one can be called. An attribute that shares its name with an

@@ -51,6 +51,7 @@ from legacy2mcp.adapters.db.settings import (
     DbQuerySettings,
     DbTableSettings,
 )
+from legacy2mcp.adapters.documents.settings import DocumentsAdapterSettings
 from legacy2mcp.adapters.edi.settings import (
     EdiAdapterSettings,
     EdiFolderSettings,
@@ -140,7 +141,6 @@ from legacy2mcp.adapters.mqtt.settings import (
     _mqtt_topic_problem,
 )
 from legacy2mcp.adapters.notebook.settings import NotebookAdapterSettings
-
 from legacy2mcp.adapters.oncrpc.settings import (
     OncRpcAdapterSettings,
     OncRpcProcedureSettings,
@@ -296,6 +296,7 @@ class AdapterConfig(BaseModel):
         "spreadsheet",
         "pdf",
         "notebook",
+        "documents",
         "google_sheets",
         "ims",
         "ibmi",
@@ -412,6 +413,11 @@ class AdapterConfig(BaseModel):
         if self.type != "notebook":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'notebook'.")
         return NotebookAdapterSettings.model_validate(self.config)
+    
+    def documents_settings(self) -> DocumentsAdapterSettings:
+        if self.type != "documents":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'documents'.")
+        return DocumentsAdapterSettings.model_validate(self.config)
 
     def google_sheets_settings(self) -> GoogleSheetsAdapterSettings:
         if self.type != "google_sheets":

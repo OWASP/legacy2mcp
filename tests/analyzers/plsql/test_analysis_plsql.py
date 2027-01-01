@@ -273,6 +273,14 @@ def test_mismatched_control_block():
             "EXECUTE IMMEDIATE sql_text;",
             "db", "unknown", "execute immediate", "",
         ),
+        (
+            "v_id := order_seq.NEXTVAL;",
+            "db", "write", "next value", "order_seq",
+        ),
+        (
+            "RETURN app.order_seq.nextval;",
+            "db", "write", "next value", "app.order_seq",
+        ),
     ],
 )
 def test_side_effect_patterns(
@@ -290,6 +298,30 @@ def test_side_effect_patterns(
     assert effect.verb == verb
     assert effect.detail == detail
     assert effect.line == 1
+
+
+def test_a_query_for_the_next_number_writes_and_reads():
+    from legacy2mcp.analysis.analyzers.plsql.analyzer import _side_effects
+
+    tokens = _tokenize("SELECT order_seq.NEXTVAL\nINTO v_id FROM dual;")
+    effects = _side_effects(tuple(tokens))
+
+    assert [(e.op, e.verb, e.detail, e.line) for e in effects] == [
+        ("write", "next value", "order_seq", 1),
+        ("read", "select", "dual", 2),
+    ]
+
+
+@pytest.mark.parametrize("statement", [
+    "v_id := order_seq.CURRVAL;",
+    "v_id := nextval;",
+    "v_id := row.nextval.id;",
+    "v_text := 'order_seq.NEXTVAL'; -- order_seq.NEXTVAL",
+])
+def test_looking_at_a_sequence_is_not_a_write(statement):
+    from legacy2mcp.analysis.analyzers.plsql.analyzer import _side_effects
+
+    assert _side_effects(tuple(_tokenize(statement))) == []
 
 
 def test_comments_and_strings_do_not_create_side_effects():

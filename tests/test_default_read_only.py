@@ -358,6 +358,12 @@ CASES: dict[str, Case] = {
     "pdf": Case(
         lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False
     ),
+    "notebook": Case(
+        lambda tmp_path, _: {"root": str(tmp_path)}, "delete_notebook", can_write=False
+    ),
+    "documents": Case(
+        lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False
+    ),
     "queue": Case(
         lambda *_: {"url_env": "READ_ONLY_TEST_URL", "queues": [{"name": "orders"}]},
         "publish_orders",

@@ -94,6 +94,25 @@ _SQL_BEFORE_NAME_RE = re.compile(r"(?:,|\b(?:SELECT|DISTINCT|ALL|AS|BY|FOR|AND|O
 _SQL_COMMENT_RE = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
 # Some analyzers pass a string as it is written in the source: "SELECT 1\nDELETE FROM t".
 _SQL_ESCAPED_SPACE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([nrt])")
+# A query that moves a sequence: NEXT VALUE FOR s, Db2's NEXTVAL FOR s, Oracle's s.NEXTVAL,
+# PostgreSQL's nextval('s') and setval('s', 5), Firebird's GEN_ID(s, 1). GEN_ID(s, 0) only
+# looks at the current value.
+_SQL_SEQUENCE_RE = re.compile(
+    r"\bNEXT\s+VALUE\s+FOR\b"
+    # not a column before a locking clause: `WHERE id = nextval FOR UPDATE`
+    r"|\bNEXTVAL\s+FOR\b(?!\s+(?:UPDATE|SHARE|READ|FETCH|XML|JSON)\b(?!\s*\.))"
+    r"|\.\s*(?P<oracle>NEXTVAL)\b(?!\s*\()"
+    r"|\b(?:NEXTVAL|SETVAL)\s*\("
+    r"|(?<![\w$#.])GEN_ID\s*\((?![^(),]*,\s*[+-]?0+\s*\))",
+    re.IGNORECASE,
+)
+_SQL_BEFORE_NEXTVAL_RE = re.compile(
+    r"""(?:"([A-Za-z_][\w$#]*)"|(?<![\w$#.'"\]])([A-Za-z_][\w$#]*(?:\.[A-Za-z_][\w$#]*){0,3}))\s*\Z"""
+)
+_SQL_SEQUENCE_NAME_RE = re.compile(
+    r"""\s*(?:'"?([A-Za-z_][\w$.]*)"?'(?=\s*(?:::|[,)]))|(?P<name>[A-Za-z_"`\[]))"""
+)
+_SQL_NOT_A_NAME_RE = re.compile(r"[\w.$]+(?:\s*\(|')")  # get_name('orders'), E'order_seq'
 # REPLACE(name, 'a', 'b') is a function, and INNER MERGE JOIN a hint.
 _SQL_NOT_A_WRITE_RE = re.compile(r"\s*(?:\(|JOIN\b)", re.IGNORECASE)
 _SQL_NAME_END_RE = re.compile(r"[^\[\]\n]{0,200}\]")
@@ -298,6 +317,28 @@ def sql_select_into(code: str) -> int:
     return match.start("target") if match else -1
 
 
+def sql_sequence(code: str) -> re.Match[str] | None:
+    """The first place in `sql_code` output that moves a sequence. It hands out the
+    next number, which a rollback doesn't take back, so such a query is a write."""
+    return _SQL_SEQUENCE_RE.search(code)
+
+
+def _sql_sequence_effect(statement: str, bracket_names: bool) -> tuple[str, str, str] | None:
+    code = sql_code(statement, bracket_names)
+    match = sql_sequence(code)
+    if not match:
+        return None
+    if match["oracle"]:
+        found = _SQL_BEFORE_NEXTVAL_RE.search(statement[max(0, match.start() - 200):match.start()])
+        name = (found.group(1) or found.group(2)) if found else ""
+    else:
+        found = _SQL_SEQUENCE_NAME_RE.match(statement, match.end())
+        name = found.group(1) if found else ""  # nextval('order_seq')
+        if found and found["name"] and not _SQL_NOT_A_NAME_RE.match(statement, found.start("name")):
+            name = _sql_name(statement, code, found.start("name"))
+    return "write", name or "NEXT VALUE", "NEXT VALUE"
+
+
 def _sql_name(sql: str, code: str, position: int) -> str:
     """The name at position without its quotes, or as much as is safe to show.
     code is the `sql_code` of sql, where comments are blank."""
@@ -326,9 +367,12 @@ def _sql_space_verb(statement: str) -> str:
 
 
 def _select_kind(statement: str, verb: str, bracket_names: bool) -> tuple[str, str]:
-    """(verb, op) of a query, which writes when it is a SELECT ... INTO."""
-    if sql_select_into(sql_code(statement, bracket_names)) >= 0:
+    """(verb, op) of a query, which writes when it is a SELECT ... INTO or moves a sequence."""
+    code = sql_code(statement, bracket_names)
+    if sql_select_into(code) >= 0:
         return "SELECT INTO", "write"
+    if sql_sequence(code):
+        return "NEXT VALUE", "write"
     return verb, "read"
 
 
@@ -383,6 +427,8 @@ def _sql_statement_effect(stripped: str, bracket_names: bool) -> tuple[str, str,
     if verb == "SELECT INTO":
         code = sql_code(stripped, bracket_names)
         return op, _sql_name(stripped, code, sql_select_into(code)) or verb, verb
+    if verb == "NEXT VALUE":
+        return _sql_sequence_effect(stripped, bracket_names)
     m = _SQL_TABLE_RE.search(stripped)
     return op, (m.group(1) if m else verb), verb
 
@@ -513,7 +559,7 @@ def _sql_effect(sql: str, bracket_names: bool) -> tuple[str, str, str] | None:
                 continue
             if effect[2] == "SELECT INTO":
                 # In a PL/SQL or T-SQL block, INTO can name a variable.
-                effect = ("unknown", effect[1], effect[2])
+                effect = _sql_sequence_effect(statement, bracket_names) or ("unknown", effect[1], effect[2])
         if worst is None or _sql_danger(effect) > _sql_danger(worst):
             worst = effect
     return worst
@@ -521,6 +567,6 @@ def _sql_effect(sql: str, bracket_names: bool) -> tuple[str, str, str] | None:
 
 def _sql_danger(effect: tuple[str, str, str]) -> int:
     op, _detail, verb = effect
-    if op == "write":
-        return 3 if verb in _SQL_DELETE_VERBS else 2
+    if op == "write":  # a table says more than the sequence that numbers its rows
+        return 4 if verb in _SQL_DELETE_VERBS else 2 if verb == "NEXT VALUE" else 3
     return 1 if op == "unknown" else 0

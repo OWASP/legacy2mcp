@@ -146,7 +146,7 @@ fails the test.
 | Kind | Op | Risk | Rule |
 | --- | --- | --- | --- |
 | `db` | `read` | read-only | reads never add risk |
-| `db` | `write` | low-risk write | writes the target rows; a delete verb (`DELETE`, `DROP`, `TRUNCATE`, `destroy`, `deleteMany`, ...) is high-risk |
+| `db` | `write` | low-risk write | writes the target rows, or moves a sequence (`NEXT VALUE FOR`, `NEXTVAL`, `setval`, `GEN_ID`); a delete verb (`DELETE`, `DROP`, `TRUNCATE`, `destroy`, `deleteMany`, ...) is high-risk |
 | `db` | `unknown` | low-risk write | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, dynamic SQL (`EXECUTE IMMEDIATE`, `EXEC (@sql)`, `sp_executesql`), unresolved PL/SQL and procedures whose source isn't in the scanned code |
 | `http_out` | `read` | read-only | reads never add risk |
 | `http_out` | `write` | high-risk write | sends data to an external service; a relative path starting with a single `/` (the app's own API) is low-risk, while `//host/path` is an external URL |

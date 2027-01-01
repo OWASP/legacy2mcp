@@ -39,6 +39,9 @@ class NotebookAdapter(BaseAdapter):
                     real = p.resolve()
                     if self.root not in real.parents or not real.is_file():
                         continue
+                    # Skip hidden files and .ipynb_checkpoints copies in folder mode.
+                    if self.settings.root and any(x.startswith(".") for x in p.relative_to(self.root).parts):
+                        continue
                 except OSError:
                     continue
                 found[real.relative_to(self.root).as_posix()] = real
@@ -78,8 +81,14 @@ class NotebookAdapter(BaseAdapter):
                 continue
             for line in self._text(cell.get("source")).splitlines():
                 if line.startswith("#"):
-                    return self._clean(line.lstrip("#").strip())[:200]
+                    return line.lstrip("#").strip()[:200]
         return None
+
+    @staticmethod
+    def _language_info(meta: dict[str, Any]) -> str | None:
+        """Some notebooks name the language only under language_info."""
+        info = meta.get("language_info")
+        return info.get("name") if isinstance(info, dict) else None
 
     def list_notebooks(self, path_prefix: str = "") -> dict[str, Any]:
         entries: list[dict[str, Any]] = []
@@ -99,7 +108,7 @@ class NotebookAdapter(BaseAdapter):
                     "notebook": name,
                     "title": self._title(cells),
                     "cells": len(cells),
-                    "language": kernel.get("language"),
+                    "language": kernel.get("language") or self._language_info(meta),
                 }
             except AdapterError as exc:
                 # One bad file must not break the list.
@@ -151,6 +160,8 @@ class NotebookAdapter(BaseAdapter):
 
     def read_cells(self, path: str, from_cell: int = 1, to_cell: int | None = None) -> dict[str, Any]:
         cells = self._load(self._resolve(path))["cells"]
+        if not cells and from_cell == 1:
+            return {"notebook": path, "cells": [], "cut": False}
         end = len(cells) if to_cell is None else min(to_cell, len(cells))
         if from_cell < 1 or from_cell > end:
             raise AdapterError("Cell range is out of bounds.")
@@ -223,7 +234,7 @@ class NotebookAdapter(BaseAdapter):
                     "properties": {"path_prefix": {"type": "string"}},
                     "additionalProperties": False,
                 },
-                metadata={"side_effect": "read"},
+                metadata={"adapter_type": self.adapter_type, "side_effect": "read"},
             ),
             ToolDefinition(
                 name=f"{prefix}_read",
@@ -241,7 +252,7 @@ class NotebookAdapter(BaseAdapter):
                     "required": ["path"],
                     "additionalProperties": False,
                 },
-                metadata={"side_effect": "read"},
+                metadata={"adapter_type": self.adapter_type, "side_effect": "read"},
             ),
             ToolDefinition(
                 name=f"{prefix}_search",
@@ -252,7 +263,7 @@ class NotebookAdapter(BaseAdapter):
                     "required": ["query"],
                     "additionalProperties": False,
                 },
-                metadata={"side_effect": "read"},
+                metadata={"adapter_type": self.adapter_type, "side_effect": "read"},
             ),
         ]
 

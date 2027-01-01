@@ -44,3 +44,4 @@ class NotebookAdapterSettings(BaseModel):
         if (self.root is None) == (self.path is None):
             raise ValueError("set exactly one of root or path.")
         return self
+    

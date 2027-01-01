@@ -665,6 +665,21 @@ def _side_effects(body: tuple[_Token, ...]) -> list[SideEffect]:
                 )
             )
 
+        if word == "nextval" and _symbol(tokens, index - 1, ".") and not _symbol(tokens, index + 1, "."):
+            start = index
+            while start >= 2 and _symbol(tokens, start - 1, ".") and _is_identifier(tokens[start - 2]):
+                start -= 2
+            effects.append(
+                SideEffect(
+                    kind="db",
+                    op="write",
+                    call="NEXTVAL",
+                    line=token.line,
+                    detail=".".join(tokens[i].value for i in range(start, index, 2)),
+                    verb="next value",
+                )
+            )
+
         if word in {"insert", "update", "delete", "merge"}:
             effect = _database_effect(tokens, index)
 

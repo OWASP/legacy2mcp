@@ -637,6 +637,258 @@ def test_nestjs_ignores_unrelated_use_guards_decorator():
     ]
 
 
+def test_http_client_factories_track_verbs_and_base_urls_without_unknown_calls(tmp_path):
+    from legacy2mcp.analysis.pipeline import run_analysis
+
+    code = """
+        const express = require('express');
+        const axios = require('axios');
+        const got = require('got');
+        const superagent = require('superagent');
+        const http = require('http');
+        const { Pool } = require('undici');
+        const app = express();
+
+        app.get('/instance', async (req, res) => {
+          const client = axios.create({ baseURL: 'https://api.example.com' });
+          await client.post('/orders', {});
+          res.send('ok');
+        });
+
+        app.get('/require-create', async (req, res) => {
+          const api = require('axios').create({ baseURL: 'https://api.example.com' });
+          await api.delete('/orders/1');
+          res.send('ok');
+        });
+
+        app.get('/read-only', async (req, res) => {
+          const client = axios.create({ baseURL: 'https://api.example.com' });
+          await client.get('/orders');
+          res.send('ok');
+        });
+
+        app.get('/got-inst', async (req, res) => {
+          const g = got.extend({ prefixUrl: 'https://api.example.com' });
+          await g.post('orders');
+        });
+
+        app.get('/superagent-inst', async (req, res) => {
+          const agent = superagent.agent();
+          await agent.post('https://api.example.com/orders');
+        });
+
+        app.get('/undici-pool', async (req, res) => {
+          const pool = new Pool('https://api.example.com');
+          await pool.request({ path: '/orders', method: 'POST' });
+        });
+
+        app.get('/axios-request', async (req, res) => {
+          const client = axios.create({ baseURL: 'https://api.example.com' });
+          await client.request({ method: 'DELETE', url: '/orders/1' });
+        });
+
+        app.get('/http-agent', async (req, res) => {
+          const a = new http.Agent();
+          const b = http.Agent();
+          await a.post('/not-a-client');
+          res.json({ ok: Boolean(b) });
+        });
+
+        app.get('/chained', async (req, res) => {
+          await axios.create({ baseURL: 'https://api.example.com' }).post('/orders', {});
+        });
+    """
+    (tmp_path / "app.js").write_text(code, encoding="utf-8")
+    analysis = run_analysis(tmp_path)
+    risks = {t.name: t.risk for t in analysis.tools}
+    assert risks == {
+        "get_instance": "high_risk",
+        "get_require_create": "high_risk",
+        "get_read_only": "read_only",
+        "get_got_inst": "high_risk",
+        "get_superagent_inst": "high_risk",
+        "get_undici_pool": "high_risk",
+        "get_axios_request": "high_risk",
+        "get_http_agent": "read_only",
+        "get_chained": "high_risk",
+    }
+
+    parsed = _analyze("app.js", code)
+    assert _effects(parsed, "<GET /instance>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /require-create>") == [
+        ("http_out", "write", "https://api.example.com/orders/1"),
+    ]
+    assert _effects(parsed, "<GET /read-only>") == [
+        ("http_out", "read", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /got-inst>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /superagent-inst>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /undici-pool>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /axios-request>") == [
+        ("http_out", "write", "https://api.example.com/orders/1"),
+    ]
+    assert _effects(parsed, "<GET /http-agent>") == []
+    assert _effects(parsed, "<GET /chained>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+
+
+def test_http_client_direct_calls_dynamic_request_and_base_url_clearing():
+    # B1: calling a client instance directly must not be dropped as a factory call.
+    direct = _analyze("direct.mjs", """
+        import axios from 'axios';
+        import got from 'got';
+        import ky from 'ky';
+        const c = axios.create({ baseURL: 'https://api.example.com' });
+        const g = got.extend({ prefixUrl: 'https://api.example.com' });
+        const k = ky.create({ prefixUrl: 'https://api.example.com' });
+        export function a() { return c({ method: 'POST', url: '/o' }); }
+        export function b() { return g('o', { method: 'POST' }); }
+        export function d() { return k('o', { method: 'delete' }); }
+    """)
+    assert _effects(direct, "a") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(direct, "b") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(direct, "d") == [("http_out", "write", "https://api.example.com/o")]
+
+    # B2 & S1: unreadable methods stay unknown; host/hostname/origin/baseURL are preserved.
+    req = _analyze("req.js", """
+        const axios = require('axios');
+        const https = require('https');
+        const c = axios.create();
+        function dyn(m) { return c.request({ method: m, url: '/o' }); }
+        function shorthand(method) { return c.request({ method, url: '/o' }); }
+        function spread(opts) { return c.request({ ...opts, url: '/o' }); }
+        function trailingSpread(opts) { return c.request({ method: 'GET', ...opts, url: '/o' }); }
+        function cfg(c2) { return axios.request(c2); }
+        function nodeReq(options, cb) { return https.request(options, cb); }
+        function nodeHost() { return https.request({ hostname: 'e.com', path: '/o', method: 'POST' }); }
+        function nodeBarePath() { return https.request({ path: '/o', method: 'POST' }); }
+        function axiosInlineBase() { return axios.request({ baseURL: 'https://e.com', url: '/o', method: 'POST' }); }
+        function readDefault() { return c.request({ url: '/o' }); }
+    """)
+    assert _effects(req, "dyn") == [("http_out", "unknown", "/o")]
+    assert _effects(req, "shorthand") == [("http_out", "unknown", "/o")]
+    assert _effects(req, "spread") == [("http_out", "unknown", "/o")]
+    assert _effects(req, "trailingSpread") == [("http_out", "unknown", "/o")]
+    assert _effects(req, "cfg") == [("http_out", "unknown", "")]
+    assert _effects(req, "nodeReq") == [("http_out", "unknown", "")]
+    assert _effects(req, "nodeHost") == [("http_out", "write", "https://e.com/o")]
+    assert _effects(req, "nodeBarePath") == [("http_out", "write", "")]
+    assert _effects(req, "axiosInlineBase") == [("http_out", "write", "https://e.com/o")]
+    assert _effects(req, "readDefault") == [("http_out", "read", "/o")]
+
+    # B3: non-HTTP require('./m').f() bindings must keep their receiver-based effects.
+    non_http = _analyze("non_http.js", """
+        const db = require('better').open();
+        const prisma = require('./conn').client();
+        const mailer = require('./conn').m();
+        function run() {
+          db.run('DELETE FROM t');
+          prisma.order.create({});
+          mailer.send('x');
+        }
+    """)
+    assert [e[0] for e in _effects(non_http, "run")] == ["db", "db", "email"]
+
+    # B4 & S2: stale baseURL/prefixUrl clears on reassignment, dynamic/empty override, or conflict.
+    stale = _analyze("stale.mjs", """
+        import axios from 'axios';
+        import ky from 'ky';
+        let c = axios.create({ baseURL: '/api' });
+        c = axios.create({ baseURL: process.env.EXT });
+        const base = ky.create({ prefixUrl: 'https://old.example.com' });
+        const dyn = base.extend({ prefixUrl: process.env.X });
+        const empty = base.extend({ prefixUrl: '' });
+        const rel = axios.create({ baseURL: '/api' });
+        export function useC(u) { return c.post(u); }
+        export function useDyn() { return dyn.post('o'); }
+        export function useEmpty() { return empty.post('o'); }
+        export function useRelTemplate(HOST) { return rel.post(`${HOST}/o`); }
+        export function useRelVar(u) { return rel.post(u); }
+    """)
+    assert _effects(stale, "useC") == [("http_out", "write", "")]
+    assert _effects(stale, "useDyn") == [("http_out", "write", "o")]
+    assert _effects(stale, "useEmpty") == [("http_out", "write", "o")]
+    assert _effects(stale, "useRelTemplate") == [("http_out", "write", "{}/o")]
+    assert _effects(stale, "useRelVar") == [("http_out", "write", "")]
+
+
+def test_http_client_inline_calls_overrides_and_factory_guards():
+    # R1: inline factory-then-call works; destructured factories stay untagged.
+    inline = _analyze("inline.mjs", """
+        import axios, { create } from 'axios';
+        import got from 'got';
+        import ky from 'ky';
+        import { Agent } from 'https';
+        const base = ky.create({ prefixUrl: 'https://api.example.com' });
+        export function gotDirect() { return got.extend({ prefixUrl: 'https://api.example.com' })('o', { method: 'POST' }); }
+        export function axiosDirect() { return axios.create({ baseURL: 'https://api.example.com' })({ method: 'POST', url: '/o' }); }
+        export function kyExtendDirect() { return base.extend({})('o', { method: 'POST' }); }
+        export function onlyCreate() { return create({ baseURL: 'https://api.example.com' }); }
+        export function onlyAgent() { return Agent({}); }
+    """)
+    assert _effects(inline, "gotDirect") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(inline, "axiosDirect") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(inline, "kyExtendDirect") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(inline, "onlyCreate") == []
+    assert _effects(inline, "onlyAgent") == []
+
+    # R2 & N3: inline .extend() overrides win over the parent's base URL, empty extends inherit.
+    overrides = _analyze("overrides.mjs", """
+        import got from 'got';
+        const rel = got.extend({ prefixUrl: '/api' });
+        const abs = got.extend({ prefixUrl: 'https://old.example.com' });
+        export function litOverride() { return rel.extend({ prefixUrl: 'https://new.example.com' }).post('o'); }
+        export function envOverride() { return rel.extend({ prefixUrl: process.env.X }).post('o'); }
+        export function absOverride() { return abs.extend({ prefixUrl: 'https://new.example.com' }).post('o'); }
+        export function chainInherit() { return got.extend({ prefixUrl: 'https://keep.example.com' }).extend({}).post('o'); }
+    """)
+    assert _effects(overrides, "litOverride") == [("http_out", "write", "https://new.example.com/o")]
+    assert _effects(overrides, "envOverride") == [("http_out", "write", "o")]
+    assert _effects(overrides, "absOverride") == [("http_out", "write", "https://new.example.com/o")]
+    assert _effects(overrides, "chainInherit") == [("http_out", "write", "https://keep.example.com/o")]
+
+    # N1 & N2: computed keys/getters stay unknown; non-factory http members stay untagged.
+    misc = _analyze("misc.js", """
+        const axios = require('axios');
+        const server = require('http').createServer(() => {});
+        const c = axios.create();
+        function computed() { return c.request({ ['method']: 'DELETE', url: '/o' }); }
+        function getter() { return c.request({ get method() { return 'POST'; }, url: '/o' }); }
+        function closeServer() { return server.close(); }
+    """)
+    assert _effects(misc, "computed") == [("http_out", "unknown", "/o")]
+    assert _effects(misc, "getter") == [("http_out", "unknown", "/o")]
+    assert _effects(misc, "closeServer") == []
+
+
+def test_ky_create_and_absolute_override():
+    result = _analyze("ky_client.mjs", """
+        import ky from 'ky';
+        const api = ky.create({ prefixUrl: 'https://api.example.com' });
+        const nested = api.extend({ prefixUrl: 'https://other.example.com' });
+        const withAuth = api.extend({ headers: { authorization: 'x' } });
+        export function remove() { return api.delete('orders/1'); }
+        export function override() { return api.post('https://third.example.com/x'); }
+        export function makeOnly() { return ky.create({ prefixUrl: 'https://api.example.com' }); }
+        export function useNested() { return nested.post('orders'); }
+        export function useWithAuth() { return withAuth.post('orders'); }
+    """)
+    assert _effects(result, "remove") == [("http_out", "write", "https://api.example.com/orders/1")]
+    assert _effects(result, "override") == [("http_out", "write", "https://third.example.com/x")]
+    assert _effects(result, "makeOnly") == []
+    assert _effects(result, "useNested") == [("http_out", "write", "https://other.example.com/orders")]
+    assert _effects(result, "useWithAuth") == [("http_out", "write", "https://api.example.com/orders")]
+
+
 def test_nestjs_parameter_decorators():
     result = _analyze("src/orders.controller.ts", """
         import {

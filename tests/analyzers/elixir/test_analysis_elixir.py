@@ -735,6 +735,32 @@ def test_missing_tree_sitter_elixir_is_safe(monkeypatch):
 @pytest.mark.skipif(
     not elixir.available(), reason="tree-sitter-elixir optional dependency is not installed"
 )
+def test_a_query_that_moves_a_sequence_is_a_write(tmp_path):
+    source = SourceFile(tmp_path / "ids.ex", "ids.ex", "elixir")
+    result = elixir.ElixirAnalyzer().analyze(
+        source,
+        '''defmodule Ids do
+  def next, do: Repo.query("SELECT nextval('order_seq')")
+  def cte, do: Repo.query("WITH n AS (SELECT nextval('order_seq') AS id) SELECT id FROM n")
+  def look, do: Repo.query("SELECT currval('order_seq')")
+  def purge, do: Repo.query_many("SELECT nextval('order_seq'); SELECT 1; DELETE FROM orders")
+  def purge2, do: Repo.query_many("SELECT nextval('order_seq'), a[1;DELETE FROM orders")
+  def call, do: Repo.query_many("SELECT nextval('order_seq'); CALL refresh()")
+  def last, do: Repo.query_many("SELECT 1; SELECT nextval('order_seq')")
+end
+''',
+    )
+    effects = {f.qualname.rpartition(".")[2]: [(e.op, e.verb) for e in f.side_effects] for f in result.module.functions}
+    assert effects == {
+        "next": [("write", "NEXT VALUE")], "cte": [("write", "NEXT VALUE")], "look": [("read", "SELECT")],
+        "purge": [("write", "DELETE")], "purge2": [("write", "DELETE")],
+        "call": [("write", "NEXT VALUE")], "last": [("write", "NEXT VALUE")],
+    }
+
+
+@pytest.mark.skipif(
+    not elixir.available(), reason="tree-sitter-elixir optional dependency is not installed"
+)
 def test_select_into_a_table_is_a_write(tmp_path):
     source = SourceFile(tmp_path / "backup.ex", "backup.ex", "elixir")
     result = elixir.ElixirAnalyzer().analyze(

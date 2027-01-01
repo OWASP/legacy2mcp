@@ -31,6 +31,8 @@ Each page has the setup guide, every config key and the security notes for one t
 | SOAP / WSDL | `soap` | [soap.md](soap.md) |
 | Spreadsheets: Excel and CSV | `spreadsheet` | [spreadsheet.md](spreadsheet.md) |
 | PDFs | `pdf` | [pdf.md](pdf.md) |
+| Jupyter notebooks | `notebook` | [notebook.md](notebook.md) |
+| Word, Markdown and text documents | `documents` | [documents.md](documents.md) |
 | SWIFT MT | `swift_mt` | [swift_mt.md](swift_mt.md) |
 | Email (IMAP) | `email` | [email.md](email.md) |
 | TN3270 (IBM mainframe terminal) | `tn3270` | [tn3270.md](tn3270.md) |

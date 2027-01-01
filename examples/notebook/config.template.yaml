@@ -1,0 +1,11 @@
+# Read-only tools over Jupyter notebooks. Nothing is executed.
+server:
+  name: legacy-mcp
+adapters:
+  - id: research
+    type: notebook
+    config:
+      root: ./notebooks          # or: path: ./analysis.ipynb (set only one)
+      include: ["**/*.ipynb"]
+      include_outputs: false     # true shows saved text outputs
+      max_bytes_per_call: 200000

@@ -14,14 +14,17 @@ code before it's done.
 
 ## 0. Claim and design note (before any code)
 
-The project has one open claim per contributor, and new analyzers need a design
-note the maintainer has agreed to. Check this first:
+Each contributor has one open claim. A second is allowed only while their other PR
+is green and just waiting on a maintainer. New analyzers also need a design note
+the maintainer has agreed to. Check this first:
 
 1. Find the issue for the language or framework (`gh issue list --search "Analyzer: <language>"`).
    If none exists, the contributor opens one with the `new-analyzer.yml` template.
-2. Check the contributor isn't already assigned another open issue
-   (`gh issue list --assignee <login> --state open`). If they are, stop: that one
-   has to be finished or released first.
+2. Check what the contributor already holds
+   (`gh issue list --assignee <login> --state open`, and `gh pr list --author <login>`).
+   If they hold one claim, a second is fine only when its PR is green and just
+   waiting on a maintainer (no changes requested). Two claims, or one still in
+   progress: stop. That one has to be finished or released first.
 3. Help them draft a design note as a comment on the issue, covering:
    - **Parser:** a real parser, never executing the code. A tree-sitter grammar
      on PyPI (check its licence and Python 3.10 support) or a small hand-written

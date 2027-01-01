@@ -119,7 +119,7 @@ Moved to [HL7 v2 (MLLP)](adapters/hl7.md#query-an-hl7-v2-mllp-endpoint).
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `rmi`, `corba`, `com`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, `ims`, `tn3270`, `file_drop`, `spreadsheet`, `pdf`, `google_sheets`, or `email` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `rmi`, `corba`, `com`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, `ims`, `tn3270`, `file_drop`, `spreadsheet`, `pdf`, `documents`, `google_sheets`, or `email` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 

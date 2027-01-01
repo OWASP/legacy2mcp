@@ -214,10 +214,10 @@ def _from_env(name: str, value: str) -> Detection:
     )
 
 
-def _is_pdf_folder(path: Path) -> bool:
-    """A folder of PDFs, not a source tree that happens to contain one.
+def _is_document_folder(path: Path, suffixes: tuple[str, ...]) -> bool:
+    """A folder of documents, not a source tree that happens to contain one.
 
-    The top level must hold a PDF and the folder must hold no source files
+    The top level must hold a document and the folder must hold no source files
     (by `analysis.walk`'s rules, which also name the trees never walked:
     `.git`, `node_modules`, virtualenvs, build output, ...). Anything else
     stays a source folder, so `init ./my-repo` keeps scanning code even when
@@ -227,7 +227,7 @@ def _is_pdf_folder(path: Path) -> bool:
         top_level = list(path.iterdir())
     except OSError:
         return False
-    if not any(p.is_file() and p.suffix.lower() == ".pdf" for p in top_level):
+    if not any(p.is_file() and p.suffix.lower() in suffixes for p in top_level):
         return False
 
     from legacy2mcp.analysis.walk import (
@@ -255,8 +255,20 @@ def _is_pdf_folder(path: Path) -> bool:
 def _from_path(path: Path) -> Detection:
     shown = str(path)
     if path.is_dir():
-        if _is_pdf_folder(path):
+        if _is_document_folder(path, (".pdf",)):
             return Detection("pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder")
+        if _is_document_folder(path, (".ipynb",)):
+            return Detection(
+                "notebook", str(path.resolve()),
+                "folder of Jupyter notebooks becomes read-only tools",
+                "Notebook folder",
+            )
+        if _is_document_folder(path, (".docx", ".md", ".txt")):
+            return Detection(
+                "documents", str(path.resolve()),
+                "folder of Word, Markdown and text files becomes read-only tools",
+                "Documents folder",
+            )
         return Detection("local_path", shown, "it's a folder; its source code will be scanned", "Source code folder")
     suffix = path.suffix.lower()
     try:
@@ -264,6 +276,12 @@ def _from_path(path: Path) -> Detection:
     except OSError as exc:
         raise DetectError(f"Couldn't read '{shown}': {exc}") from exc
     text = raw.decode("utf-8", errors="ignore")
+
+    if suffix == ".ipynb":
+        return Detection(
+            "notebook", str(path.resolve()),
+            "it becomes read-only notebook tools", "Notebook file",
+        )
 
     if suffix == ".wsdl" or looks_like_wsdl(raw):
         return Detection("wsdl", str(path.resolve()), "the file is a WSDL document", "SOAP service (WSDL file)")
@@ -277,6 +295,11 @@ def _from_path(path: Path) -> Detection:
 
     if suffix == ".pdf":
         return Detection("pdf", str(path.resolve()), "it becomes read-only PDF tools", "PDF file")
+    if suffix in (".docx", ".md", ".txt"):
+        return Detection(
+            "documents", str(path.resolve()),
+            "it becomes read-only document tools", "Document file",
+        )
     if suffix in (".xlsx", ".xlsm", ".csv", ".tsv"):
         kind = "Excel workbook" if suffix in (".xlsx", ".xlsm") else "CSV file"
         what = "each sheet becomes" if suffix in (".xlsx", ".xlsm") else "it becomes"
@@ -315,7 +338,7 @@ def _from_path(path: Path) -> Detection:
 
     raise DetectError(
         f"'{shown}' is a file, but not one this recognises (WSDL, OpenAPI/Swagger, Postman collection, "
-        f"HAR, contract.yaml, a saved HTML page, or an Excel/CSV spreadsheet). Point at the folder it lives in to scan the source instead."
+        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
     )
 
 

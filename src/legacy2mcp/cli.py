@@ -908,6 +908,49 @@ def _pdf_config(path: str) -> tuple[dict, list[str]]:
     return config, ["PDF tools are read-only."]
 
 
+def _documents_config(path: str) -> tuple[dict, list[str]]:
+    import glob as _glob
+
+    p = Path(path)
+    if p.is_dir():
+        root = str(p.resolve())
+        include = ["**/*.[dD][oO][cC][xX]", "**/*.[mM][dD]", "**/*.[tT][xX][tT]"]
+        adapter_id = "documents"
+    else:
+        root = str(p.resolve().parent)
+        include = [_glob.escape(p.name)]
+        adapter_id = re.sub(r"[^a-z0-9]+", "_", p.stem.lower()).strip("_") or "documents"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {"id": adapter_id, "type": "documents", "config": {"root": root, "include": include}}
+        ],
+    }
+    return config, ["Document tools are read-only."]
+
+
+def _notebook_config(path: str) -> tuple[dict, list[str]]:
+    import glob as _glob
+
+    p = Path(path)
+    if p.is_dir():
+        root, include = str(p.resolve()), ["**/*.ipynb"]
+        adapter_id = "notebooks"
+    else:
+        root = str(p.resolve().parent)
+        include = [_glob.escape(p.name)]
+        adapter_id = re.sub(r"[^a-z0-9]+", "_", p.stem.lower()).strip("_") or "notebooks"
+        if adapter_id[0].isdigit():
+            adapter_id = f"n_{adapter_id}"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {"id": adapter_id, "type": "notebook", "config": {"root": root, "include": include}}
+        ],
+    }
+    return config, ["Notebook tools are read-only. Saved outputs are hidden; set include_outputs: true to show them."]
+
+
 def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
     """A read-only `type: google_sheets` config for one spreadsheet. Nothing is
     fetched: reading it needs a service-account key, which only the user can set up."""
@@ -1100,6 +1143,12 @@ def _cmd_init(args: argparse.Namespace) -> None:
         elif kind == "pdf":
             source_label = value
             config, todos = _pdf_config(value)
+        elif kind == "notebook":
+            source_label = value
+            config, todos = _notebook_config(value)
+        elif kind == "documents":
+            source_label = value
+            config, todos = _documents_config(value)
         elif kind == "spreadsheet":
             source_label = value
             config, todos = _spreadsheet_config(value)
@@ -1188,19 +1237,23 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["collections"])
     elif adapter_type == "spreadsheet":
         tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
+    elif adapter_type == "notebook":
+        tool_count = 3  # list, read, search
     else:
         tool_count = 1
 
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
-    if spreadsheet_tools:
-        print("Read-only tools:", file=sys.stderr)
-        for line in spreadsheet_tools:
+    tool_lines = spreadsheet_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) or adapter_type == "notebook" else [])
+    if tool_lines:
+        all_reads = not any(line.endswith("(write)") for line in tool_lines)
+        print("Read-only tools:" if all_reads else "Tools it serves:", file=sys.stderr)
+        for line in tool_lines:
             print(f"  - {line}", file=sys.stderr)
     if todos:
         print(f"{len(todos)} TODO(s) left in the file -- review before running.", file=sys.stderr)
-    if spreadsheet_tools:
+    if tool_lines:
         print("Next: paste the client config below into your MCP client, and ask about the data.", file=sys.stderr)
     else:
         print(f"Next: legacy2mcp inspect --config {out_path}", file=sys.stderr)
@@ -1209,6 +1262,38 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
     if interactive and not args.no_chat:
         _maybe_launch_chat(config, out_path)
+
+
+_MAX_LISTED_TOOLS = 12
+
+
+def _served_tool_lines(out_path) -> list[str]:
+    """What `init` prints after writing a config that can connect as-is: the
+    tools the server would serve, the way `inspect` discovers them, so nobody
+    needs a second command to see them. Empty when discovery fails for any
+    reason -- `init` then points at `inspect` as before."""
+    try:
+        app = Legacy2McpApp(load_config(out_path), require_tools=False)
+    except Exception:  # noqa: BLE001 -- a hint only; init has already succeeded
+        return []
+    try:
+        lines = []
+        for _, tool_def in app._tools.values():
+            if tool_def.metadata.get("_meta_tool"):
+                continue
+            side_effect = tool_def.metadata.get("side_effect", "read")
+            summary = (tool_def.description or "").strip().split(". ")[0].rstrip(".")
+            summary = re.sub(r"\s*\(adapter: [^)]*\)$", "", summary)
+            if len(summary) > 60:
+                summary = summary[:57].rstrip() + "..."
+            label = "write" if side_effect != "read" else summary
+            lines.append(f"{tool_def.name}  ({label})" if label else tool_def.name)
+    finally:
+        app.close()
+    if len(lines) > _MAX_LISTED_TOOLS:
+        more = len(lines) - _MAX_LISTED_TOOLS
+        lines = lines[:_MAX_LISTED_TOOLS] + [f"... and {more} more (legacy2mcp inspect --config {out_path})"]
+    return lines
 
 
 def _config_is_runnable(config: dict) -> bool:

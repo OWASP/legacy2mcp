@@ -96,6 +96,7 @@ dev = [
     # The file drop adapter's SFTP tests run against paramiko's own server side.
     "paramiko>=5.1,<6",
     "pypdf>=5.0,<7",
+    "python-docx>=1.1,<2",
     # The TN3270 adapter's tests drive tnz against an in-process host.
     "tnz>=0.6.8,<0.7",
     # The Google Sheets adapter's tests sign in to a fake Google with a throwaway key.
@@ -170,6 +171,7 @@ redis = ["redis>=5.0,<9"]
 # openpyxl is a core dependency now.
 spreadsheet = ["openpyxl>=3.1,<4"]
 pdf = ["pypdf>=5.0,<7"]
+documents = ["python-docx>=1.1,<2"]
 # Google Sheets adapter: signs in with a service account; the Sheets API is
 # called through `requests` (already core). Imported lazily.
 google-sheets = ["google-auth>=2.23,<3"]

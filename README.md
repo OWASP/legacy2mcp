@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://owasp.org/projects/legacy2mcp" target="_blank">
-    <img alt="OWASP legacy2mcp: analyze a codebase, label every business flow by risk, and turn the approved flows into safe MCP tools" src="assets/banner-analyze.svg" width="100%"/>
+    <img alt="OWASP legacy2mcp: analyze a codebase, label every business flow by risk, and turn the approved flows into safe MCP tools" src="https://raw.githubusercontent.com/OWASP/legacy2mcp/main/assets/banner-analyze.svg" width="100%"/>
   </a>
 </p>
 
@@ -12,40 +12,71 @@
 </a>
 </p>
 
-<div align="center">
-  <strong>
-    <a href="https://owasp.org/projects/legacy2mcp">OWASP legacy2mcp</a> turns any technology you already run, whether a codebase, a web service, a web API or a website, into a safe, typed, audit-logged MCP server for AI agents.
+<h3 align="center">Let AI agents query your database without letting them write SQL.</h3>
 
-  Read-only by default. Every call audit-logged. No rewrite, no hand-written adapters, nothing uploaded.
-  </strong>
-</div>
+<p align="center"><b>One command turns a database into a read-only, audit-logged MCP server.</b><br />Postgres, MySQL, SQL Server, Oracle, SQLite and more. An OWASP project.</p>
 
 <p align="center">
-  <br />
-  <a href="docs/analyze.md" rel="dofollow"><strong>Explore the docs »</strong></a>
-  <br />
-
-  <br />
-  <a href="#-see-legacy2mcp-in-action" rel="dofollow"><strong>Watch the 33-second demo »</strong></a>
-  <br />
+  <img alt="legacy2mcp init detects a Postgres database and lists one read-only tool per table; an agent reads the claims table and the call lands in the audit log" src="https://raw.githubusercontent.com/OWASP/legacy2mcp/main/demo/legacy2mcp-database.gif" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://pypi.org/project/legacy2mcp/">PyPI</a>
-  ·
-  <a href="https://owasp.org/slack/invite">Join #project-legacy2mcp on OWASP Slack</a>
-  ·
-  <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.OWASP/legacy2mcp">MCP Registry</a><br />
-</p>
-<p align="center">
-  <a href="docs/cli.md">CLI guide</a>
-  ·
-  <a href="docs/configuration.md">Configuration</a>
-  ·
-  <a href="docs/security.md">Security model</a>
+  <a href="#-try-it-now"><b>Try it now</b></a> ·
+  <a href="https://pypi.org/project/legacy2mcp/">PyPI</a> ·
+  <a href="docs/security.md">Security model</a> ·
+  <a href="docs/cli.md">CLI guide</a> ·
+  <a href="https://owasp.org/slack/invite">Slack: #project-legacy2mcp</a>
 </p>
 
-<br />
+<p align="center">⭐ <b>Want this for your own database? Star the repo so you can find it again.</b></p>
+
+## 🔒 What the agent can't do
+
+| The agent tries to | What happens |
+|---|---|
+| Write its own SQL | There is no tool for that. It only supplies values to typed tools. |
+| Read a table you didn't list | The table has no tool. |
+| Insert data | Off unless you list the operation and set `allow_write_operations: true`. |
+| Send bad or extra arguments | Rejected by the JSON Schema before reaching the database. |
+| Act without a trace | Every tool call goes to a local audit log. |
+
+`init` lists the tables it finds in your config, so **review that file before connecting real data.** For production, also use a read-only database user.
+
+## 🚀 Try it now
+
+You need [uv](https://docs.astral.sh/uv/) and Python. No database server. On macOS or Linux:
+
+```bash
+python3 -c 'import sqlite3; c = sqlite3.connect("shop.db"); c.executescript("create table orders(id integer primary key, status text, total real); insert into orders values (1001, \"shipped\", 84.98), (1002, \"pending\", 30.0);"); c.commit()'
+export SHOP_DB="$PWD/shop.db"
+uvx legacy2mcp init SHOP_DB
+```
+
+Paste the client config it prints into Claude Desktop or Cursor and ask: *"Which orders are still pending?"*
+
+**Your own system?** `uvx legacy2mcp start` asks what you have and runs the right command.
+
+## 🧭 Point it at your codebase
+
+Python, JavaScript, TypeScript, Java, Go, PHP and more. Every flow is labelled **read-only**, **low-risk write** or **high-risk**, with the file and line behind each reason.
+
+```bash
+uvx --from "legacy2mcp[analyze]" legacy2mcp analyze ./my-app --no-ai
+```
+
+![Analysis report summary with flow-risk breakdown](https://raw.githubusercontent.com/OWASP/legacy2mcp/main/assets/report-summary.png)
+
+## 🏛️ REST, SOAP and older systems too
+
+A REST API or SOAP service is one command: `uvx legacy2mcp init <URL>`. Operations named like writes stay hidden until you allow them.
+
+## 📊 Spreadsheets work the same way
+
+<p align="center">
+  <img alt="legacy2mcp init sales-2026.xlsx detects an Excel workbook and lists one read-only tool per sheet; an AI agent's MCP call returns the paid orders over 1000, and the call lands in the audit log (35 seconds)" src="https://raw.githubusercontent.com/OWASP/legacy2mcp/main/demo/legacy2mcp-spreadsheet.gif" width="100%" />
+  <br />
+  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (35 s, 410 KB). Try it: <code>uvx legacy2mcp init your-file.xlsx</code>, then paste the client config it prints.</sub>
+</p>
 
 <p align="center"><strong>Connect AI agents to:</strong></p>
 <div class="flex" align="center">
@@ -81,7 +112,7 @@
   <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
   <img alt="PHP" title="PHP" src="https://cdn.simpleicons.org/php" width="32">
 </div>
-<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, VB6/VBA, Oracle PL/SQL, T-SQL (SQL Server) and Classic ASP.</sub></p>
+<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, VB6/VBA, Oracle PL/SQL, T-SQL (SQL Server), Classic ASP and Progress 4GL.</sub></p>
 
 <p align="center"><strong>With your favorite AI client:</strong></p>
 <div class="flex" align="center">
@@ -94,45 +125,10 @@
 
 <br />
 
-## 🔌 See legacy2mcp in action
 
-<p align="center">
-  <img alt="One legacy2mcp init command against openIMIS insurance data in Postgres, then questions answered from the live MCP server (33 seconds)" src="assets/demo.gif" width="100%" />
-  <br />
-  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-one-command-demo.mp4">legacy2mcp-one-command-demo.mp4</a> (33 s, 360 KB)</sub>
-</p>
-
-### Excel → MCP in one command
-
-<p align="center">
-  <img alt="legacy2mcp init sales-2026.xlsx detects an Excel workbook and lists one read-only tool per sheet; an AI agent's MCP call returns the paid orders over 1000, and the call lands in the audit log (35 seconds)" src="demo/legacy2mcp-spreadsheet.gif" width="100%" />
-  <br />
-  <sub>Full-quality video: <a href="https://github.com/OWASP/legacy2mcp/raw/main/demo/legacy2mcp-spreadsheet.mp4">legacy2mcp-spreadsheet.mp4</a> (35 s, 410 KB). Try it: <code>uvx legacy2mcp init your-file.xlsx</code>, then paste the client config it prints.</sub>
-</p>
-
-## ✨ Features
-
-| ![Executive summary of the analysis report: KPIs, recommended first steps and flow-risk breakdown](assets/report-summary.png) | ![Proposed agent topology: a coordinator, specialist agents per domain, and approval gates in front of write tools](assets/report-topology.png) |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| ![One command: legacy2mcp init against a Postgres database](assets/demo-command.png) | ![Then ask: an answer served from the live MCP server](assets/demo-answer.png) |
-
-# Intro
-
-- Map every entry point in an existing codebase (HTTP routes, CLI commands, scheduled jobs, queue consumers) and the business flow behind it.
-- Label each flow **read-only**, **low-risk write** or **high-risk**, with the file and line behind every reason.
-- Get proposed MCP tools, an agent setup with approval points, and a phased roadmap in one offline report.
-- Generate an MCP server for only the flows you approve, or point `legacy2mcp init` straight at a live SOAP service, database, REST API or website.
-- Every tool call is schema-validated before it reaches your backend and written to an audit log.
-
-## Tech Stack
-
-- Python 3.10+
-- The official MCP Python SDK (stdio and streamable HTTP transports)
-- zeep (SOAP/WSDL introspection)
-- tree-sitter (static code analysis, nothing executed)
-- Pydantic + JSON Schema (typed, validated tool inputs)
-
-## Quick Start
+<details>
+<summary><b>All commands and client setup</b></summary>
+<br />
 
 ```bash
 pip install "legacy2mcp[analyze]"
@@ -194,7 +190,36 @@ Cursor, Grok Build and OpenClaw: see [plugins/legacy2mcp/README.md](plugins/lega
 
 The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI guide](docs/cli.md). See also a [sample report from a real open-source app](docs/sample-report/).
 
-## Supported frameworks
+</details>
+
+<details>
+<summary><b>Features and tech stack</b></summary>
+<br />
+
+| ![Executive summary of the analysis report: KPIs, recommended first steps and flow-risk breakdown](https://raw.githubusercontent.com/OWASP/legacy2mcp/main/assets/report-summary.png) | ![Proposed agent topology: a coordinator, specialist agents per domain, and approval gates in front of write tools](https://raw.githubusercontent.com/OWASP/legacy2mcp/main/assets/report-topology.png) |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| ![One command: legacy2mcp init INSURANCE_DB detects Postgres and lists the tools it serves](https://raw.githubusercontent.com/OWASP/legacy2mcp/main/assets/demo-command.png) | ![Then an AI agent calls a tool: rows served from the live database, audit-logged](https://raw.githubusercontent.com/OWASP/legacy2mcp/main/assets/demo-answer.png) |
+
+
+- Map every entry point in an existing codebase (HTTP routes, CLI commands, scheduled jobs, queue consumers) and the business flow behind it.
+- Label each flow **read-only**, **low-risk write** or **high-risk**, with the file and line behind every reason.
+- Get proposed MCP tools, an agent setup with approval points, and a phased roadmap in one offline report.
+- Generate an MCP server for only the flows you approve, or point `legacy2mcp init` straight at a live SOAP service, database, REST API or website.
+- Every tool call is schema-validated before it reaches your backend and written to an audit log.
+
+## Tech Stack
+
+- Python 3.10+
+- The official MCP Python SDK (stdio and streamable HTTP transports)
+- zeep (SOAP/WSDL introspection)
+- tree-sitter (static code analysis, nothing executed)
+- Pydantic + JSON Schema (typed, validated tool inputs)
+
+</details>
+
+<details>
+<summary><b>Supported languages and frameworks</b></summary>
+<br />
 
 | Language | Frameworks and jobs |
 |---|---|
@@ -220,8 +245,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 
 Every flag, the side effects detected per language, and optional AI enrichment (bring your own key) are in the [analyze guide](docs/analyze.md). Each adapter's settings are in [Configuration](docs/configuration.md).
 
-<br />
-<br />
+</details>
 
 ## Hand-written MCP server vs. legacy2mcp
 
@@ -233,7 +257,7 @@ Every flag, the side effects detected per language, and optional AI enrichment (
 | **Input validation** | Up to each handler | Every call checked against a JSON Schema before it reaches your backend |
 | **Audit trail** | Build your own | Every tool call written to an audit log |
 | **Database access** | Often raw SQL | An explicit table and column allowlist from the live schema, never arbitrary SQL |
-| **Your code and data** | Depends on the tools you use | Parsed, never imported or executed; nothing uploaded |
+| **Your code and data** | Depends on the tools you use | Parsed, never imported or executed; stays local unless you enable AI enrichment |
 | **Secrets** | Often in config files | Read from environment variables named in the config |
 | **Cost** | Engineering time | Free and open source (Apache 2.0) |
 
@@ -242,8 +266,8 @@ Every flag, the side effects detected per language, and optional AI enrichment (
 
 ## Security and privacy
 
-- Nothing in the scanned repo is imported, executed or sent anywhere. Everything runs locally.
-- Generated servers are read-only unless you opt in to writes.
+- Nothing in the scanned repo is imported or executed. Analysis runs locally and nothing is sent anywhere unless you turn on AI enrichment.
+- Generated servers are read-only unless you opt in to writes. SOAP writes are detected by operation name, so review the config before pointing it at real data.
 - Every tool call is schema-validated before it reaches your backend, and written to an audit log.
 - AI enrichment is off unless you provide a key, it only runs after you confirm, and it never changes a risk level or which tools are selected.
 - Credentials come from environment variables, never from the YAML itself.
@@ -269,9 +293,11 @@ See [AUTHORS](AUTHORS) and [MAINTAINERS.md](MAINTAINERS.md).
 
 Thank you to everyone who has contributed code, docs and fixes to legacy2mcp:
 
-[@abhnvgrg](https://github.com/abhnvgrg) · [@anshgandhi68-sys](https://github.com/anshgandhi68-sys) · [@Aryan886](https://github.com/Aryan886) · [@Arzentavis](https://github.com/Arzentavis) · [@AshuArmada](https://github.com/AshuArmada) · [@austinchennn](https://github.com/austinchennn) · [@Barathkumar-17](https://github.com/Barathkumar-17) · [@beartester34](https://github.com/beartester34) · [@CODER7657](https://github.com/CODER7657) · [@dannytungadi5](https://github.com/dannytungadi5) · [@DanShinde](https://github.com/DanShinde) · [@DineshThumma9](https://github.com/DineshThumma9) · [@DiveshKhhowal](https://github.com/DiveshKhhowal) · [@GandotraDiya](https://github.com/GandotraDiya) · [@goul4rt](https://github.com/goul4rt) · [@Jass-pvt](https://github.com/Jass-pvt) · [@jeffrey-theog06](https://github.com/jeffrey-theog06) · [@Kakacat-dot](https://github.com/Kakacat-dot) · [@krushnpatel26](https://github.com/krushnpatel26) · [@kvithayathil](https://github.com/kvithayathil) · [@Mahnoor-Zaffar](https://github.com/Mahnoor-Zaffar) · [@mcqtcy](https://github.com/mcqtcy) · [@Mr-Neutr0n](https://github.com/Mr-Neutr0n) · [@neeraj477](https://github.com/neeraj477) · [@NIKHIL2K5](https://github.com/NIKHIL2K5) · [@O1sumitkumar](https://github.com/O1sumitkumar) · [@pantha704](https://github.com/pantha704) · [@prakashsam25](https://github.com/prakashsam25) · [@qianeric-backup](https://github.com/qianeric-backup) · [@rahulsjha](https://github.com/rahulsjha) · [@RAZUMHUB](https://github.com/RAZUMHUB) · [@RjyavardhanSingh](https://github.com/RjyavardhanSingh) · [@sahaysnehil22](https://github.com/sahaysnehil22) · [@ShaanGS](https://github.com/ShaanGS) · [@Shanks07-404](https://github.com/Shanks07-404) · [@Skeletor-Pirate](https://github.com/Skeletor-Pirate) · [@Surya9918](https://github.com/Surya9918) · [@tyza66](https://github.com/tyza66) · [@Utkaris](https://github.com/Utkaris) · [@Vamsi-2581](https://github.com/Vamsi-2581) · [@vedantvijay](https://github.com/vedantvijay) · [@VISHNU0906](https://github.com/VISHNU0906) · [@xerxes0001](https://github.com/xerxes0001)
+<a href="https://github.com/OWASP/legacy2mcp/graphs/contributors">
+  <img alt="Avatars of everyone who has contributed to legacy2mcp" src="https://contrib.rocks/image?repo=OWASP/legacy2mcp&max=200&columns=12" />
+</a>
 
-See the full list on the [contributors graph](https://github.com/OWASP/legacy2mcp/graphs/contributors). If legacy2mcp helps you, a ⭐ on the repo helps others find it.
+The picture updates itself as new pull requests merge. If legacy2mcp helps you, a ⭐ on the repo helps others find it.
 
 ### How to cite
 
@@ -295,3 +321,5 @@ This repository's source code is available under the [Apache 2.0 license](LICENS
 <p align="center">
   <a href="https://owasp.org/projects/legacy2mcp"><img src="https://img.shields.io/badge/OWASP-Incubator%20Project-2f80ed?style=for-the-badge" alt="OWASP Incubator Project"></a>
 </p>
+
+<p align="center"><b>If this saved you from writing an adapter by hand, <a href="https://github.com/OWASP/legacy2mcp">⭐ star the repo</a>.</b></p>

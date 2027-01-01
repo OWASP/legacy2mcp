@@ -550,6 +550,86 @@ def test_a_long_text_after_a_call_keyword_is_read_quickly():
     assert time.perf_counter() - start < 10
 
 
+@pytest.mark.parametrize("sql, sequence", [
+    # SQL Server, Db2, Firebird, MariaDB
+    ("SELECT NEXT VALUE FOR dbo.OrderSeq", "dbo.OrderSeq"),
+    ("select next value for order_seq as id", "order_seq"),
+    ("SELECT NEXT VALUE FOR [dbo].[Order Seq]", "dbo.Order Seq"),
+    ("SELECT NEXT\n  VALUE /* one */ FOR\torder_seq FROM orders", "order_seq"),
+    ("SELECT NEXTVAL FOR order_seq FROM sysibm.sysdummy1", "order_seq"),
+    ("SELECT NEXT VALUE FOR json.order_seq", "json.order_seq"),
+    ("SELECT NEXTVAL FOR xml.order_seq FROM sysibm.sysdummy1", "xml.order_seq"),
+    # Oracle
+    ("SELECT order_seq.NEXTVAL FROM dual", "order_seq"),
+    ("select app.order_seq.nextval from dual", "app.order_seq"),
+    ('SELECT "ORDER_SEQ".nextval FROM dual', "ORDER_SEQ"),
+    ("SELECT order_seq.NEXTVAL INTO :id FROM dual", "order_seq"),
+    ("BEGIN SELECT order_seq.NEXTVAL INTO v FROM dual; END;", "order_seq"),
+    ("SELECT {seq}.NEXTVAL FROM dual", "NEXT VALUE"),
+    # PostgreSQL
+    ("SELECT nextval('order_seq')", "order_seq"),
+    ("SELECT pg_catalog.nextval ('app.order_seq'::regclass)", "app.order_seq"),
+    ("SELECT nextval('\"OrderSeq\"')", "OrderSeq"),
+    ("SELECT setval('order_seq', 1)", "order_seq"),
+    ("SELECT setval(pg_get_serial_sequence('orders', 'id'), 1)", "NEXT VALUE"),
+    ("SELECT nextval(%s)", "NEXT VALUE"),
+    ("SELECT nextval(E'order_seq')", "NEXT VALUE"),
+    ("SELECT nextval('order' || '_seq')", "NEXT VALUE"),
+    ("SELECT nextval('no name; here')", "NEXT VALUE"),
+    ("WITH n AS (SELECT nextval('order_seq') AS id) SELECT id FROM n", "order_seq"),
+    ("SELECT id FROM orders WHERE id > (SELECT nextval('order_seq'))", "order_seq"),
+    ("EXPLAIN ANALYZE SELECT nextval('order_seq')", "order_seq"),
+    # Firebird
+    ("SELECT GEN_ID(g_orders, 1) FROM RDB$DATABASE", "g_orders"),
+    ('SELECT GEN_ID("G_ORDERS", 10) FROM RDB$DATABASE', "G_ORDERS"),
+    ("SELECT gen_id(g_orders, ?) FROM RDB$DATABASE", "g_orders"),
+    ("SELECT GEN_ID(g_orders, 0), GEN_ID(g_lines, 1) FROM RDB$DATABASE", "g_lines"),
+    ("SELECT 1; SELECT nextval('order_seq')", "order_seq"),
+])
+def test_a_query_that_moves_a_sequence_is_a_write(sql, sequence):
+    assert sql_effect(sql) == ("write", sequence, "NEXT VALUE")
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT currval('order_seq')",
+    "SELECT order_seq.CURRVAL FROM dual",
+    "SELECT PREVIOUS VALUE FOR order_seq FROM sysibm.sysdummy1",
+    "SELECT last_value FROM order_seq",
+    "SELECT GEN_ID(g_orders, 0) FROM RDB$DATABASE",  # only looks at the value
+    "SELECT GEN_ID( g_orders , 0 ) FROM RDB$DATABASE",
+    "SELECT max(id) + 1 AS nextval FROM orders",
+    "SELECT nextval FROM counters",
+    "SELECT nextval FROM counters WHERE id = nextval FOR UPDATE",
+    "SELECT my_gen_id(g_orders, 1) FROM orders",
+    "SELECT id FROM orders WHERE note = 'NEXT VALUE FOR order_seq'",
+    "SELECT id FROM orders -- nextval('order_seq')",
+    "EXPLAIN SELECT nextval('order_seq')",  # only planned
+])
+def test_a_query_that_only_looks_at_a_sequence_is_a_read(sql):
+    assert sql_effect(sql)[0] == "read"
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("INSERT INTO orders VALUES (nextval('order_seq'))", ("write", "orders", "INSERT")),
+    ("SELECT order_seq.NEXTVAL AS id INTO backup FROM orders", ("write", "backup", "SELECT INTO")),
+    ("SELECT nextval('order_seq'); DELETE FROM orders", ("write", "orders", "DELETE")),
+    ("SELECT nextval('order_seq'); UPDATE orders SET paid = 1", ("write", "orders", "UPDATE")),
+    ("SELECT nextval('order_seq'); INSERT INTO orders VALUES (1)", ("write", "orders", "INSERT")),
+])
+def test_a_table_write_is_named_before_the_sequence_it_uses(sql, expected):
+    assert sql_effect(sql) == expected
+
+
+@pytest.mark.parametrize("piece", [
+    "GEN_ID(", "GEN_ID(a,", "GEN_ID(a, 0) ", ".nextval", ". nextval ", "nextval ", "next value ", "a.",
+    "NEXT VALUE FOR ", "nextval(", "'", '"a".', " ",
+])
+def test_a_long_query_with_sequence_words_is_read_quickly(piece):
+    start = time.perf_counter()
+    sql_effect("SELECT " + piece * (60_000 // len(piece)) + " x")
+    assert time.perf_counter() - start < 5
+
+
 def _analyze(tmp_path, name, source):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -612,6 +692,7 @@ def test_a_route_that_calls_a_stored_procedure_is_not_exposed_by_default(tmp_pat
 
 @pytest.mark.parametrize("sql", [
     "BEGIN; DELETE FROM orders; COMMIT",
+    "SELECT nextval('order_seq')",
     "SET search_path TO shop; UPDATE orders SET paid = 1",
     "SET NOCOUNT ON DELETE FROM orders",
     "SELECT 1\\nDELETE FROM orders",
