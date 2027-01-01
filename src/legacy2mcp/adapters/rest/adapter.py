@@ -342,19 +342,22 @@ class RestAdapter(BaseAdapter):
 
         if not response.content:
             return None
-        try:
-            return response.json()
-        except ValueError:
-            content_type = response.headers.get("Content-Type", "")
-            if "html" in content_type.lower():
-                # A legacy app with no real JSON API (or exactly a
-                # discovery/webpage.py "read this page" tool) returns a
-                # full HTML document here -- strip markup rather than
-                # handing the caller a page's worth of tags.
-                from legacy2mcp.htmltext import html_to_text
+        content_type = response.headers.get("Content-Type", "")
+        media_type = content_type.split(";", 1)[0].strip().lower()
+        if media_type not in ("text/plain", "text/html"):
+            try:
+                return response.json()
+            except ValueError:
+                pass
+        if "html" in content_type.lower():
+            # A legacy app with no real JSON API (or exactly a
+            # discovery/webpage.py "read this page" tool) returns a
+            # full HTML document here -- strip markup rather than
+            # handing the caller a page's worth of tags.
+            from legacy2mcp.htmltext import html_to_text
 
-                return {"text": html_to_text(response.text)}
-            return {"text": response.text}
+            return {"text": html_to_text(response.text)}
+        return {"text": response.text}
 
     def close(self) -> None:
         return None
