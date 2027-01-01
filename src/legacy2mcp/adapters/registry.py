@@ -27,6 +27,7 @@ from legacy2mcp.adapters.jms.adapter import JmsAdapter
 from legacy2mcp.adapters.ldap.adapter import LdapAdapter
 from legacy2mcp.adapters.mongodb.adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt.adapter import MqttAdapter
+from legacy2mcp.adapters.notebook.adapter import NotebookAdapter
 from legacy2mcp.adapters.oncrpc.adapter import OncRpcAdapter
 from legacy2mcp.adapters.opcua.adapter import OpcUaAdapter
 from legacy2mcp.adapters.pdf.adapter import PdfAdapter
@@ -60,6 +61,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "ldap": LdapAdapter,
     "mongodb": MongoAdapter,
     "mqtt": MqttAdapter,
+    "notebook": NotebookAdapter,
     "oncrpc": OncRpcAdapter,
     "opcua": OpcUaAdapter,
     "pdf": PdfAdapter,

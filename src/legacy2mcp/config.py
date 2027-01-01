@@ -139,6 +139,8 @@ from legacy2mcp.adapters.mqtt.settings import (
     MqttTopicSettings,
     _mqtt_topic_problem,
 )
+from legacy2mcp.adapters.notebook.settings import NotebookAdapterSettings
+
 from legacy2mcp.adapters.oncrpc.settings import (
     OncRpcAdapterSettings,
     OncRpcProcedureSettings,
@@ -293,6 +295,7 @@ class AdapterConfig(BaseModel):
         "file_drop",
         "spreadsheet",
         "pdf",
+        "notebook",
         "google_sheets",
         "ims",
         "ibmi",
@@ -404,6 +407,11 @@ class AdapterConfig(BaseModel):
         if self.type != "pdf":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
         return PdfAdapterSettings.model_validate(self.config)
+
+    def notebook_settings(self) -> NotebookAdapterSettings:
+        if self.type != "notebook":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'notebook'.")
+        return NotebookAdapterSettings.model_validate(self.config)
 
     def google_sheets_settings(self) -> GoogleSheetsAdapterSettings:
         if self.type != "google_sheets":
