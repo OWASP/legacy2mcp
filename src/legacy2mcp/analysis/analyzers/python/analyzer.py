@@ -170,6 +170,11 @@ _ES_CLIENTS = {
 # parameter, so the flow can't come out read-only).
 _KAFKA_CLIENTS = {"kafka.KafkaProducer", "confluent_kafka.Producer", "aiokafka.AIOKafkaProducer"}
 _KAFKA_SEND_CALLS = {"send", "send_and_wait", "produce"}
+# kombu (RabbitMQ) producers. `publish` alone says nothing about the receiver
+# (event buses and redis-py have one too), so a call is only tagged when the
+# receiver is a name bound to a kombu producer in the same file.
+_KOMBU_PRODUCERS = {"kombu.Producer", "kombu.messaging.Producer"}
+_KOMBU_CONNECTIONS = {"kombu.Connection", "kombu.connection.Connection"}
 _FILE_WRITE_QUALIFIED = {"os.remove", "os.unlink", "os.rename", "os.makedirs", "shutil.rmtree", "shutil.move", "shutil.copy"}
 _FILE_WRITE_METHODS = {"write_text", "write_bytes", "unlink", "rmdir"}
 _REQUEST_CONTAINERS = {
@@ -544,6 +549,14 @@ def _literal_arg(
     return None
 
 
+def _keyword_literal(call: ast.Call, *keywords: str) -> str | None:
+    """The first matching string-literal keyword argument, or None."""
+    for kw in call.keywords:
+        if kw.arg in keywords:
+            return _str_const(kw.value)
+    return None
+
+
 def _index_name(call: ast.Call) -> str:
     """The index an Elasticsearch/OpenSearch call targets: the `index=` keyword,
     or the first positional string argument."""
@@ -616,6 +629,7 @@ def classify_call(
     db_vars: frozenset[str] = frozenset(),
     kafka_vars: frozenset[str] = frozenset(),
     http_vars: frozenset[str] = frozenset(),
+    kombu_vars: frozenset[str] = frozenset(),
 ) -> SideEffect | None:
     """Tag one call site with a side-effect kind, or None if it has none we can see."""
     qualified = imports.qualify(name)
@@ -688,6 +702,13 @@ def classify_call(
         if last == "publish":
             return effect("queue", "write", detail or "")
         return effect("db", "write", detail or "")
+    # kombu producers: the first argument is the body, not the target. The
+    # routing key (second positional or `routing_key=`) is the topic analogue,
+    # with the `exchange=` keyword as a fallback when the routing key is not a
+    # literal (`publish` has many positional parameters before `exchange`).
+    if last == "publish" and len(segs) > 1 and segs[-2] in kombu_vars:
+        detail = _literal_arg(call, 1, "routing_key") or _keyword_literal(call, "exchange")
+        return effect("queue", "write", detail or "")
     if last in _ES_WRITE | _ES_READ and (
         "elasticsearch" in segs[:-1] or "opensearchpy" in segs[:-1] or segs[0] in es_vars
     ):
@@ -729,6 +750,7 @@ class _FunctionVisitor(ast.NodeVisitor):
         db_vars: frozenset[str] = frozenset(),
         kafka_vars: frozenset[str] = frozenset(),
         http_vars: frozenset[str] = frozenset(),
+        kombu_vars: frozenset[str] = frozenset(),
     ):
         self.imports = imports
         self.redis_vars = redis_vars
@@ -737,6 +759,7 @@ class _FunctionVisitor(ast.NodeVisitor):
         self.db_vars = db_vars
         self.kafka_vars = kafka_vars
         self.http_vars = http_vars
+        self.kombu_vars = kombu_vars
         self.calls: set[str] = set()
         self.effects: list[SideEffect] = []
         self.request_methods: set[str] = set()
@@ -759,7 +782,7 @@ class _FunctionVisitor(ast.NodeVisitor):
             if id(node) not in self._chained:
                 effect = classify_call(
                     node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars, self.db_vars,
-                    self.kafka_vars, self.http_vars
+                    self.kafka_vars, self.http_vars, self.kombu_vars
                 )
                 if effect:
                     self.effects.append(effect)
@@ -1342,11 +1365,12 @@ class PythonAnalyzer:
         email_vars = self._client_vars(tree, imports, _EMAIL_CLIENTS)
         kafka_vars = self._client_vars(tree, imports, _KAFKA_CLIENTS)
         http_vars = self._client_vars(tree, imports, _HTTP_CLIENTS)
+        kombu_vars = self._kombu_vars(tree, imports)
         db_vars = self._db_vars(tree, imports)
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
             visitor = _FunctionVisitor(
-                imports, redis_vars, es_vars, email_vars, db_vars, kafka_vars, http_vars)
+                imports, redis_vars, es_vars, email_vars, db_vars, kafka_vars, http_vars, kombu_vars)
             for stmt in node.body:
                 visitor.visit(stmt)
             http_methods = set(visitor.request_methods)
@@ -1841,6 +1865,41 @@ class PythonAnalyzer:
             if (isinstance(target, (ast.Name, ast.Attribute)) and isinstance(value, ast.Call)
                     and imports.qualify(dotted(value.func) or "") in client_ctors):
                 # `cache = redis.Redis()` and `self.cache = redis.Redis()` both name a client.
+                found.add(target.id if isinstance(target, ast.Name) else target.attr)
+        return frozenset(found)
+
+    @staticmethod
+    def _kombu_vars(tree: ast.Module, imports: _Imports) -> frozenset[str]:
+        """Names bound to a kombu Producer: a constructor, `conn.Producer()`, or
+        `producers[...].acquire()`, including `with ... as name`."""
+        connections = PythonAnalyzer._client_vars(tree, imports, _KOMBU_CONNECTIONS)
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target, value = node.targets[0], node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                target, value = node.target, node.value
+            elif isinstance(node, ast.NamedExpr):
+                target, value = node.target, node.value
+            elif isinstance(node, ast.withitem):
+                target, value = node.optional_vars, node.context_expr
+            else:
+                continue
+            if isinstance(value, ast.Await):
+                value = value.value
+            if not isinstance(target, (ast.Name, ast.Attribute)) or not isinstance(value, ast.Call):
+                continue
+            func = value.func
+            qualified = imports.qualify(dotted(func) or "")
+            produced = qualified in _KOMBU_PRODUCERS or qualified == "kombu.pools.producers[].acquire"
+            if not produced and isinstance(func, ast.Attribute) and func.attr == "Producer":
+                base = func.value
+                base_name = (dotted(base) or "").split(".")[-1]
+                produced = base_name in connections or (
+                    isinstance(base, ast.Call)
+                    and imports.qualify(dotted(base.func) or "") in _KOMBU_CONNECTIONS
+                )
+            if produced:
                 found.add(target.id if isinstance(target, ast.Name) else target.attr)
         return frozenset(found)
 

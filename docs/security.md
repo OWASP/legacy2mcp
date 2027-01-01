@@ -98,6 +98,12 @@ Moved to [Java RMI](adapters/rmi.md#java-rmi).
 
 Moved to [SAP RFC / BAPI](adapters/sap_rfc.md#sap-rfc--bapi-adapter).
 
+## HCL Domino adapter
+
+Calls Domino as one service user, so everyone using the MCP server sees what
+that user sees. See [HCL Notes / Domino](adapters/domino.md#hcl-domino-adapter)
+for how to set that user up and what counts as a write.
+
 ## REST adapter + `legacy2mcp init`
 
 Moved to [REST APIs](adapters/rest.md#rest-adapter--legacy2mcp-init).
@@ -315,6 +321,106 @@ allow/deny glob patterns, for every caller or per role (see
   `server.token_env`'s token. Adapters without a `roles` map serve every
   caller. A role or role pattern that matches nothing logs a warning at
   startup.
+
+## Physical-world actions
+
+Some adapters control devices that act outside the database or API: a door
+lock, a thermostat, a robot, a garage door. `legacy2mcp` puts a small
+fail-closed guard in front of those tools (#589). An adapter opts in by
+declaring an action surface (`BaseAdapter.action_surface = True`) or by
+attaching an `ActionSpec(risk, device_arg, summary_template)` to each
+mutating `ToolDefinition`. Adapters that never declare an action surface are
+unchanged and keep the `allow_write_operations` gate.
+
+> **This is not a functional-safety system.** It is a protocol-level guard
+> on which tool calls the server forwards, and that a human confirms the
+> dangerous ones. It cannot recall or undo an action once it has been sent to
+> a device, cannot protect against a compromised adapter, config or process,
+> and does not replace a device's own interlocks, limits or emergency stop.
+> It also does not provide any of the later PR2 controls yet (rate limits,
+> cooldowns, `allowed_hours`, preconditions) -- those belong to a follow-up.
+
+**Registration is fail-closed.** Once an adapter declares an action surface:
+
+- every mutating tool must carry an `ActionSpec` **and** be allowlisted in
+  the adapter's `adapters[].actions` map, keyed by the tool name without the
+  `<adapter_id>_` prefix. An undeclared write tool is hidden from
+  `tools/list` and `describe_capabilities` and is not callable (with a
+  startup warning). A config key that matches no discovered action tool, or
+  names a read tool, is a startup config error.
+- `ActionSpec` names the risk and the argument that identifies the device
+  (`device_arg`). The adapter owns classification. Config may **keep or
+  raise** a declared risk, never lower it -- lowering is a startup error.
+  `device_arg` in config, if set, must match the adapter's declaration. A
+  declared `device_arg` that is not in the tool's input schema hides the
+  tool with a warning.
+- risk levels are `read` (a normal read tool), `low` (reversible; runs
+  directly), `high` (needs human confirmation) and `critical`. **`critical`
+  actions are not registered at all in v1**, and config may not assign
+  `risk: critical` (a config error, not a silent downgrade).
+
+**High-risk actions need a human confirmation**, and never execute on the
+direct call:
+
+- By default the server asks through **MCP elicitation**
+  (`confirm` boolean form) on the same request. Accept counts as the
+  confirmation and the audit log records `method: "elicitation"`. A decline,
+  cancel, non-positive answer, unsupported client or elicitation error sends
+  nothing; there is no automatic fallback to the two-call flow.
+- An operator may opt in per action to the **two-call `confirm_action`
+  flow** with `confirmation: tool_call`; it is off by default and
+  `confirm_action` is registered only when at least one action opts in. The
+  first call validates the arguments and all gates, sends **nothing**, and
+  returns `status: "confirmation_required"` with an opaque token (at least
+  128 bits from `secrets`), the risk, device, plain-English summary, method
+  and TTL. The caller then calls `confirm_action(token)`. Tokens are stored
+  server-side, single-use, and bound to the tool, canonical arguments, caller
+  identity and role, device and expiry. Confirmation atomically consumes the
+  token, re-runs every gate and invokes the adapter once. Replay, a wrong
+  identity or role, altered arguments and expiry are refused and audited as
+  `action_refusal` with a reason; a token is never written to the audit log
+  (only a 16-hex SHA-256 fingerprint).
+
+**Emergency stop** disables every write action immediately, without a
+restart, and keeps read tools usable. It is triggered by any of:
+
+- `security.actions.emergency_stop: true` in config,
+- the existence of the file named by `security.actions.emergency_stop_file`
+  (checked on every action call, so touching the file stops actions in a
+  running server; if the file cannot be checked, it is treated as present),
+- the process signal -- `SIGUSR1` on POSIX, `SIGBREAK`/console break on
+  Windows -- which latches until the process restarts.
+
+An active stop also ends every pending confirmation token and refuses
+`confirm_action`. The stop is checked when preparing, when confirming and
+immediately before dispatch. No MCP caller can clear it, and a signal stop
+stays latched. Write tools of non-device adapters are refused too while the
+stop is active. **An action already sent to the device cannot be recalled.**
+
+**Unknown outcomes are never retried.** If the adapter call raises a
+timeout, connection error, `OSError`, or `AdapterError(..., outcome_unknown=True)`,
+the result is `{"status": "unknown", ...}` with a `check_with` list of that
+adapter's read tools. The server does not retry automatically; the caller is
+told to read the device state before deciding what to do. A confirmation
+token used for that attempt is consumed. A definite adapter error (for
+example a command the device rejected) is reported as an error and audited as
+`action_error`.
+
+**Audit.** Every action logs `action_prepare`, `action_confirm`,
+`action_refusal` (with a `reason`), `action_dry_run`, `action_dispatch`,
+`action_success`, `action_error` or `action_unknown` with the risk, tool,
+device, caller identity, method, token fingerprint (never the token) and
+arguments that pass the tool's existing redaction rules. A failed
+pre-dispatch audit write refuses the action. If an adapter declares an action
+surface while `security.audit.enabled` is false, startup fails with a config
+error -- an unaudited physical action must not run.
+
+**Dry run.** `security.actions.dry_run: true` runs all the gates and logs
+`action_dry_run`, then returns `status: "dry_run"` with the planned action
+and summary; the adapter is never called.
+
+Action tool results are a JSON envelope: `completed` (with the adapter's
+result under `result`), `confirmation_required`, `dry_run` or `unknown`.
 
 ## What this does NOT do (yet)
 

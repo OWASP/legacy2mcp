@@ -286,14 +286,20 @@ def propose_tools(analysis: Analysis) -> list[ToolProposal]:
                 notes.append("server action has no URL; `generate` can't wire it without review")
             else:
                 notes.append(f"method {flow.method or '?'} isn't concrete; `generate` can't wire it without review")
-        if flow.authenticated is False and not safe:
+        write_method = flow.method in {"POST", "PUT", "PATCH", "DELETE"}
+        if flow.authenticated is False and not safe and not (
+            flow.entry_kind == "http_route" and not flow.steps and not write_method
+        ):
             notes.append("no authentication detected on this write")
         if flow.truncated:
             notes.append("flow was cut at the depth or step limit; check the rest of the route before exposing")
         if not flow.steps:
             notes.append("handler not resolved; inputs may be incomplete")
-            if flow.entry_kind == "http_route" and flow.method in {"POST", "PUT", "PATCH", "DELETE"}:
-                notes.append("write route risk is unverified because its handler could not be resolved")
+            if flow.entry_kind == "http_route":
+                if write_method:
+                    notes.append("write route risk is unverified because its handler could not be resolved")
+                else:
+                    notes.append("route risk is unverified because its handler could not be resolved")
         tools.append(
             ToolProposal(
                 name=tool_name(flow.method, flow.path, used, _action_name(flow.handler)),

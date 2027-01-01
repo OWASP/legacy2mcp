@@ -1,0 +1,1407 @@
+{
+  "schema_version": "1",
+  "project": "delphi_orders",
+  "summary": {
+    "files": 7,
+    "lines": 222,
+    "languages": {
+      "delphi": {
+        "files": 7,
+        "lines": 222
+      }
+    },
+    "frameworks": [
+      "delphi",
+      "webbroker"
+    ],
+    "entry_points": 6,
+    "functions": 10,
+    "side_effects": {
+      "db": 7
+    },
+    "flows": 6,
+    "risk": {
+      "read_only": 2,
+      "low_risk_write": 3,
+      "high_risk": 1
+    }
+  },
+  "scan": {
+    "included_files": 7,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": [
+      "2 of 6 Delphi entry points are not listed: no side effect was found in them."
+    ]
+  },
+  "modules": [
+    {
+      "path": "MainForm.dfm",
+      "language": "delphi",
+      "name": "MainForm.dfm",
+      "lines": 29,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "MainForm.pas",
+      "language": "delphi",
+      "name": "MainForm.pas",
+      "lines": 56,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "TOrderForm.Button1Click",
+          "line": 29,
+          "end_line": 33,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "OrderDM.OpenOrders.Open",
+              "line": 32,
+              "detail": "orders",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderForm.Button2Click",
+          "line": 35,
+          "end_line": 43,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "OrderData.pas::TOrderDM.CustomersAfterPost"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "Edit",
+              "line": 39,
+              "detail": "customers",
+              "verb": "update"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "OrderData.pas::TOrderDM.CustomersAfterPost": 41
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderForm.Button3Click",
+          "line": 45,
+          "end_line": 49,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "OrderData.pas::TOrderDM.RemoveOrder"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "OrderData.pas::TOrderDM.RemoveOrder": 48
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderForm.HelpButtonClick",
+          "line": 51,
+          "end_line": 54,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "TOrderForm",
+          "line": 9,
+          "bases": [
+            "TForm"
+          ],
+          "methods": [
+            "Button1Click",
+            "Button2Click",
+            "Button3Click",
+            "HelpButtonClick"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "OrderData.dfm",
+      "language": "delphi",
+      "name": "OrderData.dfm",
+      "lines": 31,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "OrderData.pas",
+      "language": "delphi",
+      "name": "OrderData.pas",
+      "lines": 45,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "TOrderDM.RunSql",
+          "line": 28,
+          "end_line": 32,
+          "params": [
+            {
+              "name": "Sql",
+              "type": "string",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderDM.RemoveOrder",
+          "line": 34,
+          "end_line": 38,
+          "params": [
+            {
+              "name": "OrderId",
+              "type": "Integer",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "OrderData.pas::TOrderDM.RunSql"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "RunSql",
+              "line": 36,
+              "detail": "order_lines",
+              "verb": "DELETE"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "RunSql",
+              "line": 37,
+              "detail": "orders",
+              "verb": "DELETE"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "OrderData.pas::TOrderDM.RunSql": 36
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderDM.CustomersAfterPost",
+          "line": 40,
+          "end_line": 43,
+          "params": [
+            {
+              "name": "DataSet",
+              "type": "TDataSet",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "OrderData.pas::TOrderDM.RunSql"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "RunSql",
+              "line": 42,
+              "detail": "audit_log",
+              "verb": "INSERT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "OrderData.pas::TOrderDM.RunSql": 42
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "TOrderDM",
+          "line": 9,
+          "bases": [
+            "TDataModule"
+          ],
+          "methods": [
+            "CustomersAfterPost",
+            "RemoveOrder",
+            "RunSql"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "OrderWeb.dfm",
+      "language": "delphi",
+      "name": "OrderWeb.dfm",
+      "lines": 17,
+      "imports": {},
+      "exports": {},
+      "functions": [],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "OrderWeb.pas",
+      "language": "delphi",
+      "name": "OrderWeb.pas",
+      "lines": 30,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "TOrderWebModule.ListOrdersAction",
+          "line": 18,
+          "end_line": 22,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Request",
+              "type": "TWebRequest",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Response",
+              "type": "TWebResponse",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Handled",
+              "type": "Boolean",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "OrderDM.OpenOrders.Open",
+              "line": 20,
+              "detail": "orders",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "TOrderWebModule.ShipOrderAction",
+          "line": 24,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "Sender",
+              "type": "TObject",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Request",
+              "type": "TWebRequest",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Response",
+              "type": "TWebResponse",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "Handled",
+              "type": "Boolean",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "OrderData.pas::TOrderDM.RunSql"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "OrderDM.RunSql",
+              "line": 26,
+              "detail": "orders",
+              "verb": "UPDATE"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "OrderData.pas::TOrderDM.RunSql": 26
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [
+        {
+          "name": "TOrderWebModule",
+          "line": 9,
+          "bases": [
+            "TWebModule"
+          ],
+          "methods": [
+            "ListOrdersAction",
+            "ShipOrderAction"
+          ],
+          "docstring": ""
+        }
+      ],
+      "parse_error": null
+    },
+    {
+      "path": "Orders.dpr",
+      "language": "delphi",
+      "name": "Orders.dpr",
+      "lines": 14,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "main",
+          "line": 9,
+          "end_line": 14,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "http_route",
+      "framework": "webbroker",
+      "handler": "OrderWeb.pas::TOrderWebModule.ListOrdersAction",
+      "file": "OrderWeb.dfm",
+      "line": 4,
+      "name": "GET /orders",
+      "method": "GET",
+      "path": "/orders",
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": "query"
+        },
+        {
+          "name": "Request",
+          "type": "TWebRequest",
+          "required": true,
+          "location": "query"
+        },
+        {
+          "name": "Response",
+          "type": "TWebResponse",
+          "required": true,
+          "location": "query"
+        },
+        {
+          "name": "Handled",
+          "type": "Boolean",
+          "required": true,
+          "location": "query"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "http_route",
+      "framework": "webbroker",
+      "handler": "OrderWeb.pas::TOrderWebModule.ShipOrderAction",
+      "file": "OrderWeb.dfm",
+      "line": 10,
+      "name": "POST /orders/ship",
+      "method": "POST",
+      "path": "/orders/ship",
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": "body"
+        },
+        {
+          "name": "Request",
+          "type": "TWebRequest",
+          "required": true,
+          "location": "body"
+        },
+        {
+          "name": "Response",
+          "type": "TWebResponse",
+          "required": true,
+          "location": "body"
+        },
+        {
+          "name": "Handled",
+          "type": "Boolean",
+          "required": true,
+          "location": "body"
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "delphi",
+      "handler": "OrderData.pas::TOrderDM.CustomersAfterPost",
+      "file": "OrderData.pas",
+      "line": 40,
+      "name": "TOrderDM.CustomersAfterPost",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "DataSet",
+          "type": "TDataSet",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "delphi",
+      "handler": "MainForm.pas::TOrderForm.Button1Click",
+      "file": "MainForm.pas",
+      "line": 29,
+      "name": "TOrderForm.Button1Click",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "delphi",
+      "handler": "MainForm.pas::TOrderForm.Button2Click",
+      "file": "MainForm.pas",
+      "line": 35,
+      "name": "TOrderForm.Button2Click",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "message_handler",
+      "framework": "delphi",
+      "handler": "MainForm.pas::TOrderForm.Button3Click",
+      "file": "MainForm.pas",
+      "line": 45,
+      "name": "TOrderForm.Button3Click",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "Sender",
+          "type": "TObject",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "MainForm.pas::TOrderForm.Button2Click",
+        "target": "OrderData.pas::TOrderDM.CustomersAfterPost",
+        "kind": "call",
+        "line": 41
+      },
+      {
+        "source": "MainForm.pas::TOrderForm.Button3Click",
+        "target": "OrderData.pas::TOrderDM.RemoveOrder",
+        "kind": "call",
+        "line": 48
+      },
+      {
+        "source": "OrderData.pas::TOrderDM.CustomersAfterPost",
+        "target": "OrderData.pas::TOrderDM.RunSql",
+        "kind": "call",
+        "line": 42
+      },
+      {
+        "source": "OrderData.pas::TOrderDM.RemoveOrder",
+        "target": "OrderData.pas::TOrderDM.RunSql",
+        "kind": "call",
+        "line": 36
+      },
+      {
+        "source": "OrderWeb.pas::TOrderWebModule.ShipOrderAction",
+        "target": "OrderData.pas::TOrderDM.RunSql",
+        "kind": "call",
+        "line": 26
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:audit_log",
+        "kind": "db",
+        "label": "audit_log"
+      },
+      {
+        "id": "db:customers",
+        "kind": "db",
+        "label": "customers"
+      },
+      {
+        "id": "db:order_lines",
+        "kind": "db",
+        "label": "order_lines"
+      },
+      {
+        "id": "db:orders",
+        "kind": "db",
+        "label": "orders"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "MainForm.pas::TOrderForm.Button1Click",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "MainForm.pas::TOrderForm.Button2Click",
+        "resource": "db:customers",
+        "op": "write"
+      },
+      {
+        "function": "OrderData.pas::TOrderDM.CustomersAfterPost",
+        "resource": "db:audit_log",
+        "op": "write"
+      },
+      {
+        "function": "OrderData.pas::TOrderDM.RemoveOrder",
+        "resource": "db:order_lines",
+        "op": "write"
+      },
+      {
+        "function": "OrderData.pas::TOrderDM.RemoveOrder",
+        "resource": "db:orders",
+        "op": "write"
+      },
+      {
+        "function": "OrderWeb.pas::TOrderWebModule.ListOrdersAction",
+        "resource": "db:orders",
+        "op": "read"
+      },
+      {
+        "function": "OrderWeb.pas::TOrderWebModule.ShipOrderAction",
+        "resource": "db:orders",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 5,
+      "unresolved_calls": 0,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "get-orders",
+      "name": "GET /orders",
+      "entry_kind": "http_route",
+      "entry_name": "GET /orders",
+      "handler": "OrderWeb.pas::TOrderWebModule.ListOrdersAction",
+      "framework": "webbroker",
+      "method": "GET",
+      "path": "/orders",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "OrderWeb.pas::TOrderWebModule.ListOrdersAction",
+          "line": 18,
+          "label": "GET /orders -> TOrderWebModule.ListOrdersAction",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderWeb.pas::TOrderWebModule.ListOrdersAction",
+          "line": 20,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "OrderWeb.pas::TOrderWebModule.ListOrdersAction"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "post-orders-ship",
+      "name": "POST /orders/ship",
+      "entry_kind": "http_route",
+      "entry_name": "POST /orders/ship",
+      "handler": "OrderWeb.pas::TOrderWebModule.ShipOrderAction",
+      "framework": "webbroker",
+      "method": "POST",
+      "path": "/orders/ship",
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "OrderWeb.pas::TOrderWebModule.ShipOrderAction",
+          "line": 24,
+          "label": "POST /orders/ship -> TOrderWebModule.ShipOrderAction",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderWeb.pas::TOrderWebModule.ShipOrderAction",
+          "line": 26,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "call",
+          "function": "OrderData.pas::TOrderDM.RunSql",
+          "line": 26,
+          "label": "calls TOrderDM.RunSql",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "OrderData.pas::TOrderDM.RunSql",
+        "OrderWeb.pas::TOrderWebModule.ShipOrderAction"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes orders",
+          "where": "OrderWeb.pas:26"
+        },
+        {
+          "level": "info",
+          "text": "writes data but no authentication middleware or check was detected -- verify access control",
+          "where": "OrderWeb.dfm:10"
+        }
+      ],
+      "authenticated": false,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "torderdm-customersafterpost",
+      "name": "TOrderDM.CustomersAfterPost",
+      "entry_kind": "message_handler",
+      "entry_name": "TOrderDM.CustomersAfterPost",
+      "handler": "OrderData.pas::TOrderDM.CustomersAfterPost",
+      "framework": "delphi",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "OrderData.pas::TOrderDM.CustomersAfterPost",
+          "line": 40,
+          "label": "TOrderDM.CustomersAfterPost -> TOrderDM.CustomersAfterPost",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "OrderData.pas::TOrderDM.CustomersAfterPost",
+          "line": 42,
+          "label": "writes audit_log",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:audit_log",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "call",
+          "function": "OrderData.pas::TOrderDM.RunSql",
+          "line": 42,
+          "label": "calls TOrderDM.RunSql",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "OrderData.pas::TOrderDM.CustomersAfterPost",
+        "OrderData.pas::TOrderDM.RunSql"
+      ],
+      "resources": [
+        {
+          "resource": "db:audit_log",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes audit_log",
+          "where": "OrderData.pas:42"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "torderform-button1click",
+      "name": "TOrderForm.Button1Click (\u201cRefresh list\u201d)",
+      "entry_kind": "message_handler",
+      "entry_name": "TOrderForm.Button1Click",
+      "handler": "MainForm.pas::TOrderForm.Button1Click",
+      "framework": "delphi",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "MainForm.pas::TOrderForm.Button1Click",
+          "line": 29,
+          "label": "TOrderForm.Button1Click -> TOrderForm.Button1Click",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "MainForm.pas::TOrderForm.Button1Click",
+          "line": 32,
+          "label": "reads orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:orders",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "MainForm.pas::TOrderForm.Button1Click"
+      ],
+      "resources": [
+        {
+          "resource": "db:orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "torderform-button2click",
+      "name": "TOrderForm.Button2Click (\u201cSave customer\u201d)",
+      "entry_kind": "message_handler",
+      "entry_name": "TOrderForm.Button2Click",
+      "handler": "MainForm.pas::TOrderForm.Button2Click",
+      "framework": "delphi",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "MainForm.pas::TOrderForm.Button2Click",
+          "line": 35,
+          "label": "TOrderForm.Button2Click -> TOrderForm.Button2Click",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "MainForm.pas::TOrderForm.Button2Click",
+          "line": 39,
+          "label": "writes customers",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:customers",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "call",
+          "function": "OrderData.pas::TOrderDM.CustomersAfterPost",
+          "line": 41,
+          "label": "calls TOrderDM.CustomersAfterPost",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "OrderData.pas::TOrderDM.CustomersAfterPost",
+          "line": 42,
+          "label": "writes audit_log",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:audit_log",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 5,
+          "depth": 2,
+          "kind": "call",
+          "function": "OrderData.pas::TOrderDM.RunSql",
+          "line": 42,
+          "label": "calls TOrderDM.RunSql",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "MainForm.pas::TOrderForm.Button2Click",
+        "OrderData.pas::TOrderDM.CustomersAfterPost",
+        "OrderData.pas::TOrderDM.RunSql"
+      ],
+      "resources": [
+        {
+          "resource": "db:audit_log",
+          "op": "write"
+        },
+        {
+          "resource": "db:customers",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes customers",
+          "where": "MainForm.pas:39"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes audit_log",
+          "where": "OrderData.pas:42"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "torderform-button3click",
+      "name": "TOrderForm.Button3Click (\u201cDelete order\u201d)",
+      "entry_kind": "message_handler",
+      "entry_name": "TOrderForm.Button3Click",
+      "handler": "MainForm.pas::TOrderForm.Button3Click",
+      "framework": "delphi",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "MainForm.pas::TOrderForm.Button3Click",
+          "line": 45,
+          "label": "TOrderForm.Button3Click -> TOrderForm.Button3Click",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "OrderData.pas::TOrderDM.RemoveOrder",
+          "line": 48,
+          "label": "calls TOrderDM.RemoveOrder",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "OrderData.pas::TOrderDM.RemoveOrder",
+          "line": 36,
+          "label": "writes order_lines",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:order_lines",
+          "risk": "high_risk"
+        },
+        {
+          "order": 4,
+          "depth": 2,
+          "kind": "call",
+          "function": "OrderData.pas::TOrderDM.RunSql",
+          "line": 36,
+          "label": "calls TOrderDM.RunSql",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "OrderData.pas::TOrderDM.RemoveOrder",
+          "line": 37,
+          "label": "writes orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:orders",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "MainForm.pas::TOrderForm.Button3Click",
+        "OrderData.pas::TOrderDM.RemoveOrder",
+        "OrderData.pas::TOrderDM.RunSql"
+      ],
+      "resources": [
+        {
+          "resource": "db:order_lines",
+          "op": "write"
+        },
+        {
+          "resource": "db:orders",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes order_lines records",
+          "where": "OrderData.pas:36"
+        },
+        {
+          "level": "high_risk",
+          "text": "deletes orders records",
+          "where": "OrderData.pas:37"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "list_orders",
+      "flow_id": "get-orders",
+      "description": "GET /orders. Reads orders.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": "GET",
+      "path": "/orders",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "Sender": {
+            "type": "object",
+            "description": "TObject (structure not inferred -- review); query-string parameter"
+          },
+          "Request": {
+            "type": "object",
+            "description": "TWebRequest (structure not inferred -- review); query-string parameter"
+          },
+          "Response": {
+            "type": "object",
+            "description": "TWebResponse (structure not inferred -- review); query-string parameter"
+          },
+          "Handled": {
+            "type": "boolean",
+            "description": "query-string parameter"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "Sender",
+          "Request",
+          "Response",
+          "Handled"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "ship_orders",
+      "flow_id": "post-orders-ship",
+      "description": "POST /orders/ship. Changes orders.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": "POST",
+      "path": "/orders/ship",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "Sender": {
+            "type": "object",
+            "description": "TObject (structure not inferred -- review); request body field"
+          },
+          "Request": {
+            "type": "object",
+            "description": "TWebRequest (structure not inferred -- review); request body field"
+          },
+          "Response": {
+            "type": "object",
+            "description": "TWebResponse (structure not inferred -- review); request body field"
+          },
+          "Handled": {
+            "type": "boolean",
+            "description": "request body field"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "Sender",
+          "Request",
+          "Response",
+          "Handled"
+        ]
+      },
+      "notes": [
+        "no authentication detected on this write"
+      ],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "orders-agent",
+        "name": "Orders agent",
+        "role": "specialist",
+        "description": "Handles orders requests with 2 tools; 1 changes data and needs approval.",
+        "domain": "orders",
+        "flows": [
+          "get-orders",
+          "post-orders-ship"
+        ],
+        "tool_flows": [
+          "get-orders",
+          "post-orders-ship"
+        ],
+        "risk": "low_risk_write"
+      },
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 4 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "torderdm-customersafterpost",
+          "torderform-button1click",
+          "torderform-button2click",
+          "torderform-button3click"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [
+      {
+        "flow_id": "post-orders-ship",
+        "agent": "orders-agent",
+        "level": "policy",
+        "reason": "writes orders"
+      }
+    ],
+    "notes": ""
+  },
+  "multimodal": [
+    {
+      "kind": "voice",
+      "title": "Voice self-service",
+      "description": "Expose the read-only lookups in these flows to a voice agent (phone or assistant), so callers can check status without waiting for staff. Keep writes behind confirmation.",
+      "flows": [
+        "get-orders"
+      ],
+      "evidence": [
+        "GET /orders: order"
+      ],
+      "source": "rules"
+    }
+  ],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 1 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-orders"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "post-orders-ship"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)",
+          "Add authentication to 1 write flow(s) that showed none",
+          "Write explicit body schemas for 2 tool(s) whose fields weren't inferred"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 1 specialist agent(s) over the phase 1-2 tools and add 1 multimodal intake path(s).",
+        "effort": "M",
+        "effort_days": 8,
+        "risk": "low_risk_write",
+        "tool_flows": [],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------------------
+# Production-shaped template: read-only access to an HCL Notes / Domino
+# database for an AI agent, as an MCP server, through the HCL Domino REST API.
+#
+# NOT YET TESTED against a live Domino server. The adapter follows HCL's
+# published openapi.basis.json 1.3.7; check every tool against your own server
+# before relying on it.
+#
+# Each view and form listed below gets one fixed tool:
+#   <id>_<scope>_list_<view>   entries of the view (start, count, exact key)
+#   <id>_<scope>_get_<form>    one document of that form, by its UNID
+# There are no write tools, and the model never picks a scope, view or mode.
+#
+#     export DOMINO_PASSWORD='...'
+#     legacy2mcp inspect --config config.yaml   # signs in and lists the tools
+#     legacy2mcp run     --config config.yaml   # start the MCP server
+# ---------------------------------------------------------------------------
+
+server:
+  name: legacy-mcp
+  transport: stdio
+
+adapters:
+  - id: crm
+    type: domino
+    enabled: true
+    config:
+      # Must be https://. The path ends in /api/v1.
+      base_url: https://domino.example.com:8880/api/v1
+
+      # A dedicated user with Reader access in the database ACL and only the
+      # roles it needs. Never an administrator or a server ID: everyone who
+      # uses this MCP server sees what this user sees.
+      auth:
+        type: login
+        username: "MCP Reader/Example"
+        password_env: DOMINO_PASSWORD   # the variable's name, never the password
+      # Or a JWT from the company identity provider (not renewed by the adapter):
+      # auth:
+      #   type: bearer
+      #   token_env: DOMINO_TOKEN
+
+      # Who the token must belong to, written the way /userinfo reports it.
+      # The server refuses to start if it belongs to anyone else.
+      expected_user: "CN=MCP Reader/O=Example"
+
+      # No write tools exist; keep this false.
+      allow_write_operations: false
+
+      # true only to allow http:// for a test or an isolated lab.
+      allow_insecure_credentials: false
+
+      timeout_seconds: 30
+
+      scopes:
+        - name: demo                    # the Domino REST API scope
+          views:
+            - name: Customers
+              max_count: 100            # most entries per call (default 50, at most 1000)
+            - name: "($All)"
+              tool_name: all_documents  # needed: the name has other characters than A-Z, 0-9 and _
+          forms:
+            - name: Customer
+              mode: default             # the form mode: it decides which fields come back
+
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

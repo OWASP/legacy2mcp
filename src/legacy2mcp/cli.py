@@ -175,6 +175,65 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
         app.close()
 
 
+def _cmd_eval(args: argparse.Namespace) -> None:
+    """Score a model's tool choices. Exit 0: all cases pass, 1: some fail,
+    2: anything else, so that 1 always means a wrong choice."""
+    from legacy2mcp.analysis.ai.providers import ProviderError
+    from legacy2mcp.evals import EvalError, report
+    from legacy2mcp.evals.cases import load_cases
+    from legacy2mcp.evals.providers import AnthropicProvider, Provider
+    from legacy2mcp.evals.recording import Recording, ReplayProvider, check_target, load_recording
+    from legacy2mcp.evals.runner import Result, run_case, shown
+    from legacy2mcp.evals.toolset import build_toolset
+
+    logging.basicConfig(level=logging.WARNING)
+    results: list[Result] = []
+    try:
+        if (args.live or args.record) != bool(args.model):
+            raise EvalError("--model goes with --live or --record; a replay uses the recorded model")
+        if args.recording == "":  # an unset shell variable must not replace the default file
+            raise EvalError("--recording needs a file name")
+        cases_path = Path(args.cases)
+        case_file = load_cases(cases_path)
+        recording_path = Path(args.recording or cases_path.with_suffix(".recording.json"))
+        toolset = build_toolset(load_config(args.config), case_file, cases_path.parent)
+        if args.record:
+            check_target(recording_path)
+        provider: Provider
+        if args.model:
+            provider = AnthropicProvider(args.model, args.api_key_env)
+            print(f"Asking {provider.name}/{provider.model} {len(case_file.cases)} question(s). It is sent the "
+                  "tool names, descriptions and schemas, and the describe results.", file=sys.stderr)
+        else:
+            provider = ReplayProvider(load_recording(recording_path, shown(toolset)))
+        for case in case_file.cases:
+            results.append(run_case(case, toolset, provider))
+        if args.record:
+            answers = {result.case.ask: result.replies for result in results}
+            Recording(provider=provider.name, model=provider.model, shown=shown(toolset),
+                      answers=answers).save(recording_path)
+            print(f"Wrote {recording_path}", file=sys.stderr)
+    except (Exception, KeyboardInterrupt) as exc:
+        if results and args.model:  # paid for, so show them, but never as a finished run
+            print(report.table(report.summary(results, provider.name, provider.model)), file=sys.stderr)
+            for result in results:
+                print(json.dumps({result.case.ask: [reply.model_dump() for reply in result.replies]}), file=sys.stderr)
+            print(f"Stopped after {len(results)} of {len(case_file.cases)} cases; nothing was recorded.",
+                  file=sys.stderr)
+        known = isinstance(exc, (ConfigError, EvalError, ProviderError, KeyboardInterrupt))
+        message = "interrupted" if isinstance(exc, KeyboardInterrupt) else str(exc)
+        print(f"error: {report.plain(message if known else f'{type(exc).__name__}: {message}')}", file=sys.stderr)
+        sys.exit(2)
+
+    data = report.summary(results, provider.name, provider.model)
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        encoding = sys.stdout.encoding or "utf-8"  # a Windows pipe may not be UTF-8
+        print(report.table(data).encode(encoding, "replace").decode(encoding))
+    sys.exit(0 if data["passed"] == data["total"] else 1)
+
+
 def _cmd_doctor(args: argparse.Namespace) -> None:
     from legacy2mcp import doctor
 
@@ -693,7 +752,7 @@ def _detect_source(args: argparse.Namespace) -> tuple[str, str]:
 def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, str]:
     """Return (kind, value): kind is "wsdl" / "rest" / "webpage" / "html_file" / "db" / "github_url" / "local_path" /
     "from_contract", or, from a detected target, also "openapi_url" / "openapi_file" / "postman" / "har" /
-    "spreadsheet" / "google_sheets"."""
+    "spreadsheet" / "jsonl" / "google_sheets" / "mastodon"."""
     if getattr(args, "target", None):
         return _detect_source(args)
     if args.wsdl_url:
@@ -888,6 +947,39 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
     return config, todos
 
 
+def _jsonl_config(path: str) -> tuple[dict, list[str]]:
+    """A read-only `type: jsonl` config for a JSON Lines file, after checking
+    that it holds at least one object."""
+    from legacy2mcp.adapters.base import AdapterError
+    from legacy2mcp.adapters.jsonl.adapter import JsonlAdapter
+    from legacy2mcp.config import JsonlAdapterSettings
+
+    adapter_id = re.sub(r"[^a-z0-9]+", "_", Path(path).stem.lower()).strip("_") or "data"
+    if adapter_id[0].isdigit():
+        adapter_id = f"d_{adapter_id}"
+    adapter_id = adapter_id[:64 - len("_describe")].rstrip("_")  # tool names are at most 64 characters
+    try:
+        described = JsonlAdapter(adapter_id, JsonlAdapterSettings(path=path))._describe()
+    except (AdapterError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    count, skipped = described["row_count"], described["skipped"]
+    if skipped and not count:
+        print(f"error: '{Path(path).name}' has no line that is a JSON object; expected one object per line.",
+              file=sys.stderr)
+        sys.exit(1)
+    skipped_text = f", {skipped} line{'' if skipped == 1 else 's'} skipped" if skipped else ""
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{"id": adapter_id, "type": "jsonl", "config": {"path": path}}],
+        "_jsonl_tools": [
+            f"{adapter_id}_describe  (fields, row count and skipped lines)",
+            f"{adapter_id}_rows  ({count} row{'' if count == 1 else 's'}{skipped_text})",
+        ],
+    }
+    return config, []
+
+
 def _pdf_config(path: str) -> tuple[dict, list[str]]:
     import glob as _glob
 
@@ -906,6 +998,27 @@ def _pdf_config(path: str) -> tuple[dict, list[str]]:
         ],
     }
     return config, ["PDF tools are read-only."]
+
+
+def _psd_config(path: str) -> tuple[dict, list[str]]:
+    import glob as _glob
+
+    p = Path(path)
+    if p.is_dir():
+        root = str(p.resolve())
+        include = ["**/*.[pP][sS][dD]", "**/*.[pP][sS][bB]"]
+        adapter_id = "assets"
+    else:
+        root = str(p.resolve().parent)
+        include = [_glob.escape(p.name)]
+        adapter_id = re.sub(r"[^a-z0-9]+", "_", p.stem.lower()).strip("_") or "assets"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {"id": adapter_id, "type": "psd", "config": {"root": root, "include": include}}
+        ],
+    }
+    return config, ["Photoshop tools are read-only, and no tool renders an image."]
 
 
 def _documents_config(path: str) -> tuple[dict, list[str]]:
@@ -953,6 +1066,35 @@ def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
         "Every sheet is exposed. To expose only some, add `sheets: [Name, ...]` next to spreadsheet_id.",
     ]
     return config, todos
+
+
+def _mastodon_config(instance: str) -> tuple[dict, list[str]]:
+    """A read-only `type: mastodon` config for one server. Nothing is fetched
+    beyond the instance description `detect` already read."""
+    from legacy2mcp.adapters.mastodon.settings import MASTODON_TOOLS
+
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{
+            "id": "masto",
+            "type": "mastodon",
+            "config": {"instance": instance, "max_results": 40},
+        }],
+    }
+    todos = [
+        "Most public reads work without a token. If search returns no posts or the public timeline is refused, "
+        "create an access token with only the read scope on the server, put it in an environment variable and add "
+        "`token_env: <that variable's name>` here. Never put the token in this file.",
+        f"Tools: {', '.join(f'masto_{name}' for name in MASTODON_TOOLS)}. To expose fewer, add "
+        f"`tools: [search, account, ...]`. There are no write tools.",
+    ]
+    return config, todos
+
+
+def _mastodon_tool_lines() -> list[str]:
+    from legacy2mcp.adapters.mastodon.settings import MASTODON_TOOLS
+
+    return [f"masto_{name}  (read-only)" for name in MASTODON_TOOLS]
 
 
 def _cmd_init(args: argparse.Namespace) -> None:
@@ -1039,7 +1181,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
 
     cloned_path = None
     spreadsheet_sheets: list[str] = []
-    spreadsheet_tools: list[str] = []
+    file_tools: list[str] = []
     try:
         if kind == "wsdl":
             operations, attribute_todos = _introspect_soap_operations(value, auth_file_path)
@@ -1121,6 +1263,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
         elif kind == "pdf":
             source_label = value
             config, todos = _pdf_config(value)
+        elif kind == "psd":
+            source_label = value
+            config, todos = _psd_config(value)
         elif kind == "documents":
             source_label = value
             config, todos = _documents_config(value)
@@ -1128,11 +1273,21 @@ def _cmd_init(args: argparse.Namespace) -> None:
             source_label = value
             config, todos = _spreadsheet_config(value)
             spreadsheet_sheets = config.pop("_spreadsheet_sheets")
-            spreadsheet_tools = config.pop("_spreadsheet_tools")
+            file_tools = config.pop("_spreadsheet_tools")
+
+        elif kind == "jsonl":
+            source_label = value
+            config, todos = _jsonl_config(value)
+            file_tools = config.pop("_jsonl_tools")
 
         elif kind == "google_sheets":
             source_label = f"https://docs.google.com/spreadsheets/d/{value}"
             config, todos = _google_sheets_config(value)
+
+        elif kind == "mastodon":
+            source_label = value
+            config, todos = _mastodon_config(value)
+            file_tools = _mastodon_tool_lines()  # listed like the spreadsheet adapter's tools
 
         elif kind in ("openapi_file", "postman", "har"):
             source_label = value
@@ -1212,13 +1367,15 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["collections"])
     elif adapter_type == "spreadsheet":
         tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
+    elif adapter_type in ("jsonl", "mastodon"):
+        tool_count = len(file_tools)
     else:
         tool_count = 1
 
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
-    tool_lines = spreadsheet_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
+    tool_lines = file_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
     if tool_lines:
         all_reads = not any(line.endswith("(write)") for line in tool_lines)
         print("Read-only tools:" if all_reads else "Tools it serves:", file=sys.stderr)
@@ -1346,6 +1503,27 @@ def main(argv: list[str] | None = None) -> None:
     inspect_parser.add_argument("--config", required=True, help="Path to config.yaml")
     inspect_parser.add_argument("--tool", help="Show only the tool with this exact name.")
     inspect_parser.set_defaults(func=_cmd_inspect)
+
+    eval_parser = subparsers.add_parser(
+        "eval",
+        help=(
+            "Check that a model picks the right tool and arguments for the questions in a cases "
+            "file. Never runs a tool. Replays recorded answers unless --live or --record is given."
+        ),
+    )
+    eval_parser.add_argument("--config", required=True, help="Path to config.yaml")
+    eval_parser.add_argument("--cases", required=True, help="Path to cases.yaml (see docs/eval.md)")
+    eval_parser.add_argument(
+        "--recording", help="Recorded answers (default: <cases file>.recording.json, next to it)."
+    )
+    ask_group = eval_parser.add_mutually_exclusive_group()
+    ask_group.add_argument("--live", action="store_true", help="Ask the model given by --model (needs an API key).")
+    ask_group.add_argument("--record", action="store_true", help="Like --live, and save its answers for replays.")
+    eval_parser.add_argument("--model", help="Anthropic model id, for --live and --record.")
+    eval_parser.add_argument("--api-key-env", default="ANTHROPIC_API_KEY",
+                             help="Env var holding the API key (default: %(default)s).")
+    eval_parser.add_argument("--json", action="store_true", help="Print the results as JSON.")
+    eval_parser.set_defaults(func=_cmd_eval)
 
     start_parser = subparsers.add_parser(
         "start",
@@ -1621,7 +1799,7 @@ def main(argv: list[str] | None = None) -> None:
         help=(
             "What to point at; legacy2mcp works out which kind it is. A URL (SOAP/WSDL, REST with an "
             "OpenAPI spec, a Google Sheets spreadsheet, or a plain website), a git repo URL, a folder of source code, a file (WSDL, "
-            "OpenAPI, Postman, HAR, contract.yaml, saved HTML page), or the NAME of an environment variable "
+            "OpenAPI, Postman, HAR, contract.yaml, saved HTML page, Excel/CSV, JSON Lines), or the NAME of an environment variable "
             "holding a database connection string. Prints what it detected and why. Use the flags below "
             "instead to force a choice."
         ),

@@ -14,13 +14,14 @@ What it looks at, in order:
 2. A path on disk: a folder is scanned as source code; a file is
    recognised by its extension and content (WSDL, OpenAPI/Swagger,
    Postman collection, HAR capture, contract.yaml/.html, saved HTML,
-   Excel/CSV spreadsheet).
+   Excel/CSV spreadsheet, JSON Lines).
 3. A git repo URL (github.com, gitlab.com, bitbucket.org, `.git`, `git@`).
 4. A Google Sheets URL, recognised by its address alone; nothing is fetched.
 5. Any other http(s) URL, probed with plain GETs (10 s timeout, size-capped):
    `?wsdl` in the URL; the page itself being a WSDL or an OpenAPI spec;
-   `<url>?wsdl`; the usual OpenAPI paths; and finally, if the URL served
-   a page, a website crawl.
+   `<url>?wsdl`; the usual OpenAPI paths; for an https URL, a Mastodon
+   server, when `/api/v2/instance` (or `/api/v1/instance`) answers with a
+   server description; and finally, if the URL served a page, a website crawl.
 
 A raw connection string (`postgres://user:pw@...`) given as the target is
 refused: secrets belong in an environment variable, not shell history.
@@ -255,6 +256,12 @@ def _is_document_folder(path: Path, suffixes: tuple[str, ...]) -> bool:
 def _from_path(path: Path) -> Detection:
     shown = str(path)
     if path.is_dir():
+        if _is_document_folder(path, (".psd", ".psb")):
+            return Detection(
+                "psd", str(path.resolve()),
+                "folder of Photoshop files becomes read-only layer and text tools",
+                "Photoshop folder",
+            )
         if _is_document_folder(path, (".pdf",)):
             return Detection("pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder")
         if _is_document_folder(path, (".docx", ".md", ".txt")):
@@ -265,6 +272,9 @@ def _from_path(path: Path) -> Detection:
             )
         return Detection("local_path", shown, "it's a folder; its source code will be scanned", "Source code folder")
     suffix = path.suffix.lower()
+    # By extension alone, before any content check: its rows may well contain WSDL or HTML text.
+    if suffix in (".jsonl", ".ndjson"):
+        return Detection("jsonl", str(path.resolve()), "it becomes a read-only rows tool", "JSON Lines file")
     try:
         raw = path.read_bytes()[:MAX_PROBE_BYTES]
     except OSError as exc:
@@ -283,6 +293,11 @@ def _from_path(path: Path) -> Detection:
 
     if suffix == ".pdf":
         return Detection("pdf", str(path.resolve()), "it becomes read-only PDF tools", "PDF file")
+    if suffix in (".psd", ".psb") or raw[:4] == b"8BPS":
+        return Detection(
+            "psd", str(path.resolve()), "it becomes read-only Photoshop layer and text tools",
+            "Photoshop file",
+        )
     if suffix in (".docx", ".md", ".txt"):
         return Detection(
             "documents", str(path.resolve()),
@@ -297,6 +312,12 @@ def _from_path(path: Path) -> Detection:
 
     if suffix == ".har":
         return Detection("har", shown, "it's a HAR capture of browser traffic", "Recorded HTTP traffic (HAR)")
+
+    if suffix == ".json" and text.lstrip("\ufeff \t\r\n").startswith("["):
+        raise DetectError(
+            f"'{shown}' is a JSON array, which `init` doesn't set up by itself. If it holds an array of objects, "
+            f"write a config with `type: jsonl` and `path: {shown}` (see docs/adapters/jsonl.md)."
+        )
 
     data: Any = None
     if suffix in (".json", ".yaml", ".yml", "") or text.lstrip()[:1] in ("{", "["):
@@ -326,7 +347,7 @@ def _from_path(path: Path) -> Detection:
 
     raise DetectError(
         f"'{shown}' is a file, but not one this recognises (WSDL, OpenAPI/Swagger, Postman collection, "
-        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
+        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, a .jsonl/.ndjson file, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
     )
 
 
@@ -355,6 +376,40 @@ def _google_sheet(url: str) -> Detection | None:
         "google_sheets", match.group(2), "the URL is a Google Sheets spreadsheet; each sheet becomes a read-only rows tool",
         "Google Sheets",
     )
+
+
+def looks_like_mastodon_instance(body: bytes) -> bool:
+    """True if `body` is the server description a Mastodon-API server serves at
+    /api/v2/instance (`domain`, `configuration`) or /api/v1/instance (`uri`, `urls`)."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return False
+    if not isinstance(data, dict) or not isinstance(data.get("version"), str):
+        return False
+    v2 = isinstance(data.get("domain"), str) and isinstance(data.get("configuration"), dict)
+    v1 = isinstance(data.get("uri"), str) and isinstance(data.get("urls"), dict)
+    return v2 or v1
+
+
+def _mastodon(url: str, fetch: Fetch) -> Detection | None:
+    """A Mastodon server at the URL's origin, if its instance endpoint says so. A
+    plain https URL is never claimed on its address alone."""
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname:
+        return None
+    origin = f"https://{parts.hostname.lower()}" + (f":{parts.port}" if parts.port else "")
+    for path in ("/api/v2/instance", "/api/v1/instance"):
+        probe = fetch(origin + path)
+        if probe is not None and probe.status == 200 and looks_like_mastodon_instance(probe.body):
+            return Detection(
+                "mastodon",
+                origin,
+                f"{origin}{path} describes a Mastodon-API server; its public posts, accounts and threads "
+                f"become read-only tools",
+                "Mastodon (fediverse)",
+            )
+    return None
 
 
 def _with_query(url: str, query: str) -> str:
@@ -386,6 +441,11 @@ def _from_url(url: str, fetch: Fetch) -> Detection:
         probe = fetch(base + suffix)
         if probe is not None and probe.status == 200 and openapi_spec(probe.body) is not None:
             return Detection("rest", base, f"an OpenAPI/Swagger spec was found at {strip_url_userinfo(base + suffix)}", "REST API")
+
+    if first is not None:
+        mastodon = _mastodon(url, fetch)
+        if mastodon is not None:
+            return mastodon
 
     if first is not None and 200 <= first.status < 300 and looks_like_html(first.content_type, first.body):
         return Detection(

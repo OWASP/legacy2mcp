@@ -100,6 +100,20 @@ def _db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     }
 
 
+def _domino(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    answers = {"/userinfo": {"sub": "CN=Reader/O=Example"}, "/lists": [{"title": "Orders"}]}
+    monkeypatch.setattr(
+        "legacy2mcp.adapters.domino.adapter.DominoAdapter._get",
+        lambda self, path, *args, **kwargs: answers[path],
+    )
+    return {
+        "base_url": "https://domino.invalid/api/v1",
+        "auth": {"type": "bearer", "token_env": "READ_ONLY_TEST_TOKEN"},
+        "expected_user": "CN=Reader/O=Example",
+        "scopes": [{"name": "demo", "views": [{"name": "Orders"}]}],
+    }
+
+
 def _elasticsearch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     mapping = {"products": {"mappings": {"properties": {"name": {"type": "text"}}}}}
     client = SimpleNamespace(
@@ -201,6 +215,12 @@ def _soap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def _spreadsheet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     path = tmp_path / "orders.csv"
     path.write_text("id,item\n1,bolt\n", encoding="utf-8")
+    return {"path": str(path)}
+
+
+def _jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    path = tmp_path / "orders.jsonl"
+    path.write_text('{"id": 1, "item": "bolt"}\n', encoding="utf-8")
     return {"path": str(path)}
 
 
@@ -309,6 +329,8 @@ CASES: dict[str, Case] = {
         lambda *_: {"url_env": "READ_ONLY_TEST_URL", "destinations": [{"name": "orders"}]},
         "send_orders",
     ),
+    "domino": Case(_domino, "demo_create_order", can_write=False),
+    "jsonl": Case(_jsonl, "delete_rows", can_write=False),
     "ldap": Case(
         lambda *_: {
             "url_env": "READ_ONLY_TEST_URL",
@@ -328,6 +350,9 @@ CASES: dict[str, Case] = {
         },
         "insert_orders",
         can_write=False,
+    ),
+    "mastodon": Case(
+        lambda *_: {"instance": "https://social.example.invalid"}, "post_status", can_write=False
     ),
     "mqtt": Case(
         lambda *_: {
@@ -357,6 +382,9 @@ CASES: dict[str, Case] = {
     ),
     "pdf": Case(
         lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False
+    ),
+    "psd": Case(
+        lambda tmp_path, _: {"root": str(tmp_path)}, "delete_layer", can_write=False
     ),
     "documents": Case(
         lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False
@@ -394,6 +422,17 @@ CASES: dict[str, Case] = {
         can_write=False,
     ),
     "tn3270": Case(
+        lambda *_: {
+            "host": "127.0.0.1",
+            "port": 1,
+            "flows": [
+                {"name": "get_balance", "read_only": True, "steps": [{"wait": "BALANCE"}]},
+                {"name": "post_payment", "steps": [{"wait": "PAYMENT"}]},
+            ],
+        },
+        "post_payment",
+    ),
+    "tn5250": Case(
         lambda *_: {
             "host": "127.0.0.1",
             "port": 1,

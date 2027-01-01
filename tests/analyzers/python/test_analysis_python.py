@@ -772,9 +772,14 @@ def test_django_viewset_inherited_mixin_keeps_unresolved_write_as_write(tmp_path
     assert flows["POST"].steps == []
     assert flows["POST"].risk == "low_risk_write"
     assert flows["GET"].steps == []
-    assert flows["GET"].risk == "read_only"
+    assert flows["GET"].risk == "low_risk_write"
+    assert any(
+        r.text == "route handler is unresolved; effects and risk are unverified"
+        for r in flows["GET"].reasons
+    )
     tools = {t.method: t for t in analysis.tools}
     assert tools["POST"].safe is False and tools["POST"].include is False
+    assert tools["GET"].safe is False and tools["GET"].include is False
 
 
 def test_django_viewset_typo_action_is_kept_unresolved(tmp_path):
@@ -2705,6 +2710,69 @@ def test_bare_send_without_kafka_context_is_not_a_queue_write():
             sock.send(b"data")
             client.send("orders", b"x")
             client.produce("orders", b"x")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "f")
+    assert func.side_effects == []
+
+
+def test_kombu_producer_publishes_are_side_effects():
+    result = _analyze("app.py", """
+        import kombu
+        from kombu import Connection, Producer
+        from kombu.messaging import Producer as MessagingProducer
+        from kombu.pools import producers
+
+        conn = Connection("amqp://guest:guest@localhost//")
+        producer = Producer(conn)
+        messaging = MessagingProducer(conn)
+        via_kombu = kombu.Producer(conn)
+        via_conn = conn.Producer()
+        with producers[conn].acquire(block=True) as pooled:
+            acquired = producers[conn].acquire()
+
+        def publish(route):
+            local = Producer(conn)
+            producer.publish({"id": 1}, routing_key="orders")
+            producer.publish({"id": 1}, "orders.direct")
+            messaging.publish({"id": 1}, "returns")
+            via_kombu.publish({"id": 1}, routing_key="imports")
+            via_conn.publish({"id": 1}, routing_key="shipments")
+            pooled.publish({"id": 1}, routing_key="pooled")
+            acquired.publish({"id": 1}, routing_key="billing")
+            local.publish({"id": 1}, routing_key="local")
+            producer.publish({"id": 1})
+            producer.publish({"id": 1}, exchange="orders.exchange")
+            producer.publish({"id": 1}, None, "persistent")
+            producer.publish({"id": 1}, routing_key=route)
+            producer.publish({"id": 1}, routing_key=route, exchange="fallback.exchange")
+            producer.publish({"id": 1}, route, "persistent", exchange="orders.exchange")
+            producer.publish({"id": 1}, route, 2, exchange="orders.exchange")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "publish")
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("queue", "write", "orders"),
+        ("queue", "write", "orders.direct"),
+        ("queue", "write", "returns"),
+        ("queue", "write", "imports"),
+        ("queue", "write", "shipments"),
+        ("queue", "write", "pooled"),
+        ("queue", "write", "billing"),
+        ("queue", "write", "local"),
+        ("queue", "write", ""),
+        ("queue", "write", "orders.exchange"),
+        ("queue", "write", ""),  # delivery_mode must not become the detail
+        ("queue", "write", ""),  # a non-literal routing key alone has no detail
+        ("queue", "write", "fallback.exchange"),  # the literal exchange fills in
+        ("queue", "write", "orders.exchange"),  # exchange is read by keyword
+        ("queue", "write", "orders.exchange"),
+    ]
+
+
+def test_bare_publish_without_kombu_context_is_not_a_queue_write():
+    result = _analyze("app.py", """
+        def f(thing, producer):
+            thing.publish("event")
+            producer.publish({"id": 1}, routing_key="orders")
     """)
     func = next(f for f in result.module.functions if f.qualname == "f")
     assert func.side_effects == []

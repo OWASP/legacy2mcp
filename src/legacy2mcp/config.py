@@ -52,6 +52,7 @@ from legacy2mcp.adapters.db.settings import (
     DbTableSettings,
 )
 from legacy2mcp.adapters.documents.settings import DocumentsAdapterSettings
+from legacy2mcp.adapters.domino.settings import DominoAdapterSettings
 from legacy2mcp.adapters.edi.settings import (
     EdiAdapterSettings,
     EdiFolderSettings,
@@ -119,6 +120,7 @@ from legacy2mcp.adapters.jms.settings import (
     JmsDestinationSettings,
     JmsFieldSettings,
 )
+from legacy2mcp.adapters.jsonl.settings import JsonlAdapterSettings
 from legacy2mcp.adapters.ldap.settings import (
     _LDAP_ATTRIBUTE_NAME,
     LDAP_OPERATIONS,
@@ -126,6 +128,7 @@ from legacy2mcp.adapters.ldap.settings import (
     LdapAdapterSettings,
     is_ldap_secret_attribute,
 )
+from legacy2mcp.adapters.mastodon.settings import MastodonAdapterSettings
 from legacy2mcp.adapters.mongodb.settings import (
     _MONGO_FIELD_NAME,
     _MONGO_RANGE_TYPES,
@@ -150,6 +153,7 @@ from legacy2mcp.adapters.opcua.settings import (
     OpcUaNodeSettings,
 )
 from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
+from legacy2mcp.adapters.psd.settings import PsdAdapterSettings
 from legacy2mcp.adapters.queue.settings import (
     _CREDENTIAL_KEYS,
     _IBMMQ_KEYS,
@@ -197,6 +201,7 @@ from legacy2mcp.adapters.swift_mt.settings import (
 from legacy2mcp.adapters.tn3270.settings import (
     Tn3270AdapterSettings,
 )
+from legacy2mcp.adapters.tn5250.settings import Tn5250AdapterSettings
 
 # Each adapter's config model lives next to its code, in
 # `legacy2mcp/adapters/<type>/settings.py`, and shared building blocks in
@@ -220,6 +225,67 @@ from legacy2mcp.config_base import (
     has_malformed_operation_name_characters,
     queue_tool_suffix,
 )
+from legacy2mcp.security.actions import RiskLevel
+
+
+class ActionPolicyConfig(BaseModel):
+    """`adapters[].actions.<tool>`: one physical-world action's policy (#589).
+
+    Config owns permission (the action is exposed only if listed here) and may
+    keep or raise the risk the adapter declared on its `ActionSpec`, never
+    lower it. `confirmation` chooses how a `high` action gets a human
+    confirmation: MCP elicitation (the default) or the two-call
+    `confirm_action(token)` flow, which is off unless the operator opts in per
+    action with `confirmation: tool_call`.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    risk: RiskLevel | None = None
+    confirmation: Literal["elicitation", "tool_call"] = "elicitation"
+    confirmation_ttl_seconds: int | None = Field(default=None, ge=1, le=3600)
+    device_arg: str | None = None
+
+    @field_validator("risk")
+    @classmethod
+    def _supported_risk(cls, risk: RiskLevel | None) -> RiskLevel | None:
+        if risk is RiskLevel.READ:
+            raise ValueError("actions.<tool>.risk must be low, high or critical, not read")
+        if risk is RiskLevel.CRITICAL:
+            raise ValueError(
+                "actions.<tool>.risk cannot be critical in v1: critical actions are not "
+                "registered at all"
+            )
+        return risk
+
+    @field_validator("device_arg")
+    @classmethod
+    def _non_empty_device_arg(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("actions.<tool>.device_arg must not be empty")
+        return value
+
+
+class ActionsConfig(BaseModel):
+    """`security.actions`: server-wide physical-world safety settings (#589)."""
+
+    model_config = {"extra": "forbid"}
+
+    dry_run: bool = False
+    emergency_stop: bool = False
+    emergency_stop_file: str | None = None
+    default_confirmation_ttl_seconds: int = Field(default=60, ge=1, le=3600)
+
+    @field_validator("emergency_stop_file")
+    @classmethod
+    def _non_empty_estop_file(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("security.actions.emergency_stop_file must not be empty")
+        if value is not None and "\x00" in value:
+            raise ValueError(
+                "security.actions.emergency_stop_file must not contain NUL characters"
+            )
+        return value
 
 
 class AdapterAuthorizationConfig(BaseModel):
@@ -283,25 +349,44 @@ class AdapterConfig(BaseModel):
         "email",
         "mongodb",
         "ldap",
+        "domino",
         "mqtt",
         "hl7",
         "grpc",
         "oncrpc",
         "opcua",
         "tn3270",
+        "tn5250",
         "swift_mt",
         "iso8583",
         "file_drop",
         "spreadsheet",
+        "jsonl",
         "pdf",
+        "psd",
         "documents",
         "google_sheets",
+        "mastodon",
         "ims",
         "ibmi",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
     authorization: AdapterAuthorizationConfig | None = None
+    # Physical-world action allowlist and policy (#589), keyed by the tool's
+    # name without the `<adapter_id>_` prefix. Only meaningful for adapters
+    # that declare an action surface (`BaseAdapter.action_surface`).
+    actions: dict[str, ActionPolicyConfig] | None = None
+
+    @field_validator("actions")
+    @classmethod
+    def _valid_action_keys(
+        cls, actions: dict[str, ActionPolicyConfig] | None
+    ) -> dict[str, ActionPolicyConfig] | None:
+        for key in actions or {}:
+            if not key or not key.strip():
+                raise ValueError("an adapters[].actions key must not be empty")
+        return actions
 
     @model_validator(mode="after")
     def _soap_config_is_valid_at_load(self) -> AdapterConfig:
@@ -319,6 +404,8 @@ class AdapterConfig(BaseModel):
             self.corba_settings()
         if self.type == "com":
             self.com_settings()
+        if self.type == "tn5250":
+            self.tn5250_settings()
         return self
 
     def corba_settings(self) -> CorbaAdapterSettings:
@@ -402,10 +489,20 @@ class AdapterConfig(BaseModel):
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'spreadsheet'.")
         return SpreadsheetAdapterSettings.model_validate(self.config)
 
+    def jsonl_settings(self) -> JsonlAdapterSettings:
+        if self.type != "jsonl":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'jsonl'.")
+        return JsonlAdapterSettings.model_validate(self.config)
+
     def pdf_settings(self) -> PdfAdapterSettings:
         if self.type != "pdf":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'pdf'.")
         return PdfAdapterSettings.model_validate(self.config)
+
+    def psd_settings(self) -> PsdAdapterSettings:
+        if self.type != "psd":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'psd'.")
+        return PsdAdapterSettings.model_validate(self.config)
 
     def documents_settings(self) -> DocumentsAdapterSettings:
         if self.type != "documents":
@@ -416,6 +513,11 @@ class AdapterConfig(BaseModel):
         if self.type != "google_sheets":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'google_sheets'.")
         return GoogleSheetsAdapterSettings.model_validate(self.config)
+
+    def mastodon_settings(self) -> MastodonAdapterSettings:
+        if self.type != "mastodon":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mastodon'.")
+        return MastodonAdapterSettings.model_validate(self.config)
 
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":
@@ -436,6 +538,11 @@ class AdapterConfig(BaseModel):
         if self.type != "ldap":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ldap'.")
         return LdapAdapterSettings.model_validate(self.config)
+
+    def domino_settings(self) -> DominoAdapterSettings:
+        if self.type != "domino":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'domino'.")
+        return DominoAdapterSettings.model_validate(self.config)
 
     def mqtt_settings(self) -> MqttAdapterSettings:
         if self.type != "mqtt":
@@ -460,6 +567,11 @@ class AdapterConfig(BaseModel):
         if self.type != "tn3270":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'tn3270'.")
         return Tn3270AdapterSettings.model_validate(self.config)
+
+    def tn5250_settings(self) -> Tn5250AdapterSettings:
+        if self.type != "tn5250":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'tn5250'.")
+        return Tn5250AdapterSettings.model_validate(self.config)
 
     def opcua_settings(self) -> OpcUaAdapterSettings:
         if self.type != "opcua":
@@ -489,6 +601,7 @@ class AuditConfig(BaseModel):
 
 class SecurityConfig(BaseModel):
     audit: AuditConfig = Field(default_factory=AuditConfig)
+    actions: ActionsConfig = Field(default_factory=ActionsConfig)
 
 
 class ServerConfig(BaseModel):
@@ -659,6 +772,18 @@ def load_config(path: str) -> Legacy2McpConfig:
     try:
         cfg = Legacy2McpConfig.model_validate(raw)
         config_dir = Path(path).resolve().parent
+        estop_file = cfg.security.actions.emergency_stop_file
+        if estop_file and "\x00" not in estop_file:
+            try:
+                expanded = Path(estop_file).expanduser()
+            except RuntimeError as exc:
+                raise ConfigError(
+                    f"config file '{path}' is invalid: security.actions.emergency_stop_file "
+                    "home directory could not be resolved."
+                ) from exc
+            cfg.security.actions.emergency_stop_file = str(
+                expanded if expanded.is_absolute() else (config_dir / expanded).resolve()
+            )
         for adapter in cfg.adapters:
             if adapter.type in ("soap", "rest") and isinstance(adapter.config, dict):
                 auth_cfg = adapter.config.get("auth")

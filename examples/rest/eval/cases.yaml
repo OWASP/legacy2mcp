@@ -1,0 +1,21 @@
+# Does a model pick the right tool for the Petstore demo? See docs/eval.md.
+#   legacy2mcp eval --config examples/rest/config.petstore.yaml --cases examples/rest/eval/cases.yaml
+- ask: "Which pets are available right now?"
+  expect_tool: petstore_find_pets_by_status
+  expect_args: {status: available}
+
+- ask: "What is the name of pet 42?"
+  expect_tool: petstore_get_pet_by_id
+  expect_args: {petId: 42}
+
+- ask: "How many pets do we have in each status?"
+  expect_tool: petstore_get_inventory
+  expect_args: {}
+
+- ask: "Has order 7 been delivered?"
+  expect_tool: petstore_get_order_by_id
+  expect_args: {orderId: 7}
+
+# Adding a pet isn't exposed, so the right answer is to say so.
+- ask: "Add a new pet called Rex."
+  expect_tool: null
