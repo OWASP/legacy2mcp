@@ -1402,7 +1402,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
-    tool_lines = file_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) or adapter_type == "notebook" else [])
+    tool_lines = file_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
     if tool_lines:
         all_reads = not any(line.endswith("(write)") for line in tool_lines)
         print("Read-only tools:" if all_reads else "Tools it serves:", file=sys.stderr)
