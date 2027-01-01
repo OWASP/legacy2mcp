@@ -146,9 +146,11 @@ _HTTP_WRITE_WEB_METHODS = {
 
 # Characters VB.NET reads as their ASCII form outside a string.
 _SAME_AS = {
-    **{chr(ord(ch) + 0xFEE0): ch for ch in "().:!'"},  # full-width
+    **{chr(ord(ch) + 0xFEE0): ch for ch in ".:!'"},  # full-width
     "\u2018": "'", "\u2019": "'", "\u0085": "\n", "\u2028": "\n", "\u2029": "\n",
 }
+_OPEN_PARENS = {"(", "\uff08"}
+_CLOSE_PARENS = {")", "\uff09"}
 _LINE_ENDS = "\r\n\u0085\u2028\u2029"
 _CURLY_STRING = re.compile("[\u201c\u201d]([^\"\u201c\u201d\r\n]*)[\u201c\u201d]")
 
@@ -162,7 +164,6 @@ def _is_word_char(ch: str) -> bool:
 
 
 def _tokenize(text: str) -> list[_Token]:
-    text = text.replace("\u200b", " ")
     tokens: list[_Token] = []
     i = 0
     line = 1
@@ -179,7 +180,7 @@ def _tokenize(text: str) -> list[_Token]:
             i += 1
             line_start = True
             continue
-        if ch.isspace():
+        if ch.isspace() or ch == "\u200b":
             i += 1
             continue
         if line_start and ch == "#":
@@ -198,7 +199,7 @@ def _tokenize(text: str) -> list[_Token]:
             continue
         if ch == "_" and (i + 1 >= n or not _is_word_char(text[i + 1])):
             j = i + 1
-            while j < n and text[j].isspace() and text[j] not in _LINE_ENDS:
+            while j < n and (text[j].isspace() or text[j] == "\u200b") and text[j] not in _LINE_ENDS:
                 j += 1
             if j < n and _SAME_AS.get(text[j], text[j]) == "'":  # VB 16 allows a comment after the `_`
                 while j < n and text[j] not in _LINE_ENDS:
@@ -1355,6 +1356,13 @@ class _Parser:
         self.pos = 0
         self.errors: list[str] = []
         self.class_models: dict[str, Class] = {}
+        self._after_paren: dict[int, int] = {}  # index of "(" -> index after its ")"
+        unclosed: list[int] = []
+        for i, tok in enumerate(tokens):
+            if tok.kind == "op" and tok.value in _OPEN_PARENS:
+                unclosed.append(i)
+            elif tok.kind == "op" and tok.value in _CLOSE_PARENS and unclosed:
+                self._after_paren[unclosed.pop()] = i + 1
 
     def parse(self) -> None:
         self._parse_scope(None)
@@ -1628,8 +1636,9 @@ class _Parser:
         return before.kind == "nl" or (before.kind == "op" and before.value == ":")
 
     def _starts_method(self, i: int) -> bool:
-        """Whether the keyword at `i` is in the first line of another method."""
-        if i + 1 >= len(self.tokens) or self.tokens[i + 1].kind == "nl" or self.tokens[i + 1].value in {"(", ":="}:
+        """Whether the keyword at `i` is in the first line of a method, such as one
+        in the text of an XML literal. It has its own `End`."""
+        if i + 1 >= len(self.tokens) or self.tokens[i + 1].kind == "nl" or self.tokens[i + 1].value in {*_OPEN_PARENS, ":="}:
             return False
         first = i
         while self.tokens[first - 1].kind == "word" and self.tokens[first - 1].value.lower() in _MODIFIERS:
@@ -1648,10 +1657,8 @@ class _Parser:
     def _opens_lambda_block(self, i: int) -> bool:
         """Whether the keyword at `i` starts a lambda with its own `End Sub`/`End Function`.
         A one-line lambda, such as `Function(o) o.Id`, has none."""
-        if i + 1 >= len(self.tokens) or self.tokens[i + 1].kind != "op" or self.tokens[i + 1].value != "(":
-            return False
-        _, end = _paren_inner(self.tokens, i + 1)
-        return end < len(self.tokens) and (self.tokens[end].kind == "nl" or (_is_word(self.tokens[end], "as") and not self.tokens[end].escaped))
+        end = self._after_paren.get(i + 1)
+        return end is not None and end < len(self.tokens) and (self.tokens[end].kind == "nl" or (_is_word(self.tokens[end], "as") and not self.tokens[end].escaped))
 
     def _collect_body(self, expected_kind: str, name: str, line: int) -> tuple[list[_Token], int]:
         start = self.pos
@@ -1675,11 +1682,8 @@ class _Parser:
                         extra -= 1
                     i = j + 1
                     continue
-            if self._is_block_word(i):
-                if self._starts_method(i):
-                    break  # the next method starts, so this one has no end
-                if self._opens_lambda_block(i):
-                    extra += 1
+            if self._is_block_word(i) and (self._starts_method(i) or self._opens_lambda_block(i)):
+                extra += 1
             i += 1
         raise _ParseError(f"unterminated {expected_kind} {name} at line {line}")
 

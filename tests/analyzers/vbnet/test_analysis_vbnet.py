@@ -465,6 +465,10 @@ End Class
         'Dim filter = <condition attribute="id" operator="eq"/>',
         "Dim css = <style>\n            h1 { font-size: 1rem; }\n        </style>",
         "Dim text = <p>End Function</p>",
+        "Dim macro = <m><![CDATA[\nFunction Foo()\n  If done Then Exit Function\nEnd Function\n]]></m>.Value",
+        "Dim macro = <m>\nPrivate Sub Foo(a)\nEnd Sub\nSub Bar\nEnd Sub\n</m>.Value",
+        "Send(<p>\uff08a</p>.ToString())",
+        "Send(<p>1\uff09a</p>.ToString())",
     ],
 )
 def test_lambdas_and_exit_statements_keep_the_rest_of_the_file(tmp_path: Path, line: str):
@@ -498,6 +502,23 @@ End Class
         "OrdersController.Delete": [("write", "orders")],
     }
     assert [e.name for e in found.entry_points] == ["GET /Orders/List", "POST /Orders/Delete"]
+
+
+def test_zero_width_space_in_a_string_is_kept(tmp_path: Path):
+    found = analyze(
+        tmp_path,
+        "Controllers/OrdersController.vb",
+        """Public Class OrdersController
+    Inherits Controller
+
+    <HttpGet("a\u200bb")>
+    Public Function List() As ActionResult
+        Return View()
+    End Function
+End Class
+""",
+    )
+    assert [e.name for e in found.entry_points] == ["GET /a\u200bb"]
 
 
 def test_exit_sub_keeps_the_rest_of_the_file(tmp_path: Path):
