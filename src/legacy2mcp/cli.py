@@ -118,8 +118,7 @@ def _print_soap_operation_reports(app: Legacy2McpApp) -> None:
             names = hidden.get(reason) or []
             if names:
                 print(
-                    f"  hidden ({label}): "
-                    f"{', '.join(generate._comment_text(n) for n in names)}",
+                    f"  hidden ({label}): {', '.join(generate._comment_text(n) for n in names)}",
                     file=sys.stderr,
                 )
         for name, notes in report["attribute_notes"].items():
@@ -190,7 +189,9 @@ def _cmd_eval(args: argparse.Namespace) -> None:
     results: list[Result] = []
     try:
         if (args.live or args.record) != bool(args.model):
-            raise EvalError("--model goes with --live or --record; a replay uses the recorded model")
+            raise EvalError(
+                "--model goes with --live or --record; a replay uses the recorded model"
+            )
         if args.recording == "":  # an unset shell variable must not replace the default file
             raise EvalError("--recording needs a file name")
         cases_path = Path(args.cases)
@@ -202,27 +203,42 @@ def _cmd_eval(args: argparse.Namespace) -> None:
         provider: Provider
         if args.model:
             provider = AnthropicProvider(args.model, args.api_key_env)
-            print(f"Asking {provider.name}/{provider.model} {len(case_file.cases)} question(s). It is sent the "
-                  "tool names, descriptions and schemas, and the describe results.", file=sys.stderr)
+            print(
+                f"Asking {provider.name}/{provider.model} {len(case_file.cases)} question(s). It is sent the "
+                "tool names, descriptions and schemas, and the describe results.",
+                file=sys.stderr,
+            )
         else:
             provider = ReplayProvider(load_recording(recording_path, shown(toolset)))
         for case in case_file.cases:
             results.append(run_case(case, toolset, provider))
         if args.record:
             answers = {result.case.ask: result.replies for result in results}
-            Recording(provider=provider.name, model=provider.model, shown=shown(toolset),
-                      answers=answers).save(recording_path)
+            Recording(
+                provider=provider.name, model=provider.model, shown=shown(toolset), answers=answers
+            ).save(recording_path)
             print(f"Wrote {recording_path}", file=sys.stderr)
     except (Exception, KeyboardInterrupt) as exc:
         if results and args.model:  # paid for, so show them, but never as a finished run
-            print(report.table(report.summary(results, provider.name, provider.model)), file=sys.stderr)
+            print(
+                report.table(report.summary(results, provider.name, provider.model)),
+                file=sys.stderr,
+            )
             for result in results:
-                print(json.dumps({result.case.ask: [reply.model_dump() for reply in result.replies]}), file=sys.stderr)
-            print(f"Stopped after {len(results)} of {len(case_file.cases)} cases; nothing was recorded.",
-                  file=sys.stderr)
+                print(
+                    json.dumps({result.case.ask: [reply.model_dump() for reply in result.replies]}),
+                    file=sys.stderr,
+                )
+            print(
+                f"Stopped after {len(results)} of {len(case_file.cases)} cases; nothing was recorded.",
+                file=sys.stderr,
+            )
         known = isinstance(exc, (ConfigError, EvalError, ProviderError, KeyboardInterrupt))
         message = "interrupted" if isinstance(exc, KeyboardInterrupt) else str(exc)
-        print(f"error: {report.plain(message if known else f'{type(exc).__name__}: {message}')}", file=sys.stderr)
+        print(
+            f"error: {report.plain(message if known else f'{type(exc).__name__}: {message}')}",
+            file=sys.stderr,
+        )
         sys.exit(2)
 
     data = report.summary(results, provider.name, provider.model)
@@ -264,10 +280,15 @@ def _cmd_analyze(args: argparse.Namespace) -> None:
     formats = {f.strip().lower() for f in args.format.split(",") if f.strip()}
     unknown = formats - {"json", "html"}
     if unknown:
-        print(f"error: unknown --format value(s): {', '.join(sorted(unknown))} (use json, html)", file=sys.stderr)
+        print(
+            f"error: unknown --format value(s): {', '.join(sorted(unknown))} (use json, html)",
+            file=sys.stderr,
+        )
         sys.exit(2)
     try:
-        analysis = run_analysis(args.path, exclude=args.exclude or [], include_tests=args.include_tests)
+        analysis = run_analysis(
+            args.path, exclude=args.exclude or [], include_tests=args.include_tests
+        )
     except WalkError as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
@@ -291,19 +312,26 @@ def _cmd_analyze(args: argparse.Namespace) -> None:
     if s.side_effects:
         print("Side effects: " + ", ".join(f"{k}={v}" for k, v in s.side_effects.items()))
     risk = s.risk
-    print(f"Flows: {s.flows}  (read-only {risk.get('read_only', 0)}, low-risk write {risk.get('low_risk_write', 0)}, "
-          f"high-risk {risk.get('high_risk', 0)})")
+    print(
+        f"Flows: {s.flows}  (read-only {risk.get('read_only', 0)}, low-risk write {risk.get('low_risk_write', 0)}, "
+        f"high-risk {risk.get('high_risk', 0)})"
+    )
     g = analysis.graph
-    print(f"Graph: {len(g.call_edges)} internal call edges, {len(g.module_edges)} module dependencies, "
-          f"{len(g.resources)} data resources")
+    print(
+        f"Graph: {len(g.call_edges)} internal call edges, {len(g.module_edges)} module dependencies, "
+        f"{len(g.resources)} data resources"
+    )
     if analysis.scan.excluded:
         print("Excluded: " + ", ".join(f"{k}={v}" for k, v in analysis.scan.excluded.items()))
     for note in analysis.scan.notes:
         print(f"note: {note}", file=sys.stderr)
     parse_errors = [m.path for m in analysis.modules if m.parse_error]
     if parse_errors:
-        print(f"warning: {len(parse_errors)} file(s) could not be parsed: {', '.join(parse_errors[:5])}"
-              + (" ..." if len(parse_errors) > 5 else ""), file=sys.stderr)
+        print(
+            f"warning: {len(parse_errors)} file(s) could not be parsed: {', '.join(parse_errors[:5])}"
+            + (" ..." if len(parse_errors) > 5 else ""),
+            file=sys.stderr,
+        )
     for path in written:
         print(f"Wrote {path}")
 
@@ -318,51 +346,88 @@ def _analyze_ai_step(args: argparse.Namespace, analysis) -> None:
 
     name = args.provider or providers.available_provider()
     if name is None:
-        note("no ANTHROPIC_API_KEY or OPENAI_API_KEY set, so AI enrichment was skipped (offline result written). "
-             "Pass --provider anthropic to use an `ant auth login` profile, or --no-ai to silence this.")
+        note(
+            "no ANTHROPIC_API_KEY or OPENAI_API_KEY set, so AI enrichment was skipped (offline result written). "
+            "Pass --provider anthropic to use an `ant auth login` profile, or --no-ai to silence this."
+        )
         return
     if not analysis.flows:
         note("no flows found, so there is nothing for AI enrichment to do.")
         return
     try:
-        provider = providers.get_provider(name, model=args.model, api_key_env=args.api_key_env, base_url=args.base_url)
+        provider = providers.get_provider(
+            name, model=args.model, api_key_env=args.api_key_env, base_url=args.base_url
+        )
     except providers.ProviderError as exc:
         note(f"AI enrichment skipped: {exc}")
         return
 
-    plan = enrich.plan_enrichment(analysis, provider.name, provider.model, snippets=args.ai_snippets,
-                                  root=Path(args.path).resolve())
+    plan = enrich.plan_enrichment(
+        analysis,
+        provider.name,
+        provider.model,
+        snippets=args.ai_snippets,
+        root=Path(args.path).resolve(),
+    )
     cost = plan.est_cost_usd
-    print(f"AI enrichment plan: {len(plan.requests)} request(s) to {provider.name}/{provider.model}, "
-          f"~{plan.est_input_tokens:,} input + up to {plan.est_output_tokens:,} output tokens"
-          + (f" (~${cost:.2f})" if cost is not None else "") + ".")
-    print(f"  Sends: entry points, step labels, resources, risk reasons and params"
-          f"{' plus up to 40 lines of each handler' if args.ai_snippets else ' (no source code)'}; "
-          f"{plan.redactions} secret-looking value(s) redacted.")
-    budget = args.max_tokens_budget if args.max_tokens_budget and args.max_tokens_budget > 0 else None
+    print(
+        f"AI enrichment plan: {len(plan.requests)} request(s) to {provider.name}/{provider.model}, "
+        f"~{plan.est_input_tokens:,} input + up to {plan.est_output_tokens:,} output tokens"
+        + (f" (~${cost:.2f})" if cost is not None else "")
+        + "."
+    )
+    print(
+        f"  Sends: entry points, step labels, resources, risk reasons and params"
+        f"{' plus up to 40 lines of each handler' if args.ai_snippets else ' (no source code)'}; "
+        f"{plan.redactions} secret-looking value(s) redacted."
+    )
+    budget = (
+        args.max_tokens_budget if args.max_tokens_budget and args.max_tokens_budget > 0 else None
+    )
     if budget is not None and plan.est_input_tokens + plan.est_output_tokens > budget:
         print(f"  Budget: {budget:,} tokens -- requests beyond it will be skipped.")
 
     if args.ai_dry_run:
         out = Path(args.out) / "ai-payload.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps([{"task": r.task, "system": r.system, "user": json.loads(r.user),
-                                    "max_tokens": r.max_tokens} for r in plan.requests], indent=2) + "\n",
-                       encoding="utf-8")
+        out.write_text(
+            json.dumps(
+                [
+                    {
+                        "task": r.task,
+                        "system": r.system,
+                        "user": json.loads(r.user),
+                        "max_tokens": r.max_tokens,
+                    }
+                    for r in plan.requests
+                ],
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
         print(f"  Dry run: wrote the exact payloads to {out}; nothing was sent.")
         return
     if not args.yes:
         if not sys.stdin.isatty():
-            note("AI enrichment needs confirmation; re-run with --yes to send in a non-interactive shell.")
+            note(
+                "AI enrichment needs confirmation; re-run with --yes to send in a non-interactive shell."
+            )
             return
-        answer = input(f"Send to {provider.name}? Review with --ai-dry-run first if unsure. [y/N] ").strip().lower()
+        answer = (
+            input(f"Send to {provider.name}? Review with --ai-dry-run first if unsure. [y/N] ")
+            .strip()
+            .lower()
+        )
         if answer not in ("y", "yes"):
             print("  Skipped AI enrichment.")
             return
 
     result = enrich.run_plan(plan, provider, analysis, budget)
-    print(f"AI enrichment: {result.requests_sent} sent, {result.requests_skipped} skipped, "
-          f"{result.input_tokens:,} input + {result.output_tokens:,} output tokens used.")
+    print(
+        f"AI enrichment: {result.requests_sent} sent, {result.requests_skipped} skipped, "
+        f"{result.input_tokens:,} input + {result.output_tokens:,} output tokens used."
+    )
     for err in result.errors[:3]:
         note(f"AI request failed: {err}")
 
@@ -374,7 +439,10 @@ def _load_analysis_arg(path_arg: str):
     if source.is_dir():
         source = source / "analysis.json"
     if not source.is_file():
-        print(f"error: no analysis file at '{source}' (run `legacy2mcp analyze` first)", file=sys.stderr)
+        print(
+            f"error: no analysis file at '{source}' (run `legacy2mcp analyze` first)",
+            file=sys.stderr,
+        )
         sys.exit(1)
     try:
         return source, analysis_model.load(source)
@@ -397,17 +465,30 @@ def _cmd_generate(args: argparse.Namespace) -> None:
     flows = [f for f in (args.flows or "").split(",") if f.strip()] or None
     try:
         selections = load_selections(args.selections) if args.selections else None
-        result = build_config(analysis, flows=flows, selections=selections, base_url=args.base_url,
-                              allow_writes=args.allow_writes, token_env=args.auth_token_env, server_name=args.server_name)
+        result = build_config(
+            analysis,
+            flows=flows,
+            selections=selections,
+            base_url=args.base_url,
+            allow_writes=args.allow_writes,
+            token_env=args.auth_token_env,
+            server_name=args.server_name,
+        )
     except GenerateError as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
-    text = generate.render_yaml(result.config, f"legacy2mcp analyze of {analysis.project} ({source})", result.todos,
-                                generator="legacy2mcp generate")
+    text = generate.render_yaml(
+        result.config,
+        f"legacy2mcp analyze of {analysis.project} ({source})",
+        result.todos,
+        generator="legacy2mcp generate",
+    )
     out = generate.write_config(args.out, text)
     writes = sum(1 for t in result.selected if t.risk != "read_only")
-    print(f"Wrote {out}: {len(result.selected)} tool(s) ({len(result.selected) - writes} read-only, {writes} write"
-          f"{'' if args.allow_writes else ', hidden until allow_write_operations: true'}).")
+    print(
+        f"Wrote {out}: {len(result.selected)} tool(s) ({len(result.selected) - writes} read-only, {writes} write"
+        f"{'' if args.allow_writes else ', hidden until allow_write_operations: true'})."
+    )
     for t in result.selected:
         target = f"{t.method} {t.path}" if t.method else "stored procedure"
         print(f"  - {t.name}  [{t.risk}]  {target}")
@@ -417,7 +498,9 @@ def _cmd_generate(args: argparse.Namespace) -> None:
     if packaged:
         print(f"Skipped {packaged} packaged procedure(s); they are listed at the top of {out}.")
     if result.todos:
-        print(f"Review the {len(result.todos)} TODO comment(s) at the top of {out} before running it.")
+        print(
+            f"Review the {len(result.todos)} TODO comment(s) at the top of {out} before running it."
+        )
     print(f"Next: legacy2mcp inspect --config {out}")
     print()
     print(client_snippet.render_client_snippets(out))
@@ -429,14 +512,19 @@ def _cmd_generate_scaffold(args: argparse.Namespace, analysis) -> None:
     from legacy2mcp.analysis.generate import GenerateError, scaffold
 
     config_only = {
-        "--flows": args.flows, "--selections": args.selections, "--base-url": args.base_url,
-        "--allow-writes": args.allow_writes, "--auth-token-env": args.auth_token_env,
+        "--flows": args.flows,
+        "--selections": args.selections,
+        "--base-url": args.base_url,
+        "--allow-writes": args.allow_writes,
+        "--auth-token-env": args.auth_token_env,
         "--server-name": args.server_name,
     }
     clash = [flag for flag, value in config_only.items() if value]
     if clash:
-        print(f"error: {', '.join(clash)} can't be used with --scaffold, which writes a wrapper, not a config",
-              file=sys.stderr)
+        print(
+            f"error: {', '.join(clash)} can't be used with --scaffold, which writes a wrapper, not a config",
+            file=sys.stderr,
+        )
         sys.exit(1)
     if not args.functions:
         candidates = scaffold.candidate_functions(analysis)
@@ -454,17 +542,24 @@ def _cmd_generate_scaffold(args: argparse.Namespace, analysis) -> None:
         sys.exit(1)
     out = Path(args.out or ".")
     if out.suffix:
-        print(f"error: --out is a folder for --scaffold (the file is always {scaffold.WRAPPER_FILE}), not '{out}'",
-              file=sys.stderr)
+        print(
+            f"error: --out is a folder for --scaffold (the file is always {scaffold.WRAPPER_FILE}), not '{out}'",
+            file=sys.stderr,
+        )
         sys.exit(1)
     target = out / scaffold.WRAPPER_FILE
     if target.exists() and not args.force:
-        print(f"error: {target} already exists; review it, then pass --force to overwrite it", file=sys.stderr)
+        print(
+            f"error: {target} already exists; review it, then pass --force to overwrite it",
+            file=sys.stderr,
+        )
         sys.exit(1)
     out.mkdir(parents=True, exist_ok=True)
     target.write_text(result.text, encoding="utf-8")
     writes = sum(1 for r in result.routes if r.method == "POST")
-    print(f"Wrote {target}: {len(result.routes)} route(s) ({len(result.routes) - writes} GET, {writes} POST).")
+    print(
+        f"Wrote {target}: {len(result.routes)} route(s) ({len(result.routes) - writes} GET, {writes} POST)."
+    )
     for r in result.routes:
         print(f"  - {r.method:4} {r.path}" + (f"  (POST: {r.why_post})" if r.why_post else ""))
     for reason in result.skipped:
@@ -472,7 +567,9 @@ def _cmd_generate_scaffold(args: argparse.Namespace, analysis) -> None:
     for todo in result.todos:
         print(f"TODO: {todo}")
     print()
-    print(f"Review {target.name} before committing it: it has no authentication, so keep it on localhost.")
+    print(
+        f"Review {target.name} before committing it: it has no authentication, so keep it on localhost."
+    )
     print("Then, with it in the repository root, run from there:")
     print(f"  {scaffold.RUN_COMMAND}")
     print(f"  {scaffold.INIT_COMMAND}")
@@ -543,13 +640,18 @@ def _cmd_discover(args: argparse.Namespace) -> None:
             source_label = args.html_file
         elif args.stored_procs:
             if not args.db_dialect:
-                print("--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,teradata,firebird,sqlanywhere,sybase,snowflake}.", file=sys.stderr)
+                print(
+                    "--stored-procs needs --db-dialect {postgres,mssql,oracle,mysql,db2,teradata,firebird,sqlanywhere,sybase,snowflake}.",
+                    file=sys.stderr,
+                )
                 sys.exit(1)
             dsn = os.environ.get(args.db_dsn_env or "")
             if dsn is None:
                 print(f"Environment variable '{args.db_dsn_env}' is not set.", file=sys.stderr)
                 sys.exit(1)
-            contract = storedproc.contract_from_stored_procedures(args.db_dialect, dsn, db_schema=args.db_schema)
+            contract = storedproc.contract_from_stored_procedures(
+                args.db_dialect, dsn, db_schema=args.db_schema
+            )
             source_label = f"{args.db_dialect} database"
         else:
             print(
@@ -575,7 +677,10 @@ def _cmd_discover(args: argparse.Namespace) -> None:
         by_confidence[op.confidence] = by_confidence.get(op.confidence, 0) + 1
         if op.needs_review:
             needs_review_count += 1
-    summary = ", ".join(f"{count} {level}-confidence" for level, count in sorted(by_confidence.items())) or "none"
+    summary = (
+        ", ".join(f"{count} {level}-confidence" for level, count in sorted(by_confidence.items()))
+        or "none"
+    )
 
     print(
         f"Wrote {out_path} ({len(contract.operations)} operation(s): {summary}, "
@@ -583,7 +688,10 @@ def _cmd_discover(args: argparse.Namespace) -> None:
         file=sys.stderr,
     )
     print(f"Next: legacy2mcp init --from-contract {out_path} --out config.yaml", file=sys.stderr)
-    print(f"  or: legacy2mcp demo --from-contract {out_path}  (try it in a chat page right away)", file=sys.stderr)
+    print(
+        f"  or: legacy2mcp demo --from-contract {out_path}  (try it in a chat page right away)",
+        file=sys.stderr,
+    )
 
     if sys.stdin.isatty() and not args.no_chat:
         try:
@@ -613,7 +721,9 @@ def _cmd_discover(args: argparse.Namespace) -> None:
         if not args.no_write_config:
             config_text = generate.render_yaml(config_dict, source_label, todos)
             config_path = generate.write_config(args.write_config, config_text)
-            print(f"Wrote {config_path} -- the runnable config this demo is serving.", file=sys.stderr)
+            print(
+                f"Wrote {config_path} -- the runnable config this demo is serving.", file=sys.stderr
+            )
 
         _serve_demo(app_config, args.chat_out, args.host, args.port, args.no_open, config_path)
 
@@ -643,7 +753,10 @@ def _cmd_demo(args: argparse.Namespace) -> None:
             if not args.no_write_config:
                 text = generate.render_yaml(config_dict, args.from_contract, todos)
                 config_path = generate.write_config(args.write_config, text)
-                print(f"Wrote {config_path} -- the runnable config this demo is serving.", file=sys.stderr)
+                print(
+                    f"Wrote {config_path} -- the runnable config this demo is serving.",
+                    file=sys.stderr,
+                )
         else:
             app_config = load_config(args.config)
             config_path = Path(args.config)
@@ -679,7 +792,9 @@ def _serve_demo(
         app.close()
         sys.exit(1)
     except OSError as exc:
-        print(f"error: couldn't bind {host}:{port} ({exc}). Try a different --port.", file=sys.stderr)
+        print(
+            f"error: couldn't bind {host}:{port} ({exc}). Try a different --port.", file=sys.stderr
+        )
         app.close()
         sys.exit(1)
 
@@ -687,7 +802,9 @@ def _serve_demo(
     # The saved page carries this session's token; it stops working when the server stops.
     out_path = generate.write_config(chat_out, webui.render_page(base_url, server.chat_token))
     print(f"Wrote {out_path} -- a standalone chat page pointing at {base_url}.", file=sys.stderr)
-    print("This command has to keep running for that page to work (Ctrl+C to stop).", file=sys.stderr)
+    print(
+        "This command has to keep running for that page to work (Ctrl+C to stop).", file=sys.stderr
+    )
 
     if config_path is not None:
         print("", file=sys.stderr)
@@ -706,7 +823,10 @@ def _dsn_from_env(name: str | None) -> str:
     """The DSN in the environment variable `name`. The value is only ever
     read here; the config records the variable's name."""
     if not name:
-        print("--db-dialect needs --db-dsn-env, the environment variable that holds the DSN.", file=sys.stderr)
+        print(
+            "--db-dialect needs --db-dsn-env, the environment variable that holds the DSN.",
+            file=sys.stderr,
+        )
         sys.exit(1)
     dsn = os.environ.get(name, "").strip()
     if not dsn:
@@ -722,8 +842,15 @@ def _split_names(value: str | None) -> list[str] | None:
 
 
 _SOURCE_FLAGS = (
-    "wsdl_url", "rest_url", "webpage_url", "html_file", "db_dialect", "mongo_dsn_env",
-    "github_url", "local_path", "from_contract",
+    "wsdl_url",
+    "rest_url",
+    "webpage_url",
+    "html_file",
+    "db_dialect",
+    "mongo_dsn_env",
+    "github_url",
+    "local_path",
+    "from_contract",
 )
 
 
@@ -820,9 +947,12 @@ def _resolve_llm(args: argparse.Namespace, interactive: bool) -> OpenAiLlmClient
         if args.llm_base_url == DEFAULT_BASE_URL:
             entered = input(f"LLM API base URL [{DEFAULT_BASE_URL}]: ").strip()
             llm_base_url = entered or DEFAULT_BASE_URL
-        api_key = getpass.getpass(
-            "LLM API key for AI-assisted analysis (hidden, never stored; leave blank to skip): "
-        ).strip() or None
+        api_key = (
+            getpass.getpass(
+                "LLM API key for AI-assisted analysis (hidden, never stored; leave blank to skip): "
+            ).strip()
+            or None
+        )
 
     if api_key is None:
         print("No LLM key configured -- running static-analysis-only.", file=sys.stderr)
@@ -942,7 +1072,10 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
         "_spreadsheet_sheets": [s["name"] for s in sheets],
         # What `init` prints, so nobody needs `inspect` just to see the tool names.
         "_spreadsheet_tools": [f"{adapter_id}_describe  (sheets, columns and row counts)"]
-        + [f"{s['tool']}  ({s['row_count']} row{'' if s['row_count'] == 1 else 's'} of '{s['name']}')" for s in sheets],
+        + [
+            f"{s['tool']}  ({s['row_count']} row{'' if s['row_count'] == 1 else 's'} of '{s['name']}')"
+            for s in sheets
+        ],
     }
     return config, todos
 
@@ -957,7 +1090,9 @@ def _jsonl_config(path: str) -> tuple[dict, list[str]]:
     adapter_id = re.sub(r"[^a-z0-9]+", "_", Path(path).stem.lower()).strip("_") or "data"
     if adapter_id[0].isdigit():
         adapter_id = f"d_{adapter_id}"
-    adapter_id = adapter_id[:64 - len("_describe")].rstrip("_")  # tool names are at most 64 characters
+    adapter_id = adapter_id[: 64 - len("_describe")].rstrip(
+        "_"
+    )  # tool names are at most 64 characters
     try:
         described = JsonlAdapter(adapter_id, JsonlAdapterSettings(path=path))._describe()
     except (AdapterError, ValueError) as exc:
@@ -965,8 +1100,10 @@ def _jsonl_config(path: str) -> tuple[dict, list[str]]:
         sys.exit(1)
     count, skipped = described["row_count"], described["skipped"]
     if skipped and not count:
-        print(f"error: '{Path(path).name}' has no line that is a JSON object; expected one object per line.",
-              file=sys.stderr)
+        print(
+            f"error: '{Path(path).name}' has no line that is a JSON object; expected one object per line.",
+            file=sys.stderr,
+        )
         sys.exit(1)
     skipped_text = f", {skipped} line{'' if skipped == 1 else 's'} skipped" if skipped else ""
     config = {
@@ -1085,14 +1222,16 @@ def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
     credentials_env = "GOOGLE_APPLICATION_CREDENTIALS"
     config = {
         "server": {"name": "legacy-mcp"},
-        "adapters": [{
-            "id": "sheets",
-            "type": "google_sheets",
-            "config": {
-                "credentials_env": credentials_env,
-                "spreadsheets": [{"name": "main", "spreadsheet_id": spreadsheet_id}],
-            },
-        }],
+        "adapters": [
+            {
+                "id": "sheets",
+                "type": "google_sheets",
+                "config": {
+                    "credentials_env": credentials_env,
+                    "spreadsheets": [{"name": "main", "spreadsheet_id": spreadsheet_id}],
+                },
+            }
+        ],
     }
     todos = [
         f"credentials_env: set the environment variable {credentials_env} to the path of a Google service-account "
@@ -1112,11 +1251,13 @@ def _mastodon_config(instance: str) -> tuple[dict, list[str]]:
 
     config = {
         "server": {"name": "legacy-mcp"},
-        "adapters": [{
-            "id": "masto",
-            "type": "mastodon",
-            "config": {"instance": instance, "max_results": 40},
-        }],
+        "adapters": [
+            {
+                "id": "masto",
+                "type": "mastodon",
+                "config": {"instance": instance, "max_results": 40},
+            }
+        ],
     }
     todos = [
         "Most public reads work without a token. If search returns no posts or the public timeline is refused, "
@@ -1171,7 +1312,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
     if kind != "mongodb" and (
         getattr(args, "mongo_database", None) or getattr(args, "mongo_collections", None)
     ):
-        print("error: --mongo-database and --mongo-collections need --mongo-dsn-env.", file=sys.stderr)
+        print(
+            "error: --mongo-database and --mongo-collections need --mongo-dsn-env.", file=sys.stderr
+        )
         sys.exit(1)
 
     auth_file_path = None
@@ -1269,7 +1412,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
                 tables=_split_names(args.db_tables),
                 max_tables=args.db_max_tables,
             )
-            source_label = f"{value} database" + (f" (schema {args.db_schema})" if args.db_schema else "")
+            source_label = f"{value} database" + (
+                f" (schema {args.db_schema})" if args.db_schema else ""
+            )
             config, todos = classify.build_config(ScanResult(db=finding))
 
         elif kind == "mongodb":
@@ -1280,7 +1425,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
                 value,
                 database=getattr(args, "mongo_database", None),
                 collections=_split_names(getattr(args, "mongo_collections", None)),
-                max_collections=getattr(args, "mongo_max_collections", mongodb.DEFAULT_MAX_COLLECTIONS),
+                max_collections=getattr(
+                    args, "mongo_max_collections", mongodb.DEFAULT_MAX_COLLECTIONS
+                ),
                 sample_size=getattr(args, "mongo_sample_size", mongodb.DEFAULT_SAMPLE_SIZE),
             )
             source_label = f"MongoDB database {finding.database}"
@@ -1295,7 +1442,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
             source_label = value
             spec = getattr(args, "detected_spec", None) or {}
             routes = openapi._routes_from_spec(spec)
-            config, todos = classify.build_config(ScanResult(routes=routes), base_url=detect.spec_base_url(spec, value))
+            config, todos = classify.build_config(
+                ScanResult(routes=routes), base_url=detect.spec_base_url(spec, value)
+            )
 
         elif kind == "apple_health":
             source_label = value
@@ -1401,7 +1550,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
     if adapter_type == "rest":
         tool_count = len(adapter_settings["endpoints"])
     elif adapter_type == "db":
-        tool_count = len(adapter_settings.get("tables", [])) + len(adapter_settings.get("procedures", []))
+        tool_count = len(adapter_settings.get("tables", [])) + len(
+            adapter_settings.get("procedures", [])
+        )
     elif adapter_type == "queue":
         tool_count = len(adapter_settings["queues"])
     elif adapter_type == "mongodb":
@@ -1413,9 +1564,15 @@ def _cmd_init(args: argparse.Namespace) -> None:
     else:
         tool_count = 1
 
-    print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
+    print(
+        f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).",
+        file=sys.stderr,
+    )
     if html_path is not None:
-        print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
+        print(
+            f"Wrote {html_path} -- a plain-English summary of what this MCP server does.",
+            file=sys.stderr,
+        )
     tool_lines = file_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
     if tool_lines:
         all_reads = not any(line.endswith("(write)") for line in tool_lines)
@@ -1425,7 +1582,10 @@ def _cmd_init(args: argparse.Namespace) -> None:
     if todos:
         print(f"{len(todos)} TODO(s) left in the file -- review before running.", file=sys.stderr)
     if tool_lines:
-        print("Next: paste the client config below into your MCP client, and ask about the data.", file=sys.stderr)
+        print(
+            "Next: paste the client config below into your MCP client, and ask about the data.",
+            file=sys.stderr,
+        )
     else:
         print(f"Next: legacy2mcp inspect --config {out_path}", file=sys.stderr)
     print("", file=sys.stderr)
@@ -1463,7 +1623,9 @@ def _served_tool_lines(out_path) -> list[str]:
         app.close()
     if len(lines) > _MAX_LISTED_TOOLS:
         more = len(lines) - _MAX_LISTED_TOOLS
-        lines = lines[:_MAX_LISTED_TOOLS] + [f"... and {more} more (legacy2mcp inspect --config {out_path})"]
+        lines = lines[:_MAX_LISTED_TOOLS] + [
+            f"... and {more} more (legacy2mcp inspect --config {out_path})"
+        ]
     return lines
 
 
@@ -1513,7 +1675,9 @@ def _maybe_launch_chat(config: dict, out_path) -> None:
     try:
         server = webui.start_server(app)
         url = f"http://{server.server_address[0]}:{server.server_address[1]}/"
-        print(f"Opening a test chat at {url} (no AI key needed -- Ctrl+C to stop).", file=sys.stderr)
+        print(
+            f"Opening a test chat at {url} (no AI key needed -- Ctrl+C to stop).", file=sys.stderr
+        )
         webui.open_browser(url)
         webui.serve_until_interrupted(server)
     finally:
@@ -1558,11 +1722,18 @@ def main(argv: list[str] | None = None) -> None:
         "--recording", help="Recorded answers (default: <cases file>.recording.json, next to it)."
     )
     ask_group = eval_parser.add_mutually_exclusive_group()
-    ask_group.add_argument("--live", action="store_true", help="Ask the model given by --model (needs an API key).")
-    ask_group.add_argument("--record", action="store_true", help="Like --live, and save its answers for replays.")
+    ask_group.add_argument(
+        "--live", action="store_true", help="Ask the model given by --model (needs an API key)."
+    )
+    ask_group.add_argument(
+        "--record", action="store_true", help="Like --live, and save its answers for replays."
+    )
     eval_parser.add_argument("--model", help="Anthropic model id, for --live and --record.")
-    eval_parser.add_argument("--api-key-env", default="ANTHROPIC_API_KEY",
-                             help="Env var holding the API key (default: %(default)s).")
+    eval_parser.add_argument(
+        "--api-key-env",
+        default="ANTHROPIC_API_KEY",
+        help="Env var holding the API key (default: %(default)s).",
+    )
     eval_parser.add_argument("--json", action="store_true", help="Print the results as JSON.")
     eval_parser.set_defaults(func=_cmd_eval)
 
@@ -1576,7 +1747,9 @@ def main(argv: list[str] | None = None) -> None:
         "doctor",
         help="Check your install (Python, extras, drivers) and print the exact fix for anything missing.",
     )
-    doctor_parser.add_argument("--config", help="Also check that this config.yaml loads and validates.")
+    doctor_parser.add_argument(
+        "--config", help="Also check that this config.yaml loads and validates."
+    )
     doctor_parser.set_defaults(func=_cmd_doctor)
 
     install_skill_parser = subparsers.add_parser(
@@ -1606,8 +1779,12 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     discover_source_group = discover_parser.add_mutually_exclusive_group()
-    discover_source_group.add_argument("--postman-file", help="A Postman Collection (v2.1 schema) JSON file.")
-    discover_source_group.add_argument("--openapi-file", help="A local OpenAPI/Swagger spec file (JSON or YAML).")
+    discover_source_group.add_argument(
+        "--postman-file", help="A Postman Collection (v2.1 schema) JSON file."
+    )
+    discover_source_group.add_argument(
+        "--openapi-file", help="A local OpenAPI/Swagger spec file (JSON or YAML)."
+    )
     discover_source_group.add_argument(
         "--fhir-metadata-file",
         help="A saved FHIR CapabilityStatement JSON file; reads only this file and makes no network request.",
@@ -1629,7 +1806,8 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     discover_source_group.add_argument(
-        "--queue-config", help="A small YAML file describing known queues (see discovery/queue_contract.py for the shape)."
+        "--queue-config",
+        help="A small YAML file describing known queues (see discovery/queue_contract.py for the shape).",
     )
     discover_source_group.add_argument(
         "--webpage-url",
@@ -1653,21 +1831,45 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     discover_source_group.add_argument(
-        "--stored-procs", action="store_true", help="Introspect a live database's stored-procedure/function catalog."
+        "--stored-procs",
+        action="store_true",
+        help="Introspect a live database's stored-procedure/function catalog.",
     )
     discover_parser.add_argument(
-        "--max-pages", type=int, default=None, help="Max pages to crawl for --webpage-url (default: 25)."
+        "--max-pages",
+        type=int,
+        default=None,
+        help="Max pages to crawl for --webpage-url (default: 25).",
     )
     discover_parser.add_argument(
-        "--max-depth", type=int, default=None, help="Max link depth to follow for --webpage-url (default: 2)."
+        "--max-depth",
+        type=int,
+        default=None,
+        help="Max link depth to follow for --webpage-url (default: 2).",
     )
     discover_parser.add_argument(
-        "--db-dialect", choices=["postgres", "mssql", "oracle", "mysql", "db2", "teradata", "firebird", "sqlanywhere", "sybase", "snowflake"], help="Required with --stored-procs."
+        "--db-dialect",
+        choices=[
+            "postgres",
+            "mssql",
+            "oracle",
+            "mysql",
+            "db2",
+            "teradata",
+            "firebird",
+            "sqlanywhere",
+            "sybase",
+            "snowflake",
+        ],
+        help="Required with --stored-procs.",
     )
     discover_parser.add_argument(
-        "--db-dsn-env", help="Env var holding the DB connection string (required with --stored-procs)."
+        "--db-dsn-env",
+        help="Env var holding the DB connection string (required with --stored-procs).",
     )
-    discover_parser.add_argument("--db-schema", help="Schema/owner to introspect (--stored-procs only).")
+    discover_parser.add_argument(
+        "--db-schema", help="Schema/owner to introspect (--stored-procs only)."
+    )
     discover_parser.add_argument(
         "--redact-header",
         action="append",
@@ -1695,12 +1897,24 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     discover_parser.add_argument(
-        "--write-config", default="./config.yaml", help="Where to also write the runnable config for the demo."
+        "--write-config",
+        default="./config.yaml",
+        help="Where to also write the runnable config for the demo.",
     )
-    discover_parser.add_argument("--no-write-config", action="store_true", help="Don't write a config.yaml at all.")
-    discover_parser.add_argument("--chat-out", default="./chat.html", help="Where to save the standalone chat page.")
-    discover_parser.add_argument("--host", default="127.0.0.1", help="Loopback host to bind the local demo server to (127.0.0.1 or localhost only).")
-    discover_parser.add_argument("--port", type=int, default=8787, help="Port to bind the local demo server to.")
+    discover_parser.add_argument(
+        "--no-write-config", action="store_true", help="Don't write a config.yaml at all."
+    )
+    discover_parser.add_argument(
+        "--chat-out", default="./chat.html", help="Where to save the standalone chat page."
+    )
+    discover_parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Loopback host to bind the local demo server to (127.0.0.1 or localhost only).",
+    )
+    discover_parser.add_argument(
+        "--port", type=int, default=8787, help="Port to bind the local demo server to."
+    )
     discover_parser.add_argument(
         "--no-open", action="store_true", help="Don't open chat.html in a browser automatically."
     )
@@ -1718,30 +1932,46 @@ def main(argv: list[str] | None = None) -> None:
     )
     analyze_parser.add_argument("path", help="Root directory of the codebase to analyze.")
     analyze_parser.add_argument(
-        "--out", default="./legacy2mcp-analysis", help="Output directory (default: ./legacy2mcp-analysis)."
+        "--out",
+        default="./legacy2mcp-analysis",
+        help="Output directory (default: ./legacy2mcp-analysis).",
     )
     analyze_parser.add_argument(
         "--no-ai", action="store_true", help="Offline scan only: no LLM calls, no API key needed."
     )
     analyze_parser.add_argument(
-        "--provider", choices=["anthropic", "openai"],
+        "--provider",
+        choices=["anthropic", "openai"],
         help="LLM for optional enrichment (default: whichever of ANTHROPIC_API_KEY / OPENAI_API_KEY is set).",
     )
-    analyze_parser.add_argument("--model", help="Model id (default: claude-opus-5-5 for anthropic, gpt-4o-mini for openai).")
     analyze_parser.add_argument(
-        "--max-tokens-budget", type=int, default=200_000,
+        "--model", help="Model id (default: claude-opus-5-5 for anthropic, gpt-4o-mini for openai)."
+    )
+    analyze_parser.add_argument(
+        "--max-tokens-budget",
+        type=int,
+        default=200_000,
         help="Hard cap on input+output tokens for AI enrichment; requests that would exceed it are skipped (default 200000, 0 = no cap).",
     )
-    analyze_parser.add_argument("--api-key-env", help="Env var holding the API key (instead of the provider's default).")
-    analyze_parser.add_argument("--base-url", help="OpenAI-compatible endpoint base URL (--provider openai only).")
     analyze_parser.add_argument(
-        "--ai-snippets", action="store_true",
+        "--api-key-env", help="Env var holding the API key (instead of the provider's default)."
+    )
+    analyze_parser.add_argument(
+        "--base-url", help="OpenAI-compatible endpoint base URL (--provider openai only)."
+    )
+    analyze_parser.add_argument(
+        "--ai-snippets",
+        action="store_true",
         help="Also send up to 40 lines of each flow's handler source (redacted). Default: structure only, no source code.",
     )
     analyze_parser.add_argument(
-        "--ai-dry-run", action="store_true", help="Write the exact AI payloads to <out>/ai-payload.json and send nothing."
+        "--ai-dry-run",
+        action="store_true",
+        help="Write the exact AI payloads to <out>/ai-payload.json and send nothing.",
     )
-    analyze_parser.add_argument("--yes", "-y", action="store_true", help="Send AI requests without asking for confirmation.")
+    analyze_parser.add_argument(
+        "--yes", "-y", action="store_true", help="Send AI requests without asking for confirmation."
+    )
     analyze_parser.add_argument(
         "--exclude",
         action="append",
@@ -1749,10 +1979,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Gitignore-style pattern to leave out, in addition to .gitignore and .legacy2mcpignore. Repeatable.",
     )
     analyze_parser.add_argument(
-        "--include-tests", action="store_true", help="Also analyze test files and test directories (skipped by default)."
+        "--include-tests",
+        action="store_true",
+        help="Also analyze test files and test directories (skipped by default).",
     )
     analyze_parser.add_argument(
-        "--format", default="html,json",
+        "--format",
+        default="html,json",
         help="Comma-separated outputs: html (report.html), json (analysis.json). Default: both.",
     )
     analyze_parser.set_defaults(func=_cmd_analyze)
@@ -1761,8 +1994,12 @@ def main(argv: list[str] | None = None) -> None:
         "report",
         help="Regenerate the self-contained HTML report from a saved analysis.json (or the directory holding it).",
     )
-    report_parser.add_argument("path", help="analysis.json, or the `analyze --out` directory containing it.")
-    report_parser.add_argument("--out", help="Where to write the HTML (default: report.html next to analysis.json).")
+    report_parser.add_argument(
+        "path", help="analysis.json, or the `analyze --out` directory containing it."
+    )
+    report_parser.add_argument(
+        "--out", help="Where to write the HTML (default: report.html next to analysis.json)."
+    )
     report_parser.set_defaults(func=_cmd_report)
 
     generate_parser = subparsers.add_parser(
@@ -1772,22 +2009,36 @@ def main(argv: list[str] | None = None) -> None:
             "schema validation, audit logging and writes-off-by-default as every other legacy2mcp server."
         ),
     )
-    generate_parser.add_argument("path", help="analysis.json, or the `analyze --out` directory containing it.")
-    generate_parser.add_argument("--flows", help="Comma-separated flow ids or tool names to expose (overrides --selections).")
-    generate_parser.add_argument("--selections", help="selections.json exported from the HTML report.")
+    generate_parser.add_argument(
+        "path", help="analysis.json, or the `analyze --out` directory containing it."
+    )
+    generate_parser.add_argument(
+        "--flows", help="Comma-separated flow ids or tool names to expose (overrides --selections)."
+    )
+    generate_parser.add_argument(
+        "--selections", help="selections.json exported from the HTML report."
+    )
     generate_parser.add_argument(
         "--out",
         help="Where to write the config (default: ./config.yaml). With --scaffold, the folder for the wrapper (default: .).",
     )
-    generate_parser.add_argument("--base-url", help="Where the analyzed app is running, e.g. https://staging.example.com.")
     generate_parser.add_argument(
-        "--allow-writes", action="store_true",
+        "--base-url", help="Where the analyzed app is running, e.g. https://staging.example.com."
+    )
+    generate_parser.add_argument(
+        "--allow-writes",
+        action="store_true",
         help="Set allow_write_operations: true so selected write tools are exposed. Off by default.",
     )
-    generate_parser.add_argument("--auth-token-env", help="Env var holding a bearer token the server sends to the app.")
-    generate_parser.add_argument("--server-name", help="MCP server name (default: derived from the project name).")
     generate_parser.add_argument(
-        "--scaffold", choices=["python"],
+        "--auth-token-env", help="Env var holding a bearer token the server sends to the app."
+    )
+    generate_parser.add_argument(
+        "--server-name", help="MCP server name (default: derived from the project name)."
+    )
+    generate_parser.add_argument(
+        "--scaffold",
+        choices=["python"],
         help=(
             "Instead of a config, write legacy2mcp_wrapper.py: a FastAPI app that exposes the --functions you pick "
             "as HTTP routes, for code with no entry point. legacy2mcp never runs it."
@@ -1797,7 +2048,9 @@ def main(argv: list[str] | None = None) -> None:
         "--functions",
         help="With --scaffold: comma-separated function ids (path/to/file.py::Class.method). Leave out to list them.",
     )
-    generate_parser.add_argument("--force", action="store_true", help="With --scaffold: overwrite an existing wrapper.")
+    generate_parser.add_argument(
+        "--force", action="store_true", help="With --scaffold: overwrite an existing wrapper."
+    )
     generate_parser.set_defaults(func=_cmd_generate)
 
     demo_parser = subparsers.add_parser(
@@ -1812,18 +2065,30 @@ def main(argv: list[str] | None = None) -> None:
         "--from-contract", help="A contract.yaml or contract.html written by `legacy2mcp discover`."
     )
     demo_source_group.add_argument("--config", help="An existing config.yaml to serve directly.")
-    demo_parser.add_argument("--out", default="./chat.html", help="Where to save the standalone chat page.")
+    demo_parser.add_argument(
+        "--out", default="./chat.html", help="Where to save the standalone chat page."
+    )
     demo_parser.add_argument(
         "--write-config",
         default="./config.yaml",
         help="--from-contract only: where to also write the runnable config this demo serves.",
     )
     demo_parser.add_argument(
-        "--no-write-config", action="store_true", help="--from-contract only: don't write a config.yaml at all."
+        "--no-write-config",
+        action="store_true",
+        help="--from-contract only: don't write a config.yaml at all.",
     )
-    demo_parser.add_argument("--host", default="127.0.0.1", help="Loopback host to bind the local server to (127.0.0.1 or localhost only).")
-    demo_parser.add_argument("--port", type=int, default=8787, help="Port to bind the local server to.")
-    demo_parser.add_argument("--no-open", action="store_true", help="Don't open chat.html in a browser automatically.")
+    demo_parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Loopback host to bind the local server to (127.0.0.1 or localhost only).",
+    )
+    demo_parser.add_argument(
+        "--port", type=int, default=8787, help="Port to bind the local server to."
+    )
+    demo_parser.add_argument(
+        "--no-open", action="store_true", help="Don't open chat.html in a browser automatically."
+    )
     demo_parser.set_defaults(func=_cmd_demo)
 
     init_parser = subparsers.add_parser(
@@ -1846,8 +2111,13 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     source_group = init_parser.add_mutually_exclusive_group()
-    source_group.add_argument("--wsdl-url", help="A live WSDL URL (SOAP service) to point the generated config at directly.")
-    source_group.add_argument("--rest-url", help="A live REST API base URL; tries OpenAPI/Swagger discovery against it.")
+    source_group.add_argument(
+        "--wsdl-url",
+        help="A live WSDL URL (SOAP service) to point the generated config at directly.",
+    )
+    source_group.add_argument(
+        "--rest-url", help="A live REST API base URL; tries OpenAPI/Swagger discovery against it."
+    )
     source_group.add_argument(
         "--webpage-url",
         help=(
@@ -1899,17 +2169,28 @@ def main(argv: list[str] | None = None) -> None:
             "names and types only. Only the variable's name is written."
         ),
     )
-    source_group.add_argument("--github-url", help="Repo to clone and statically scan for a SOAP client / DB model / routes.")
-    source_group.add_argument("--local-path", help="Already-checked-out repo to scan (skips cloning).")
+    source_group.add_argument(
+        "--github-url",
+        help="Repo to clone and statically scan for a SOAP client / DB model / routes.",
+    )
+    source_group.add_argument(
+        "--local-path", help="Already-checked-out repo to scan (skips cloning)."
+    )
     source_group.add_argument(
         "--from-contract",
         help="A contract.yaml written by `legacy2mcp discover` -- turns its reviewed operations into a runnable config.",
     )
     init_parser.add_argument(
-        "--max-pages", type=int, default=None, help="Max pages to crawl for --webpage-url (default: 25)."
+        "--max-pages",
+        type=int,
+        default=None,
+        help="Max pages to crawl for --webpage-url (default: 25).",
     )
     init_parser.add_argument(
-        "--max-depth", type=int, default=None, help="Max link depth to follow for --webpage-url (default: 2)."
+        "--max-depth",
+        type=int,
+        default=None,
+        help="Max link depth to follow for --webpage-url (default: 2).",
     )
     init_parser.add_argument(
         "--db-dsn-env",
@@ -1962,7 +2243,8 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     init_parser.add_argument(
-        "--github-token-env", help="Env var holding a GitHub token, for private repos (--github-url only)."
+        "--github-token-env",
+        help="Env var holding a GitHub token, for private repos (--github-url only).",
     )
     init_parser.add_argument(
         "--llm-api-key-env",
@@ -1971,10 +2253,14 @@ def main(argv: list[str] | None = None) -> None:
             "(only used with --github-url/--local-path; the WSDL/REST paths don't need it)."
         ),
     )
-    init_parser.add_argument("--llm-base-url", default=DEFAULT_BASE_URL, help="OpenAI-compatible API base URL.")
+    init_parser.add_argument(
+        "--llm-base-url", default=DEFAULT_BASE_URL, help="OpenAI-compatible API base URL."
+    )
     init_parser.add_argument("--llm-model", default=DEFAULT_MODEL)
     init_parser.add_argument(
-        "--scan-only", action="store_true", help="Static analysis only -- skip LLM assist, no API key needed."
+        "--scan-only",
+        action="store_true",
+        help="Static analysis only -- skip LLM assist, no API key needed.",
     )
     init_parser.add_argument(
         "--auth",
@@ -1983,7 +2269,9 @@ def main(argv: list[str] | None = None) -> None:
             "to configure for a --wsdl-url source."
         ),
     )
-    init_parser.add_argument("--out", default="./config.yaml", help="Where to write the generated config.")
+    init_parser.add_argument(
+        "--out", default="./config.yaml", help="Where to write the generated config."
+    )
     init_parser.add_argument(
         "--html-out",
         help=(
