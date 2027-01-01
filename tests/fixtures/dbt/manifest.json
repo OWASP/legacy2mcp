@@ -1,0 +1,33 @@
+{
+  "metadata": {
+    "adapter_type": "postgres"
+  },
+  "nodes": {
+    "model.analytics.orders": {
+      "resource_type": "model",
+      "original_file_path": "models/marts/orders.sql",
+      "alias": "fct_orders",
+      "schema": "analytics",
+      "description": "Orders after refunds",
+      "columns": {
+        "id": {
+          "description": "Order key"
+        }
+      }
+    },
+    "model.analytics.users": {
+      "resource_type": "model",
+      "original_file_path": "models/marts/users.sql",
+      "name": "users",
+      "schema": "analytics"
+    },
+    "model.analytics.raw": {
+      "resource_type": "model",
+      "original_file_path": "models/staging/raw.sql",
+      "name": "raw",
+      "columns": {
+        "secret": {}
+      }
+    }
+  }
+}

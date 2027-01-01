@@ -30,7 +30,8 @@ class DbTableSettings(BaseModel):
     # this already-explicit allowlist).
     operations: list[Literal["select", "insert"]] = Field(default_factory=lambda: ["select"])
     # Column allowlist. None = all introspected columns are exposed.
-    columns: list[str] | None = None
+    columns: list[str] | dict[str, str] | None = None
+    description: str = ""
     # Subset of `columns` usable as equality filters on select_<table>.
     filterable_columns: list[str] = Field(default_factory=list)
     max_rows: int = 200

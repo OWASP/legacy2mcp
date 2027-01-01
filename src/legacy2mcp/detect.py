@@ -256,6 +256,8 @@ def _is_document_folder(path: Path, suffixes: tuple[str, ...]) -> bool:
 def _from_path(path: Path) -> Detection:
     shown = str(path)
     if path.is_dir():
+        if (path / "dbt_project.yml").is_file():
+            return Detection("dbt", str(path.resolve()), "found dbt_project.yml", "dbt project")
         if _is_document_folder(path, (".psd", ".psb")):
             return Detection(
                 "psd", str(path.resolve()),

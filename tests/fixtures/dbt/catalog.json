@@ -1,0 +1,21 @@
+{
+  "nodes": {
+    "model.analytics.orders": {
+      "columns": {
+        "id": {
+          "type": "int"
+        },
+        "amount": {
+          "comment": "Net USD"
+        }
+      }
+    },
+    "model.analytics.users": {
+      "columns": {
+        "id": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}
