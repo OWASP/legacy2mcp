@@ -1027,7 +1027,88 @@
       "truncated": false
     }
   ],
-  "tools": [],
+  "tools": [
+    {
+      "name": "cancel_order",
+      "flow_id": "cancel-order",
+      "description": "Stored procedure cancel_order.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order_id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_order",
+      "flow_id": "create-order",
+      "description": "Stored procedure create_order.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "description": "TODO: check type packed(9"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order_id",
+          "amount"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_order",
+      "flow_id": "get-order",
+      "description": "Stored procedure get_order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order_id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    }
+  ],
   "orchestration": {
     "coordinator": {
       "id": "coordinator",
@@ -1067,11 +1148,13 @@
       {
         "id": "phase-1",
         "name": "Phase 1: Read-only tools",
-        "summary": "No read-only HTTP flows were found; start by adding a lookup endpoint or review the excluded paths.",
+        "summary": "Expose 1 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
         "effort": "S",
         "effort_days": 2,
         "risk": "read_only",
-        "tool_flows": [],
+        "tool_flows": [
+          "get-order"
+        ],
         "prerequisites": [
           "Review each tool's description and input schema in the report",
           "Point the generated config at a staging base URL"
@@ -1084,11 +1167,13 @@
       {
         "id": "phase-2",
         "name": "Phase 2: Low-risk writes with approval",
-        "summary": "No low-risk write tools were proposed; use this phase to put approvals and auth in place for phase 3.",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
         "effort": "S",
-        "effort_days": 2,
-        "risk": "read_only",
-        "tool_flows": [],
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "create-order"
+        ],
         "prerequisites": [
           "Decide the approval policy (who approves, which writes are auto-approved)"
         ],
@@ -1100,11 +1185,13 @@
       {
         "id": "phase-3",
         "name": "Phase 3: Agent orchestration",
-        "summary": "Run a coordinator with 0 specialist agent(s) over the phase 1-2 tools.",
-        "effort": "S",
-        "effort_days": 4,
-        "risk": "read_only",
-        "tool_flows": [],
+        "summary": "Run a coordinator with 0 specialist agent(s); add 1 high-risk tool(s) (deletes ORDREC records; sends data to an external service) behind human approval on every call.",
+        "effort": "M",
+        "effort_days": 6,
+        "risk": "high_risk",
+        "tool_flows": [
+          "cancel-order"
+        ],
         "prerequisites": [
           "Human-approval UI or chat step wired to the coordinator",
           "Spending/deletion limits agreed with the business owner",
