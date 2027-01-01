@@ -55,7 +55,9 @@ async def test_describe_counts_types_units_and_dates(tmp_path):
 
 async def test_records_filter_by_type_and_date_range(tmp_path):
     adapter = _adapter(_export(tmp_path))
-    everything = await adapter.invoke("health_records", {"type": "HKQuantityTypeIdentifierStepCount"})
+    everything = await adapter.invoke(
+        "health_records", {"type": "HKQuantityTypeIdentifierStepCount"}
+    )
     assert everything["matched"] == 3  # the undated one still counts
 
     january = await adapter.invoke(
@@ -91,7 +93,9 @@ async def test_average_never_mixes_units(tmp_path):
     assert result["skipped_non_numeric"] == 1
     assert result["groups"] == [{"unit": "count", "count": 2, "average": 1000.0}]
 
-    mixed_export = EXPORT.replace('unit="count" startDate="2024-02-01', 'unit="steps" startDate="2024-02-01')
+    mixed_export = EXPORT.replace(
+        'unit="count" startDate="2024-02-01', 'unit="steps" startDate="2024-02-01'
+    )
     mixed = await _adapter(_export(tmp_path, mixed_export, "mixed.xml")).invoke(
         "health_average", {"type": "HKQuantityTypeIdentifierStepCount"}
     )
@@ -166,9 +170,7 @@ def test_init_detects_an_unzipped_export(tmp_path):
 def test_init_does_not_take_an_unrelated_zip(tmp_path):
     import zipfile
 
-    from legacy2mcp.detect import detect
-
-    from legacy2mcp.detect import DetectError
+    from legacy2mcp.detect import DetectError, detect
 
     path = tmp_path / "notes.zip"
     with zipfile.ZipFile(path, "w") as archive:
