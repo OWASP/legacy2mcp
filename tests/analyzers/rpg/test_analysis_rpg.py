@@ -154,3 +154,31 @@ dcl-proc broken export;
 """,
     )
     assert unclosed_proc.module.parse_error is not None
+
+
+def test_http_inside_insert_and_execute_immediate_are_not_read_only(tmp_path):
+    (tmp_path / "sync.sqlrpgle").write_text(
+        """**free
+dcl-proc SyncOrders export;
+  dcl-pi *n;
+  end-pi;
+  exec sql INSERT INTO ORDERS SELECT * FROM JSON_TABLE(QSYS2.HTTP_GET('https://api.example.com/orders', ''), '$');
+end-proc;
+dcl-proc Dyn export;
+  dcl-pi *n;
+  end-pi;
+  exec sql EXECUTE IMMEDIATE :stmt;
+end-proc;
+""",
+        encoding="utf-8",
+    )
+    analysis = run_analysis(tmp_path)
+    by_name = {flow.entry_name: flow for flow in analysis.flows}
+    assert by_name["SyncOrders"].risk != "read_only"
+    assert by_name["Dyn"].risk != "read_only"
+
+    decl = _analyze(
+        "decl.sqlrpgle",
+        "**free\nexec sql DECLARE c CURSOR FOR SELECT * FROM ORDERS;\n",
+    )
+    assert decl.module.functions[0].side_effects == []

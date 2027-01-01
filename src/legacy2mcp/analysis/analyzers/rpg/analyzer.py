@@ -195,23 +195,41 @@ def _record_http_and_ifs_from_sql(sql_body: str, line: int, scope: _ScopeState) 
     return found
 
 
+_NON_EXEC_SQL_RE = re.compile(
+    r"^\s*(?:declare\b|whenever\b|include\b|begin\s+declare\s+section\b|end\s+declare\s+section\b|set\s+option\b)",
+    re.IGNORECASE,
+)
+
+
 def _record_sql_statement(sql_body: str, line: int, scope: _ScopeState) -> None:
     cleaned = sql_body.strip().rstrip(";").strip()
     if not cleaned:
         return
-    if _record_http_and_ifs_from_sql(cleaned, line, scope):
-        return
+    http_found = _record_http_and_ifs_from_sql(cleaned, line, scope)
     effect = sql_effect(cleaned)
     if effect is not None:
         op, detail, verb = effect
+        if not http_found or op != "read":
+            scope.add_effect(
+                SideEffect(
+                    kind="db",
+                    op=op,
+                    call=f"EXEC SQL {verb}",
+                    line=line,
+                    detail=detail,
+                    verb=verb.lower(),
+                )
+            )
+    elif not http_found and not _NON_EXEC_SQL_RE.match(cleaned):
+        verb = "execute immediate" if re.match(r"^\s*execute\s+immediate\b", cleaned, re.IGNORECASE) else "dynamic sql"
+        head = cleaned.split(None, 1)[0].upper()
         scope.add_effect(
             SideEffect(
                 kind="db",
-                op=op,
-                call=f"EXEC SQL {verb}",
+                op="unknown",
+                call=f"EXEC SQL {head}",
                 line=line,
-                detail=detail,
-                verb=verb.lower(),
+                verb=verb,
             )
         )
 
