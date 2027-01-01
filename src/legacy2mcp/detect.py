@@ -44,7 +44,14 @@ MAX_PROBE_BYTES = 5 * 1024 * 1024
 PROBE_TIMEOUT = 10.0
 
 # Kept in step with discovery/openapi.py's _CANDIDATE_PATHS.
-OPENAPI_PATHS = ("/openapi.json", "/swagger.json", "/v1/openapi.json", "/api/openapi.json", "/api-docs", "/v3/api-docs")
+OPENAPI_PATHS = (
+    "/openapi.json",
+    "/swagger.json",
+    "/v1/openapi.json",
+    "/api/openapi.json",
+    "/api-docs",
+    "/v3/api-docs",
+)
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SCP_GIT = re.compile(r"^[\w.-]+@[\w.-]+:[\w./~-]+$")
@@ -71,7 +78,16 @@ _DSN_SCHEMES: tuple[tuple[str, str], ...] = (
     ("informix", "informix"),
     ("snowflake", "snowflake"),
 )
-_SECRET_SCHEMES = {s for s, _ in _DSN_SCHEMES} | {"amqp", "amqps", "redis", "rediss", "ldap", "ldaps", "sftp", "ftp"}
+_SECRET_SCHEMES = {s for s, _ in _DSN_SCHEMES} | {
+    "amqp",
+    "amqps",
+    "redis",
+    "rediss",
+    "ldap",
+    "ldaps",
+    "sftp",
+    "ftp",
+}
 
 
 class DetectError(Exception):
@@ -104,13 +120,17 @@ def http_fetch(url: str) -> Response | None:
     import requests
 
     try:
-        with requests.get(url, timeout=PROBE_TIMEOUT, stream=True, headers={"User-Agent": "legacy2mcp-detect"}) as r:
+        with requests.get(
+            url, timeout=PROBE_TIMEOUT, stream=True, headers={"User-Agent": "legacy2mcp-detect"}
+        ) as r:
             body = bytearray()
             for chunk in r.iter_content(chunk_size=64 * 1024):
                 body.extend(chunk)
                 if len(body) > MAX_PROBE_BYTES:
                     break
-            return Response(r.status_code, r.headers.get("Content-Type", ""), bytes(body[:MAX_PROBE_BYTES]))
+            return Response(
+                r.status_code, r.headers.get("Content-Type", ""), bytes(body[:MAX_PROBE_BYTES])
+            )
     except requests.exceptions.RequestException:
         return None
 
@@ -123,8 +143,10 @@ def looks_like_wsdl(body: bytes) -> bool:
     if "<" not in head:
         return False
     return bool(
-        re.search(r"<(?:\w+:)?definitions\b", head) and "schemas.xmlsoap.org/wsdl" in head
-        or re.search(r"<(?:\w+:)?description\b", head) and "www.w3.org/ns/wsdl" in head
+        re.search(r"<(?:\w+:)?definitions\b", head)
+        and "schemas.xmlsoap.org/wsdl" in head
+        or re.search(r"<(?:\w+:)?description\b", head)
+        and "www.w3.org/ns/wsdl" in head
     )
 
 
@@ -139,7 +161,11 @@ def openapi_spec(body: bytes | str) -> dict[str, Any] | None:
         spec = yaml.safe_load(text)
     except yaml.YAMLError:
         return None
-    if isinstance(spec, dict) and (spec.get("openapi") or spec.get("swagger")) and isinstance(spec.get("paths"), dict):
+    if (
+        isinstance(spec, dict)
+        and (spec.get("openapi") or spec.get("swagger"))
+        and isinstance(spec.get("paths"), dict)
+    ):
         return spec
     return None
 
@@ -154,10 +180,14 @@ def looks_like_html(content_type: str, body: bytes) -> bool:
 # --- the detector -----------------------------------------------------------
 
 
-def detect(target: str, fetch: Fetch = http_fetch, environ: dict[str, str] | None = None) -> Detection:
+def detect(
+    target: str, fetch: Fetch = http_fetch, environ: dict[str, str] | None = None
+) -> Detection:
     target = target.strip()
     if not target:
-        raise DetectError("Nothing to detect: pass a URL, a path, or the name of an env var holding a connection string.")
+        raise DetectError(
+            "Nothing to detect: pass a URL, a path, or the name of an env var holding a connection string."
+        )
     env = os.environ if environ is None else environ
 
     scheme = urlsplit(target).scheme.lower()
@@ -176,7 +206,12 @@ def detect(target: str, fetch: Fetch = http_fetch, environ: dict[str, str] | Non
         return _from_path(path)
 
     if _SCP_GIT.match(target) or _is_git_url(target):
-        return Detection("github_url", target, "it's a git repository URL; it will be cloned and scanned", "Source code repo")
+        return Detection(
+            "github_url",
+            target,
+            "it's a git repository URL; it will be cloned and scanned",
+            "Source code repo",
+        )
 
     if scheme in {"http", "https"}:
         return _google_sheet(target) or _from_url(target, fetch)
@@ -194,20 +229,41 @@ def detect(target: str, fetch: Fetch = http_fetch, environ: dict[str, str] | Non
 
 def _from_env(name: str, value: str) -> Detection:
     value = value.strip()
-    scheme = urlsplit(value).scheme.lower() if "://" in value or value.lower().startswith("sqlite:") else ""
+    scheme = (
+        urlsplit(value).scheme.lower()
+        if "://" in value or value.lower().startswith("sqlite:")
+        else ""
+    )
     base = scheme.split("+")[0]
     for prefix, kind in _DSN_SCHEMES:
         if scheme == prefix or base == prefix:
             if kind == "mongodb":
-                return Detection("mongodb", name, f"${name} holds a {prefix}:// connection string", "MongoDB database")
+                return Detection(
+                    "mongodb",
+                    name,
+                    f"${name} holds a {prefix}:// connection string",
+                    "MongoDB database",
+                )
             return Detection(
-                "db", kind, f"${name} holds a {prefix}:// connection string", f"{kind} database", db_dsn_env=name
+                "db",
+                kind,
+                f"${name} holds a {prefix}:// connection string",
+                f"{kind} database",
+                db_dsn_env=name,
             )
     low = value.lower()
     if "driver=" in low and "sql server" in low:
-        return Detection("db", "mssql", f"${name} holds an ODBC connection string for SQL Server", "mssql database", db_dsn_env=name)
+        return Detection(
+            "db",
+            "mssql",
+            f"${name} holds an ODBC connection string for SQL Server",
+            "mssql database",
+            db_dsn_env=name,
+        )
     if low.endswith((".sqlite", ".sqlite3", ".db")):
-        return Detection("db", "sqlite", f"${name} points at a SQLite file", "sqlite database", db_dsn_env=name)
+        return Detection(
+            "db", "sqlite", f"${name} points at a SQLite file", "sqlite database", db_dsn_env=name
+        )
     raise DetectError(
         f"${name} is set, but its value isn't a connection string this can recognise "
         f"(expected a scheme such as postgresql://, mysql://, mssql://, oracle://, sqlite:, db2://, mongodb://). "
@@ -240,8 +296,7 @@ def _is_document_folder(path: Path, suffixes: tuple[str, ...]) -> bool:
     for dirpath, dirnames, filenames in os.walk(path):
         current = Path(dirpath)
         dirnames[:] = [
-            d for d in dirnames
-            if d not in DEFAULT_EXCLUDED_DIRS and not (current / d).is_symlink()
+            d for d in dirnames if d not in DEFAULT_EXCLUDED_DIRS and not (current / d).is_symlink()
         ]
         for name in filenames:
             full = current / name
@@ -274,23 +329,34 @@ def _from_path(path: Path) -> Detection:
     if path.is_dir():
         if _is_document_folder(path, (".psd", ".psb")):
             return Detection(
-                "psd", str(path.resolve()),
+                "psd",
+                str(path.resolve()),
                 "folder of Photoshop files becomes read-only layer and text tools",
                 "Photoshop folder",
             )
         if _is_document_folder(path, (".pdf",)):
-            return Detection("pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder")
+            return Detection(
+                "pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder"
+            )
         if _is_document_folder(path, (".docx", ".md", ".txt")):
             return Detection(
-                "documents", str(path.resolve()),
+                "documents",
+                str(path.resolve()),
                 "folder of Word, Markdown and text files becomes read-only tools",
                 "Documents folder",
             )
-        return Detection("local_path", shown, "it's a folder; its source code will be scanned", "Source code folder")
+        return Detection(
+            "local_path",
+            shown,
+            "it's a folder; its source code will be scanned",
+            "Source code folder",
+        )
     suffix = path.suffix.lower()
     # By extension alone, before any content check: its rows may well contain WSDL or HTML text.
     if suffix in (".jsonl", ".ndjson"):
-        return Detection("jsonl", str(path.resolve()), "it becomes a read-only rows tool", "JSON Lines file")
+        return Detection(
+            "jsonl", str(path.resolve()), "it becomes a read-only rows tool", "JSON Lines file"
+        )
     try:
         raw = path.read_bytes()[:MAX_PROBE_BYTES]
     except OSError as exc:
@@ -298,24 +364,38 @@ def _from_path(path: Path) -> Detection:
     text = raw.decode("utf-8", errors="ignore")
 
     if suffix == ".wsdl" or looks_like_wsdl(raw):
-        return Detection("wsdl", str(path.resolve()), "the file is a WSDL document", "SOAP service (WSDL file)")
+        return Detection(
+            "wsdl", str(path.resolve()), "the file is a WSDL document", "SOAP service (WSDL file)"
+        )
 
     if suffix in (".html", ".htm"):
         from legacy2mcp.discovery.contract import _HTML_CONTRACT_RE
 
         if _HTML_CONTRACT_RE.search(text):
-            return Detection("from_contract", shown, "it's a contract.html written by `legacy2mcp discover`", "Reviewed contract")
-        return Detection("html_file", shown, "it's a saved HTML page; its forms and content will be read", "Saved web page")
+            return Detection(
+                "from_contract",
+                shown,
+                "it's a contract.html written by `legacy2mcp discover`",
+                "Reviewed contract",
+            )
+        return Detection(
+            "html_file",
+            shown,
+            "it's a saved HTML page; its forms and content will be read",
+            "Saved web page",
+        )
 
     if suffix == ".zip" and _is_apple_health_zip(path):
         return Detection(
-            "apple_health", str(path.resolve()),
+            "apple_health",
+            str(path.resolve()),
             "it's an Apple Health export; each record type becomes a read-only tool",
             "Apple Health export (zip)",
         )
     if suffix == ".xml" and _is_apple_health_xml(text):
         return Detection(
-            "apple_health", str(path.resolve()),
+            "apple_health",
+            str(path.resolve()),
             "it's an Apple Health export; each record type becomes a read-only tool",
             "Apple Health export (xml)",
         )
@@ -323,23 +403,36 @@ def _from_path(path: Path) -> Detection:
         return Detection("pdf", str(path.resolve()), "it becomes read-only PDF tools", "PDF file")
     if suffix in (".psd", ".psb") or raw[:4] == b"8BPS":
         return Detection(
-            "psd", str(path.resolve()), "it becomes read-only Photoshop layer and text tools",
+            "psd",
+            str(path.resolve()),
+            "it becomes read-only Photoshop layer and text tools",
             "Photoshop file",
         )
     if suffix in (".docx", ".md", ".txt"):
         return Detection(
-            "documents", str(path.resolve()),
-            "it becomes read-only document tools", "Document file",
+            "documents",
+            str(path.resolve()),
+            "it becomes read-only document tools",
+            "Document file",
         )
     if suffix in (".xlsx", ".xlsm", ".csv", ".tsv"):
         kind = "Excel workbook" if suffix in (".xlsx", ".xlsm") else "CSV file"
         what = "each sheet becomes" if suffix in (".xlsx", ".xlsm") else "it becomes"
-        return Detection("spreadsheet", str(path.resolve()), f"{what} a read-only rows tool", f"Spreadsheet ({kind})")
+        return Detection(
+            "spreadsheet",
+            str(path.resolve()),
+            f"{what} a read-only rows tool",
+            f"Spreadsheet ({kind})",
+        )
     if suffix == ".xls":
-        raise DetectError(f"'{shown}' is an old binary .xls workbook; save it as .xlsx or .csv first.")
+        raise DetectError(
+            f"'{shown}' is an old binary .xls workbook; save it as .xlsx or .csv first."
+        )
 
     if suffix == ".har":
-        return Detection("har", shown, "it's a HAR capture of browser traffic", "Recorded HTTP traffic (HAR)")
+        return Detection(
+            "har", shown, "it's a HAR capture of browser traffic", "Recorded HTTP traffic (HAR)"
+        )
 
     if suffix == ".json" and text.lstrip("\ufeff \t\r\n").startswith("["):
         raise DetectError(
@@ -361,17 +454,31 @@ def _from_path(path: Path) -> Detection:
 
     if isinstance(data, dict):
         if isinstance(data.get("log"), dict) and isinstance(data["log"].get("entries"), list):
-            return Detection("har", shown, "it's a HAR capture of browser traffic", "Recorded HTTP traffic (HAR)")
+            return Detection(
+                "har", shown, "it's a HAR capture of browser traffic", "Recorded HTTP traffic (HAR)"
+            )
         info = data.get("info")
-        if isinstance(data.get("item"), list) and isinstance(info, dict) and (
-            "_postman_id" in info or "postman" in str(info.get("schema", "")).lower()
+        if (
+            isinstance(data.get("item"), list)
+            and isinstance(info, dict)
+            and ("_postman_id" in info or "postman" in str(info.get("schema", "")).lower())
         ):
             return Detection("postman", shown, "it's a Postman collection", "Postman collection")
         if (data.get("openapi") or data.get("swagger")) and isinstance(data.get("paths"), dict):
             version = data.get("openapi") or data.get("swagger")
-            return Detection("openapi_file", shown, f"it's an OpenAPI/Swagger {version} spec", "REST API (OpenAPI file)")
+            return Detection(
+                "openapi_file",
+                shown,
+                f"it's an OpenAPI/Swagger {version} spec",
+                "REST API (OpenAPI file)",
+            )
         if isinstance(data.get("operations"), list) and "source_label" in data:
-            return Detection("from_contract", shown, "it's a contract.yaml written by `legacy2mcp discover`", "Reviewed contract")
+            return Detection(
+                "from_contract",
+                shown,
+                "it's a contract.yaml written by `legacy2mcp discover`",
+                "Reviewed contract",
+            )
 
     raise DetectError(
         f"'{shown}' is a file, but not one this recognises (WSDL, OpenAPI/Swagger, Postman collection, "
@@ -392,16 +499,24 @@ def _is_git_url(url: str) -> bool:
 
 def _google_sheet(url: str) -> Detection | None:
     parts = urlsplit(url)
-    match = _GOOGLE_SHEET_PATH.match(parts.path) if (parts.hostname or "").lower() == "docs.google.com" else None
+    match = (
+        _GOOGLE_SHEET_PATH.match(parts.path)
+        if (parts.hostname or "").lower() == "docs.google.com"
+        else None
+    )
     if match is None:
         return None
-    if match.group(1):  # /d/e/<id>/pubhtml: "Publish to web" links carry another id, which the API doesn't know
+    if match.group(
+        1
+    ):  # /d/e/<id>/pubhtml: "Publish to web" links carry another id, which the API doesn't know
         raise DetectError(
             "That's a \"Publish to web\" link, which doesn't contain the spreadsheet's ID. Open the spreadsheet "
             "itself and use the URL from the address bar (https://docs.google.com/spreadsheets/d/<id>/edit)."
         )
     return Detection(
-        "google_sheets", match.group(2), "the URL is a Google Sheets spreadsheet; each sheet becomes a read-only rows tool",
+        "google_sheets",
+        match.group(2),
+        "the URL is a Google Sheets spreadsheet; each sheet becomes a read-only rows tool",
         "Google Sheets",
     )
 
@@ -448,7 +563,9 @@ def _with_query(url: str, query: str) -> str:
 def _from_url(url: str, fetch: Fetch) -> Detection:
     shown = strip_url_userinfo(url)
     parts = urlsplit(url)
-    if parts.query.lower().split("&")[0] in ("wsdl", "singlewsdl") or parts.path.lower().endswith(".wsdl"):
+    if parts.query.lower().split("&")[0] in ("wsdl", "singlewsdl") or parts.path.lower().endswith(
+        ".wsdl"
+    ):
         return Detection("wsdl", url, "the URL points at a WSDL", "SOAP service")
 
     first = fetch(url)
@@ -457,25 +574,45 @@ def _from_url(url: str, fetch: Fetch) -> Detection:
             return Detection("wsdl", url, f"{shown} returned a WSDL document", "SOAP service")
         spec = openapi_spec(first.body)
         if spec is not None:
-            return Detection("openapi_url", url, f"{shown} returned an OpenAPI/Swagger spec", "REST API (OpenAPI)", spec=spec)
+            return Detection(
+                "openapi_url",
+                url,
+                f"{shown} returned an OpenAPI/Swagger spec",
+                "REST API (OpenAPI)",
+                spec=spec,
+            )
 
     wsdl_url = _with_query(url, "wsdl")
     probe = fetch(wsdl_url)
     if probe is not None and 200 <= probe.status < 300 and looks_like_wsdl(probe.body):
-        return Detection("wsdl", wsdl_url, f"{strip_url_userinfo(wsdl_url)} returned a WSDL document", "SOAP service")
+        return Detection(
+            "wsdl",
+            wsdl_url,
+            f"{strip_url_userinfo(wsdl_url)} returned a WSDL document",
+            "SOAP service",
+        )
 
     base = urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
     for suffix in OPENAPI_PATHS:
         probe = fetch(base + suffix)
         if probe is not None and probe.status == 200 and openapi_spec(probe.body) is not None:
-            return Detection("rest", base, f"an OpenAPI/Swagger spec was found at {strip_url_userinfo(base + suffix)}", "REST API")
+            return Detection(
+                "rest",
+                base,
+                f"an OpenAPI/Swagger spec was found at {strip_url_userinfo(base + suffix)}",
+                "REST API",
+            )
 
     if first is not None:
         mastodon = _mastodon(url, fetch)
         if mastodon is not None:
             return mastodon
 
-    if first is not None and 200 <= first.status < 300 and looks_like_html(first.content_type, first.body):
+    if (
+        first is not None
+        and 200 <= first.status < 300
+        and looks_like_html(first.content_type, first.body)
+    ):
         return Detection(
             "webpage",
             url,
@@ -485,7 +622,9 @@ def _from_url(url: str, fetch: Fetch) -> Detection:
         )
 
     if first is None:
-        raise DetectError(f"Couldn't reach {shown}. Check the URL and your network, or pass the source explicitly (e.g. --wsdl-url).")
+        raise DetectError(
+            f"Couldn't reach {shown}. Check the URL and your network, or pass the source explicitly (e.g. --wsdl-url)."
+        )
     raise DetectError(
         f"{shown} answered (HTTP {first.status}) but isn't a WSDL, an OpenAPI spec or a web page, and no "
         f"?wsdl or OpenAPI spec was found next to it. Pass the source explicitly (--wsdl-url / --rest-url / --webpage-url)."
@@ -499,7 +638,12 @@ def spec_base_url(spec: dict[str, Any], spec_url: str) -> str:
     from urllib.parse import urljoin
 
     servers = spec.get("servers")
-    if isinstance(servers, list) and servers and isinstance(servers[0], dict) and servers[0].get("url"):
+    if (
+        isinstance(servers, list)
+        and servers
+        and isinstance(servers[0], dict)
+        and servers[0].get("url")
+    ):
         return urljoin(spec_url, str(servers[0]["url"])).rstrip("/")
     parts = urlsplit(spec_url)
     if spec.get("swagger"):
