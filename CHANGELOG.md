@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Parquet / Arrow / Feather adapter (`type: parquet`)** (#584). A `.parquet`,
+  `.arrow`, `.feather`, or `.ipc` file — or a directory of files with the same
+  schema — becomes read-only `<id>_describe` and `<id>_rows` tools backed by
+  `pyarrow.dataset` with filter/column pushdown, symlink confinement,
+  `max_files`, scan caps (`max_rows_scanned`, `timeout_seconds`), exact decimal
+  strings, timezone-preserving ISO 8601 timestamps, binary omission notes, and
+  JSON nested values. Install with `pip install "legacy2mcp[parquet]"`.
+
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is
@@ -106,6 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.18.0] - 2027-01-01
 
 ### Added
+>>>>>>> upstream/main
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
   (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
   read-only list/read/search tools. Word headings, tables and lists are kept

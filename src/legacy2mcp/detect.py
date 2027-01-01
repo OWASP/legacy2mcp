@@ -11,10 +11,11 @@ What it looks at, in order:
 1. The name of an environment variable holding a connection string:
    the value's scheme picks the database dialect (or MongoDB). The value
    itself is never printed or stored.
-2. A path on disk: a folder is scanned as source code; a file is
+2. A path on disk: a folder is scanned as source code (unless it holds only
+   PDFs, documents, or Parquet/Arrow/Feather data files); a file is
    recognised by its extension and content (WSDL, OpenAPI/Swagger,
    Postman collection, HAR capture, contract.yaml/.html, saved HTML,
-   Excel/CSV spreadsheet, JSON Lines).
+   Excel/CSV spreadsheet, JSON Lines, Parquet/Arrow/Feather dataset).
 3. A git repo URL (github.com, gitlab.com, bitbucket.org, `.git`, `git@`).
 4. A Google Sheets URL, recognised by its address alone; nothing is fetched.
 5. Any other http(s) URL, probed with plain GETs (10 s timeout, size-capped):
@@ -264,6 +265,12 @@ def _from_path(path: Path) -> Detection:
             )
         if _is_document_folder(path, (".pdf",)):
             return Detection("pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder")
+        if _is_document_folder(path, (".parquet", ".arrow", ".feather", ".ipc")):
+            return Detection(
+                "parquet", str(path.resolve()),
+                "folder of Parquet/Arrow/Feather files becomes read-only rows tools",
+                "Parquet dataset folder",
+            )
         if _is_document_folder(path, (".docx", ".md", ".txt")):
             return Detection(
                 "documents", str(path.resolve()),
@@ -272,6 +279,9 @@ def _from_path(path: Path) -> Detection:
             )
         return Detection("local_path", shown, "it's a folder; its source code will be scanned", "Source code folder")
     suffix = path.suffix.lower()
+    if suffix in (".parquet", ".arrow", ".feather", ".ipc"):
+        label = "Parquet file" if suffix == ".parquet" else "Arrow/Feather file"
+        return Detection("parquet", str(path.resolve()), "it becomes read-only rows tools", label)
     # By extension alone, before any content check: its rows may well contain WSDL or HTML text.
     if suffix in (".jsonl", ".ndjson"):
         return Detection("jsonl", str(path.resolve()), "it becomes a read-only rows tool", "JSON Lines file")
@@ -347,7 +357,7 @@ def _from_path(path: Path) -> Detection:
 
     raise DetectError(
         f"'{shown}' is a file, but not one this recognises (WSDL, OpenAPI/Swagger, Postman collection, "
-        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, a .jsonl/.ndjson file, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
+        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, a .jsonl/.ndjson file, a Parquet/Arrow/Feather file, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
     )
 
 

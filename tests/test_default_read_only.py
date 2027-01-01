@@ -218,6 +218,14 @@ def _spreadsheet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, A
     return {"path": str(path)}
 
 
+def _parquet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    path = tmp_path / "events.parquet"
+    pq.write_table(pa.table({"id": [1], "item": ["bolt"]}), path)
+    return {"path": str(path)}
+
+
 def _jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     path = tmp_path / "orders.jsonl"
     path.write_text('{"id": 1, "item": "bolt"}\n', encoding="utf-8")
@@ -380,6 +388,7 @@ CASES: dict[str, Case] = {
         "write_boiler_temp",
         can_write=False,
     ),
+    "parquet": Case(_parquet, "delete_rows", can_write=False),
     "pdf": Case(
         lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False
     ),

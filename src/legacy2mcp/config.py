@@ -152,6 +152,7 @@ from legacy2mcp.adapters.opcua.settings import (
     OpcUaAdapterSettings,
     OpcUaNodeSettings,
 )
+from legacy2mcp.adapters.parquet.settings import ParquetAdapterSettings
 from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
 from legacy2mcp.adapters.psd.settings import PsdAdapterSettings
 from legacy2mcp.adapters.queue.settings import (
@@ -361,6 +362,8 @@ class AdapterConfig(BaseModel):
         "iso8583",
         "file_drop",
         "spreadsheet",
+        "spreadsheet",
+        "parquet",
         "jsonl",
         "pdf",
         "psd",
@@ -488,6 +491,11 @@ class AdapterConfig(BaseModel):
         if self.type != "spreadsheet":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'spreadsheet'.")
         return SpreadsheetAdapterSettings.model_validate(self.config)
+
+    def parquet_settings(self) -> ParquetAdapterSettings:
+        if self.type != "parquet":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'parquet'.")
+        return ParquetAdapterSettings.model_validate(self.config)
 
     def jsonl_settings(self) -> JsonlAdapterSettings:
         if self.type != "jsonl":

@@ -33,6 +33,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | SFTP / FTP file drops | `file_drop` | [file_drop.md](file_drop.md) |
 | SOAP / WSDL | `soap` | [soap.md](soap.md) |
 | Spreadsheets: Excel and CSV | `spreadsheet` | [spreadsheet.md](spreadsheet.md) |
+| Parquet, Arrow and Feather | `parquet` | [parquet.md](parquet.md) |
 | PDFs | `pdf` | [pdf.md](pdf.md) |
 | Photoshop files | `psd` | [psd.md](psd.md) |
 | Word, Markdown and text documents | `documents` | [documents.md](documents.md) |
