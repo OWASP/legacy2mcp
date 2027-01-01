@@ -23,4 +23,4 @@ unit instead of mixing them.
 
 Tests: `tests/adapters/apple_health/`.
 
-Docs: [docs/adapters/apple_health.md](../../../docs/adapters/apple_health.md).
+Docs: [docs/adapters/apple_health.md](../../../../docs/adapters/apple_health.md).
