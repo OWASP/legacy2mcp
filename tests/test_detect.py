@@ -141,6 +141,7 @@ def test_github_profile_page_is_not_a_repo():
         ("sqlite:///tmp/x.db", "db", "sqlite"),
         ("/var/data/app.sqlite", "db", "sqlite"),
         ("db2://u:p@h:50000/x", "db", "db2"),
+        ("hana://u:p@h:30015", "db", "hana"),
         ("mongodb+srv://u:p@cluster/x", "mongodb", None),
     ],
 )
@@ -159,7 +160,7 @@ def test_unrecognised_env_value_asks_for_the_dialect():
         detect.detect("LEGACY_DSN", environ={"LEGACY_DSN": "host=h dbname=x"})
 
 
-@pytest.mark.parametrize("raw", ["postgres://u:pw@h/db", "mongodb://u:pw@h", "amqp://guest:guest@h"])
+@pytest.mark.parametrize("raw", ["postgres://u:pw@h/db", "mongodb://u:pw@h", "amqp://guest:guest@h", "hana://u:pw@h:30015"])
 def test_raw_connection_string_on_the_command_line_is_refused(raw):
     with pytest.raises(detect.DetectError, match="environment variable"):
         detect.detect(raw, environ={})

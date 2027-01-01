@@ -43,6 +43,7 @@ _SQL_TYPE_MAP: dict[str, tuple[str, str | None]] = {
     "float4": ("number", None),
     "float8": ("number", None),
     "smallfloat": ("number", None),
+    "smalldecimal": ("number", None),
     "double precision": ("number", None),
     "double": ("number", None),
     "binary_float": ("number", None),
@@ -81,6 +82,7 @@ _SQL_TYPE_MAP: dict[str, tuple[str, str | None]] = {
     "timestamp_ntz": ("string", "date-time"),
     "timestamp_ltz": ("string", "date-time"),
     "timestamp_tz": ("string", "date-time"),
+    "seconddate": ("string", "date-time"),
     # misc
     "uuid": ("string", "uuid"),
     "uniqueidentifier": ("string", "uuid"),

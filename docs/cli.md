@@ -98,7 +98,7 @@ For the ERP products, see [Connect Business Central / NAV and Finance & Operatio
 For HCL Domino, see [Connect HCL Notes / Domino](connecting/domino.md) for a fixture-tested Domino REST API allowlist, the parameters that make a read write, and a live-server checklist.
 
 A live database has a flag of its own (no menu entry): `--db-dialect`
-(`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, `informix`, or `snowflake`) with `--db-dsn-env`, the environment
+(`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, `informix`, `snowflake`, or `hana`) with `--db-dsn-env`, the environment
 variable that holds the DSN -- see
 [A live database](#a-live-database---db-dialect) below.
 

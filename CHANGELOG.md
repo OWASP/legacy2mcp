@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **SAP HANA database dialect** (#91): `dialect: hana` connects the database
+  adapter through `hdbcli` (`pip install "legacy2mcp[db-hana]"`), and
+  `init --db-dialect hana` writes a select-only config from the live catalog.
+  `discover --stored-procs` reads HANA procedures, and `init` recognises a
+  `hana://` connection string held in an environment variable. The session is
+  `READ ONLY` unless `allow_write_operations: true`.
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is

@@ -101,6 +101,7 @@ class DbAdapterSettings(BaseModel):
         "sybase",
         "informix",
         "snowflake",
+        "hana",
     ]
     dsn_env: str
     allow_write_operations: bool = False

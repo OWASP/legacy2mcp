@@ -18,6 +18,7 @@ from legacy2mcp.adapters.db.dialects import (
     AccessDialect,
     Db2Dialect,
     FirebirdDialect,
+    HanaDialect,
     InformixDialect,
     MySqlDialect,
     OpenEdgeDialect,
@@ -2044,3 +2045,202 @@ def test_snowflake_skips_strings_identifiers_comments_and_dollar_quotes():
 def test_snowflake_reconnects_after_the_connection_closes_or_its_session_expires(closed, expired, expected):
     conn = SimpleNamespace(is_closed=lambda: closed, expired=expired)
     assert SnowflakeDialect().is_closed(conn) is expected
+
+
+def _hana_conn(*results):
+    queue = [list(r) for r in results]
+    cur = FakeProcCursor([])
+
+    def execute(sql, params):
+        cur.calls.append((sql, params))
+        cur._rows = queue.pop(0)
+
+    cur.execute = execute
+    return SimpleNamespace(cur=cur, cursor=lambda: cur)
+
+
+def _fake_hdbcli(monkeypatch):
+    calls = []
+    autocommit = []
+    statements = []
+
+    def connect(**kwargs):
+        calls.append(kwargs)
+        cur = SimpleNamespace(execute=statements.append)
+        return SimpleNamespace(setautocommit=autocommit.append, cursor=lambda: cur)
+
+    monkeypatch.setitem(sys.modules, "hdbcli", SimpleNamespace(dbapi=SimpleNamespace(connect=connect)))
+    return calls, autocommit, statements
+
+
+def test_hana_translates_repeated_named_params_and_adds_a_limit():
+    conn = FakeConnection()
+    dialect = HanaDialect()
+    sql = dialect.limit_select("SELECT id FROM orders WHERE status = :status OR old = :status", 5)
+
+    rows = dialect.execute_named(conn, sql, {"status": "open"})
+
+    assert conn.cur.calls[0] == (
+        "SELECT id FROM orders WHERE status = ? OR old = ? LIMIT 5",
+        ["open", "open"],
+    )
+    assert rows == [{"id": 1, "status": "open"}]
+    assert conn.committed
+
+
+def test_hana_quotes_and_qualifies_identifiers():
+    dialect = HanaDialect()
+    assert dialect.quote_ident('order "items"') == '"order ""items"""'
+    assert dialect.qualify("ZORDERS", "SALES") == '"SALES"."ZORDERS"'
+
+
+def test_hana_lists_tables_of_the_current_schema_by_default():
+    conn = FakeProcConnection([("ZCUSTOMERS",), ("ZORDERS",)])
+
+    assert HanaDialect().list_tables(conn, None) == ["ZCUSTOMERS", "ZORDERS"]
+    sql, params = conn.cur.calls[0]
+    assert "SYS.TABLES" in sql and "CURRENT_SCHEMA" in sql
+    assert params == (None,)
+
+    HanaDialect().list_tables(conn, "SALES")
+    assert conn.cur.calls[1][1] == ("SALES",)
+
+
+def test_hana_maps_catalog_rows_to_column_info():
+    conn = _hana_conn(
+        [
+            ("ID", "BIGINT", "FALSE", None, "BY DEFAULT AS IDENTITY"),
+            ("STATUS", "NVARCHAR", "FALSE", "open", None),
+            ("NOTE", "NCLOB", "TRUE", None, None),
+        ],
+        [("ID",)],
+    )
+
+    columns = HanaDialect().introspect_columns(conn, "ZORDERS", "SALES")
+
+    (columns_sql, columns_params), (key_sql, key_params) = conn.cur.calls
+    assert "SYS.TABLE_COLUMNS" in columns_sql and "SYS.VIEW_COLUMNS" in columns_sql
+    assert "SYS.CONSTRAINTS" in key_sql and "IS_PRIMARY_KEY" in key_sql
+    assert columns_params == key_params == ("SALES", "ZORDERS")
+    assert [(c.name, c.sql_type, c.nullable, c.has_default, c.primary_key) for c in columns] == [
+        ("ID", "BIGINT", False, True, True),
+        ("STATUS", "NVARCHAR", False, True, False),
+        ("NOTE", "NCLOB", True, False, False),
+    ]
+
+
+def test_hana_groups_procedure_rows_and_keeps_those_without_parameters():
+    conn = FakeProcConnection(
+        [
+            ("APPLY_DISCOUNT", "PROCEDURE", "ORDER_ID", "INTEGER", "IN"),
+            ("APPLY_DISCOUNT", "PROCEDURE", "NEW_TOTAL", "DECIMAL", "OUT"),
+            ("PING", "PROCEDURE", None, None, None),
+        ]
+    )
+
+    procs = {p.name: p for p in HanaDialect().introspect_stored_procedures(conn, None)}
+
+    sql, params = conn.cur.calls[0]
+    assert "SYS.PROCEDURES" in sql and "SYS.PROCEDURE_PARAMETERS" in sql
+    assert params == (None,)
+    assert [(p.name, p.mode) for p in procs["APPLY_DISCOUNT"].params] == [
+        ("ORDER_ID", "IN"),
+        ("NEW_TOTAL", "OUT"),
+    ]
+    assert procs["PING"].params == []
+
+
+def test_hana_reads_lobs_before_commit_and_hex_encodes_binary():
+    events = []
+
+    class Lob:
+        def read(self):
+            events.append("read")
+            return "long text"
+
+    conn = FakeConnection()
+    conn.cur.description = [("NOTE",), ("GUID",)]
+    conn.cur.fetchall = lambda: [(Lob(), memoryview(b"\x00\xff"))]
+    conn.commit = lambda: events.append("commit")
+
+    rows = HanaDialect().execute_named(conn, "SELECT NOTE, GUID FROM t", {})
+
+    assert rows == [{"NOTE": "long text", "GUID": "00ff"}]
+    assert events == ["read", "commit"]
+
+
+def test_hana_connect_turns_the_url_into_driver_arguments(monkeypatch):
+    calls, autocommit, statements = _fake_hdbcli(monkeypatch)
+
+    HanaDialect().connect("hana://app:p%40ss@hana.internal:443?encrypt=true", 7.5)
+
+    assert calls == [
+        {
+            "address": "hana.internal",
+            "port": 443,
+            "user": "app",
+            "password": "p@ss",
+            "encrypt": "true",
+            "connectTimeout": 7500,
+            "communicationTimeout": 7500,
+        }
+    ]
+    assert autocommit == [False]
+    assert statements == ["SET TRANSACTION READ ONLY"]
+
+
+def test_hana_leaves_the_session_writable_when_writes_are_allowed(monkeypatch):
+    _, _, statements = _fake_hdbcli(monkeypatch)
+
+    HanaDialect(allow_writes=True).connect("hana://app:pw@db:30015", 5)
+
+    assert statements == []
+
+
+@pytest.mark.parametrize(
+    "dsn",
+    [
+        "postgresql://app:s3cret@db:30015",
+        "hana://app:s3cret@db",
+        "hana://app:s3cret@db:abc",
+        "hana://db:30015",
+        "hana://app:s3cret@db:30015?bogus=1",
+    ],
+)
+def test_hana_rejects_a_bad_dsn_without_quoting_the_password(monkeypatch, dsn):
+    _fake_hdbcli(monkeypatch)
+
+    with pytest.raises(ValueError) as error:
+        HanaDialect().connect(dsn, 5)
+
+    assert "s3cret" not in str(error.value)
+
+
+def test_hana_driver_is_imported_only_when_connect_is_called(monkeypatch):
+    monkeypatch.setitem(sys.modules, "hdbcli", None)
+
+    dialect = build_dialect("hana")
+    assert isinstance(dialect, HanaDialect)
+    with pytest.raises(ImportError):
+        dialect.connect("hana://app:pw@db:30015", 5)
+
+
+def test_hana_config_accepts_tables_and_rejects_procedures():
+    from legacy2mcp.config import DbAdapterSettings
+
+    assert DbAdapterSettings(dialect="hana", dsn_env="X", tables=[{"name": "ZORDERS"}]).dialect == "hana"
+    with pytest.raises(ValueError, match="procedures"):
+        DbAdapterSettings(dialect="hana", dsn_env="X", procedures=[{"name": "PING"}])
+
+
+def test_hana_type_names_map_to_json_schema_types():
+    from legacy2mcp.schema.sql_to_jsonschema import sql_type_to_jsonschema
+
+    assert sql_type_to_jsonschema("SMALLDECIMAL") == {"type": "number"}
+    assert sql_type_to_jsonschema("SECONDDATE") == {"type": "string", "format": "date-time"}
+    assert sql_type_to_jsonschema("NVARCHAR") == {"type": "string"}
+
+
+def test_hana_reports_a_dropped_connection_as_closed():
+    assert HanaDialect().is_closed(SimpleNamespace(isconnected=lambda: False))
+    assert not HanaDialect().is_closed(SimpleNamespace(isconnected=lambda: True))
