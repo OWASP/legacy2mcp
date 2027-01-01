@@ -143,35 +143,35 @@ never raise it. The table is checked against `analysis/risk/rules.py` by
 `tests/test_analysis_risk_table.py`, so a rule change that misses the docs
 fails the test.
 
-| Kind | Op | Risk | Rule | Rule |
-| --- | --- | --- | --- | --- |
-| `db` | `read` | read-only | reads never add risk | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, dynamic SQL (`EXECUTE IMMEDIATE`, `EXEC (@sql)`, `sp_executesql`), unresolved PL/SQL and procedures whose source isn't in the scanned code |
-| `db` | `write` | low-risk write | writes the target rows, or moves a sequence (`NEXT VALUE FOR`, `NEXTVAL`, `setval`, `GEN_ID`); a delete verb (`DELETE`, `DROP`, `TRUNCATE`, `destroy`, `deleteMany`, ...) is high-risk | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, dynamic SQL (`EXECUTE IMMEDIATE`, `EXEC (@sql)`, `sp_executesql`), unresolved PL/SQL and procedures whose source isn't in the scanned code |
-| `db` | `unknown` | low-risk write | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, dynamic SQL (`EXECUTE IMMEDIATE`, `EXEC (@sql)`, `sp_executesql`), unresolved PL/SQL and procedures whose source isn't in the scanned code | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, dynamic SQL (`EXECUTE IMMEDIATE`, `EXEC (@sql)`, `sp_executesql`), unresolved PL/SQL and procedures whose source isn't in the scanned code |
-| `http_out` | `read` | read-only | reads never add risk | an outbound call whose method couldn't be read |
-| `http_out` | `write` | high-risk write | sends data to an external service; a relative path starting with a single `/` (the app's own API) is low-risk, while `//host/path` is an external URL | an outbound call whose method couldn't be read |
-| `http_out` | `unknown` | low-risk write | an outbound call whose method couldn't be read | an outbound call whose method couldn't be read |
-| `email` | `read` | read-only | reads never add risk | sends email outside the system |
-| `email` | `write` | high-risk write | sends email outside the system | sends email outside the system |
-| `email` | `unknown` | high-risk write | sends email outside the system | sends email outside the system |
-| `payment` | `read` | read-only | reads never add risk | moves money through the payment provider |
-| `payment` | `write` | high-risk write | moves money through the payment provider | moves money through the payment provider |
-| `payment` | `unknown` | high-risk write | moves money through the payment provider | moves money through the payment provider |
-| `queue` | `read` | read-only | reads never add risk | enqueues background work |
-| `queue` | `write` | low-risk write | enqueues background work | enqueues background work |
-| `queue` | `unknown` | low-risk write | enqueues background work | enqueues background work |
-| `file` | `read` | read-only | reads never add risk | writes or deletes local files |
-| `file` | `write` | low-risk write | writes or deletes local files | writes or deletes local files |
-| `file` | `unknown` | low-risk write | writes or deletes local files | writes or deletes local files |
-| `auth` | `read` | read-only | reads never add risk | changes credentials or issues tokens |
-| `auth` | `write` | high-risk write | changes credentials or issues tokens | changes credentials or issues tokens |
-| `auth` | `unknown` | high-risk write | changes credentials or issues tokens | changes credentials or issues tokens |
-| `process` | `read` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
-| `process` | `write` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
-| `process` | `unknown` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
-| `unresolved` | `read` | read-only | never recorded: an unresolved call is always `unknown` | a call, include or unparsed code whose effects aren't known (PHP only) |
-| `unresolved` | `write` | low-risk write | never recorded: an unresolved call is always `unknown` | a call, include or unparsed code whose effects aren't known (PHP only) |
-| `unresolved` | `unknown` | low-risk write | a call, include or unparsed code whose effects aren't known (PHP and VB6/VBA only) | a call, include or unparsed code whose effects aren't known (PHP only) |
+| Kind | Op | Risk | Rule |
+| --- | --- | --- | --- |
+| `db` | `read` | read-only | reads never add risk |
+| `db` | `write` | low-risk write | writes the target rows, or moves a sequence (`NEXT VALUE FOR`, `NEXTVAL`, `setval`, `GEN_ID`); a delete verb (`DELETE`, `DROP`, `TRUNCATE`, `destroy`, `deleteMany`, ...) is high-risk |
+| `db` | `unknown` | low-risk write | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, dynamic SQL (`EXECUTE IMMEDIATE`, `EXEC (@sql)`, `sp_executesql`), unresolved PL/SQL and procedures whose source isn't in the scanned code |
+| `http_out` | `read` | read-only | reads never add risk |
+| `http_out` | `write` | high-risk write | sends data to an external service; a relative path starting with a single `/` (the app's own API) is low-risk, while `//host/path` is an external URL |
+| `http_out` | `unknown` | low-risk write | an outbound call whose method couldn't be read |
+| `email` | `read` | read-only | reads never add risk |
+| `email` | `write` | high-risk write | sends email outside the system |
+| `email` | `unknown` | high-risk write | sends email outside the system |
+| `payment` | `read` | read-only | reads never add risk |
+| `payment` | `write` | high-risk write | moves money through the payment provider |
+| `payment` | `unknown` | high-risk write | moves money through the payment provider |
+| `queue` | `read` | read-only | reads never add risk |
+| `queue` | `write` | low-risk write | enqueues background work |
+| `queue` | `unknown` | low-risk write | enqueues background work |
+| `file` | `read` | read-only | reads never add risk |
+| `file` | `write` | low-risk write | writes or deletes local files |
+| `file` | `unknown` | low-risk write | writes or deletes local files |
+| `auth` | `read` | read-only | reads never add risk |
+| `auth` | `write` | high-risk write | changes credentials or issues tokens |
+| `auth` | `unknown` | high-risk write | changes credentials or issues tokens |
+| `process` | `read` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `process` | `write` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `process` | `unknown` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
+| `unresolved` | `read` | read-only | never recorded: an unresolved call is always `unknown` |
+| `unresolved` | `write` | low-risk write | never recorded: an unresolved call is always `unknown` |
+| `unresolved` | `unknown` | low-risk write | a call, include or unparsed code whose effects aren't known (PHP and VB6/VBA only) |
 
 **Running another program** is a `process` effect in every analyzer: Python
 `subprocess`, `os.system`/`os.popen`/`os.exec*`/`os.spawn*` and asyncio
@@ -228,15 +228,15 @@ legacy2mcp analyze ./my-app --ai-dry-run    # writes ai-payload.json, sends noth
 legacy2mcp analyze ./my-app                 # preview, confirm, send
 ```
 
-| Flag | Meaning | Meaning |
-| --- | --- | --- | --- |
-| `--provider anthropic\ | openai` | default: whichever key is set (`anthropic` also works with an `ant auth login` profile when named explicitly) | default: whichever key is set (`anthropic` also works with an `ant auth login` profile when named explicitly) |
-| `--model` | default `claude-opus-5-5` (Anthropic) / `gpt-4o-mini` (OpenAI) | default `claude-opus-5-5` (Anthropic) / `gpt-4o-mini` (OpenAI) |
-| `--max-tokens-budget N` | hard cap on input+output tokens (default 200,000; 0 = none); requests that would exceed it are skipped. Tokens billed by failed requests (refusal, truncation, bad JSON) count too | hard cap on input+output tokens (default 200,000; 0 = none); requests that would exceed it are skipped. Tokens billed by failed requests (refusal, truncation, bad JSON) count too |
-| `--ai-snippets` | also send up to 40 lines of each handler's source (redacted). Default: structure only | also send up to 40 lines of each handler's source (redacted). Default: structure only |
-| `--ai-dry-run` | write the payloads to `<out>/ai-payload.json` and stop (the orchestration request is shown with rule-based flow names; when sent, it carries the AI names from the earlier requests instead) | write the payloads to `<out>/ai-payload.json` and stop (the orchestration request is shown with rule-based flow names; when sent, it carries the AI names from the earlier requests instead) |
-| `--yes` | don't ask before sending (non-interactive runs without it stay offline) | don't ask before sending (non-interactive runs without it stay offline) |
-| `--api-key-env`, `--base-url` | custom key variable; OpenAI-compatible gateway | custom key variable; OpenAI-compatible gateway |
+| Flag | Meaning |
+|---|---|---|
+| `--provider anthropic\|openai` | default: whichever key is set (`anthropic` also works with an `ant auth login` profile when named explicitly) |
+| `--model` | default `claude-opus-5-5` (Anthropic) / `gpt-4o-mini` (OpenAI) |
+| `--max-tokens-budget N` | hard cap on input+output tokens (default 200,000; 0 = none); requests that would exceed it are skipped. Tokens billed by failed requests (refusal, truncation, bad JSON) count too |
+| `--ai-snippets` | also send up to 40 lines of each handler's source (redacted). Default: structure only |
+| `--ai-dry-run` | write the payloads to `<out>/ai-payload.json` and stop (the orchestration request is shown with rule-based flow names; when sent, it carries the AI names from the earlier requests instead) |
+| `--yes` | don't ask before sending (non-interactive runs without it stay offline) |
+| `--api-key-env`, `--base-url` | custom key variable; OpenAI-compatible gateway |
 
 Guarantees:
 - **You see it first.** A preview shows the request count, estimated tokens and
