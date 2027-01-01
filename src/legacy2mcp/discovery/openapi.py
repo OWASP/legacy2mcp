@@ -202,6 +202,14 @@ def _json_media(content: Any) -> dict:
     return {}
 
 
+def _without_parameter_names(schema: dict, parameters: list) -> dict:
+    """`schema` without the properties a path or query parameter already
+    takes: the REST adapter maps each argument name to a single location."""
+    taken = {p["name"] for p in parameters if p.get("in") in {"path", "query"}}
+    properties = schema.get("properties") or {}
+    return {**schema, "properties": {k: v for k, v in properties.items() if k not in taken}}
+
+
 def _json_body_schema(spec: dict, operation: dict, parameters: list) -> dict:
     """The operation's JSON request body schema. `requestBody` itself may be
     a local `$ref` to a shared `#/components/requestBodies/...` entry rather
@@ -214,15 +222,11 @@ def _json_body_schema(spec: dict, operation: dict, parameters: list) -> dict:
         body = next((p for p in parameters if p.get("in") == "body"), None)
         if not body:
             return {}
-        schema = _parameter_schema(spec, body)
-        # The REST adapter maps each argument name to a single location.
-        taken = {p["name"] for p in parameters if p.get("in") in {"path", "query"}}
-        properties = schema.get("properties") or {}
-        return {**schema, "properties": {k: v for k, v in properties.items() if k not in taken}}
+        return _without_parameter_names(_parameter_schema(spec, body), parameters)
 
     request_body = _resolve_ref(spec, operation.get("requestBody"))
     raw_schema = _json_media(request_body.get("content")).get("schema", {})
-    return _resolve_schema(spec, raw_schema)
+    return _without_parameter_names(_resolve_schema(spec, raw_schema), parameters)
 
 
 def _required_names(schema: dict) -> set[str]:

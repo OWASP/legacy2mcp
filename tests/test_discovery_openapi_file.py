@@ -157,6 +157,98 @@ def test_swagger2_body_does_not_replace_path_or_query_inputs():
     assert [(f.name, f.location) for f in fields] == [("id", "path"), ("version", "query"), ("rush", "body")]
 
 
+def test_openapi3_body_does_not_replace_path_or_query_inputs(monkeypatch):
+    import asyncio
+
+    import requests
+
+    from legacy2mcp.adapters.rest.adapter import RestAdapter
+    from legacy2mcp.config import RestAdapterSettings
+    from legacy2mcp.discovery.openapi import _routes_from_spec
+
+    spec = {
+        "openapi": "3.0.3",
+        "paths": {
+            "/orders/{id}": {
+                "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                "put": {
+                    "operationId": "updateOrder",
+                    "parameters": [
+                        {"name": "version", "in": "query", "schema": {"type": "string"}},
+                        {"name": "x-trace", "in": "header", "schema": {"type": "string"}},
+                    ],
+                    "requestBody": {"$ref": "#/components/requestBodies/OrderBody"},
+                },
+            }
+        },
+        "components": {
+            "requestBodies": {
+                "OrderBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "allOf": [
+                                    {
+                                        "type": "object",
+                                        "required": ["id", "rush"],
+                                        "properties": {
+                                            "id": {"type": "string"},
+                                            "version": {"type": "integer"},
+                                        },
+                                    },
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "x-trace": {"type": "string"},
+                                            "rush": {"type": "boolean"},
+                                        },
+                                    },
+                                ]
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    }
+
+    expected = [
+        ("id", "path", "integer", True),
+        ("version", "query", "string", False),
+        ("x-trace", "body", "string", False),
+        ("rush", "body", "boolean", True),
+    ]
+    routes = _routes_from_spec(spec)
+    assert [(p.name, p.location, p.type, p.required) for p in routes[0].params] == expected
+
+    fields = contract_from_spec(spec, "openapi.json").operations[0].fields
+    assert [(f.name, f.location, f.type, f.required) for f in fields] == expected
+
+    config, _ = build_config_from_contract(contract_from_spec(spec, "openapi.json"))
+    config["adapters"][0]["config"]["allow_write_operations"] = True
+    validated = Legacy2McpConfig.model_validate(config)
+    adapter = RestAdapter("api", RestAdapterSettings.model_validate(validated.adapters[0].config))
+    tool = adapter.discover_tools()[0]
+    assert tool.input_schema["required"] == ["id", "rush"]
+    assert tool.input_schema["properties"]["id"] == {"type": "integer"}
+    assert tool.input_schema["properties"]["version"] == {"type": "string"}
+    assert tool.input_schema["properties"]["x-trace"] == {"type": "string"}
+
+    sent = []
+
+    def fake_request(method, url, **kwargs):
+        sent.append((method, url, kwargs["params"], kwargs["json"]))
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b""
+        return response
+
+    monkeypatch.setattr(requests, "request", fake_request)
+    asyncio.run(adapter.invoke(tool.name, {"id": 42, "version": "3", "rush": True}))
+    [(method, url, params, body)] = sent
+    assert (method, url.endswith("/orders/42"), params, body) == ("PUT", True, {"version": "3"}, {"rush": True})
+
+
 _SWAGGER2_SPEC = {
     "swagger": "2.0",
     "paths": {
