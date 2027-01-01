@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Notion adapter (`type: notion`), read-only** (#628): exposes allowlisted Notion
+  pages and databases as `<id>_search`, `<id>_read_page`, and per-data-source
+  `<id>_<db_slug>[_<ds_slug>]_query` tools using plain `requests` and pinned
+  `Notion-Version: 2026-12-01`. Enforces two-layer allowlisting (UI sharing
+  plus cached parent-chain checks), closed filter schemas with live enums,
+  `filter_properties`, `start_cursor` paging, `max_results`/`max_chars` caps,
+  and `429`/`529` `Retry-After` backoff. See
+  [docs/adapters/notion.md](docs/adapters/notion.md).
+
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is

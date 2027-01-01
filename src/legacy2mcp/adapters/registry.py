@@ -31,6 +31,7 @@ from legacy2mcp.adapters.ldap.adapter import LdapAdapter
 from legacy2mcp.adapters.mastodon.adapter import MastodonAdapter
 from legacy2mcp.adapters.mongodb.adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt.adapter import MqttAdapter
+from legacy2mcp.adapters.notion.adapter import NotionAdapter
 from legacy2mcp.adapters.oncrpc.adapter import OncRpcAdapter
 from legacy2mcp.adapters.opcua.adapter import OpcUaAdapter
 from legacy2mcp.adapters.pdf.adapter import PdfAdapter
@@ -70,6 +71,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "mastodon": MastodonAdapter,
     "mongodb": MongoAdapter,
     "mqtt": MqttAdapter,
+    "notion": NotionAdapter,
     "oncrpc": OncRpcAdapter,
     "opcua": OpcUaAdapter,
     "pdf": PdfAdapter,

@@ -1,0 +1,20 @@
+# A read-only MCP server over explicitly allowlisted Notion pages and databases.
+# Replace the placeholder UUIDs and export NOTION_TOKEN, then run:
+# legacy2mcp inspect --config examples/notion/config.template.yaml
+server:
+  name: notion-demo
+
+adapters:
+  - id: wiki
+    type: notion
+    config:
+      token_env: NOTION_TOKEN
+      pages:
+        - "00000000-0000-0000-0000-000000000001"
+      databases:
+        - "00000000-0000-0000-0000-000000000002"
+      max_results: 50
+      max_chars: 20000
+      notion_version: "2026-12-01"
+      timeout_seconds: 30
+

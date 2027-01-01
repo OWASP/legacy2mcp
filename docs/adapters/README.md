@@ -25,6 +25,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | Message queues (RabbitMQ, IBM MQ, Kafka, SQS, MSMQ) | `queue` | [queue.md](queue.md) |
 | MongoDB | `mongodb` | [mongodb.md](mongodb.md) |
 | MQTT | `mqtt` | [mqtt.md](mqtt.md) |
+| Notion | `notion` | [notion.md](notion.md) |
 | ONC RPC (Sun RPC) | `oncrpc` | [oncrpc.md](oncrpc.md) |
 | OPC UA | `opcua` | [opcua.md](opcua.md) |
 | Redis | `redis` | [redis.md](redis.md) |

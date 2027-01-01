@@ -143,6 +143,7 @@ from legacy2mcp.adapters.mqtt.settings import (
     MqttTopicSettings,
     _mqtt_topic_problem,
 )
+from legacy2mcp.adapters.notion.settings import NotionAdapterSettings
 from legacy2mcp.adapters.oncrpc.settings import (
     OncRpcAdapterSettings,
     OncRpcProcedureSettings,
@@ -369,6 +370,7 @@ class AdapterConfig(BaseModel):
         "mastodon",
         "ims",
         "ibmi",
+        "notion",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -518,6 +520,11 @@ class AdapterConfig(BaseModel):
         if self.type != "mastodon":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mastodon'.")
         return MastodonAdapterSettings.model_validate(self.config)
+    
+    def notion_settings(self) -> NotionAdapterSettings:
+        if self.type != "notion":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'notion'.")
+        return NotionAdapterSettings.model_validate(self.config)
 
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":
