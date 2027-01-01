@@ -28,7 +28,8 @@ def test_dbt_init(project, capsys):
     assert "analytics_select_fct_orders" in stderr
     assert "analytics_select_users" in stderr
     assert "PRIVATE_SECRET" not in out.read_text()
-    assert "Excluded raw" in out.read_text()
+    assert "analytics_select_raw" not in stderr
+    assert "    # - name: raw" in out.read_text()
     assert out.with_suffix(".html").exists()
     load_config(str(out))
     db = yaml.safe_load(out.read_text())["adapters"][0]["config"]
@@ -108,3 +109,37 @@ def test_catalog_preserves_physical_column_spelling(project):
     cli.main(["init", str(project), "--out", str(out)])
     orders = yaml.safe_load(out.read_text())["adapters"][0]["config"]["tables"][0]
     assert orders["columns"] == {"ID": "Order key", "amount": "Net USD"}
+
+def test_staging_entry_can_be_enabled_after_review(project):
+    manifest = project / "target/manifest.json"
+    data = json.loads(manifest.read_text())
+    raw = data["nodes"]["model.analytics.raw"]
+    raw["schema"] = "staging"
+    raw["description"] = "Raw rows\n- name: accidental"
+    manifest.write_text(json.dumps(data))
+    out = project / "config.yaml"
+    cli.main(["init", str(project), "--out", str(out)])
+    text = out.read_text()
+    assert len(yaml.safe_load(text)["adapters"][0]["config"]["tables"]) == 2
+
+    start = text.index("    # - name: raw")
+    out.write_text(text[:start] + text[start:].replace("    # ", "    "))
+    load_config(str(out))
+    _, _, staging = yaml.safe_load(out.read_text())["adapters"][0]["config"]["tables"]
+    assert staging == {
+        "name": "raw",
+        "schema": "staging",
+        "description": raw["description"],
+        "columns": {"secret": ""},
+        "operations": ["select"],
+    }
+
+def test_staging_without_columns_has_no_template(project):
+    manifest = project / "target/manifest.json"
+    data = json.loads(manifest.read_text())
+    del data["nodes"]["model.analytics.raw"]["columns"]
+    manifest.write_text(json.dumps(data))
+    out = project / "config.yaml"
+    cli.main(["init", str(project), "--out", str(out)])
+    assert "Skipped raw" in out.read_text()
+    assert "- name: raw" not in out.read_text()

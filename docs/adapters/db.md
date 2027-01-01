@@ -18,6 +18,8 @@ manifest and leaves a TODO for the DSN environment variable. It never loads
 Review the generated tables before running the server. Models in `marts`
 and models with public access get select tools. Ephemeral models and models
 without known columns are skipped. Each table uses its dbt alias and schema.
+The YAML leaves other models under `staging` commented out. To enable one,
+review its allowed columns and remove the `# ` prefix from each line of its entry.
 A column list such as `columns: [id, amount]` can also be written as a mapping
 to document the allowed columns. For example, `columns: {id: Order key, amount: Net USD}`
 adds the notes to the tool description and output schema. The adapter gets

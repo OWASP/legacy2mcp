@@ -1236,10 +1236,10 @@ def _cmd_init(args: argparse.Namespace) -> None:
             config, todos = classify.build_config(ScanResult(db=finding))
 
         elif kind == "dbt":
-            from legacy2mcp.discovery.dbt import build_config
+            from legacy2mcp.discovery.dbt import build_config, staging_comments
 
             source_label = value
-            config, todos = build_config(Path(value))
+            config, todos, staging = build_config(Path(value))
             adapter = config["adapters"][0]
             for table in adapter["config"]["tables"]:
                 print(f"  {adapter['id']}_select_{table['name']}", file=sys.stderr)
@@ -1340,6 +1340,8 @@ def _cmd_init(args: argparse.Namespace) -> None:
                 print(f"warning: {policy_warning}", file=sys.stderr)
 
         text = generate.render_yaml(config, source_label, todos)
+        if kind == "dbt":
+            text += staging_comments(staging)
         out_path = generate.write_config(args.out, text)
 
         html_path = None

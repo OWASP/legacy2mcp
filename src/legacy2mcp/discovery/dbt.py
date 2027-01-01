@@ -5,6 +5,8 @@ import re
 from pathlib import Path
 from typing import get_args
 
+import yaml
+
 from legacy2mcp.adapters.db.settings import DbAdapterSettings
 from legacy2mcp.discovery.contract import ContractError
 
@@ -40,14 +42,14 @@ def _columns(model: dict, catalog_node: dict) -> dict[str, str]:
     return columns
 
 
-def build_config(project: Path) -> tuple[dict, list[str]]:
+def build_config(project: Path) -> tuple[dict, list[str], list[dict]]:
     try:
         return _build_config(project)
     except (AttributeError, KeyError, TypeError) as exc:
         raise ContractError("Invalid dbt model metadata. Regenerate target artifacts with dbt docs generate.") from exc
 
 
-def _build_config(project: Path) -> tuple[dict, list[str]]:
+def _build_config(project: Path) -> tuple[dict, list[str], list[dict]]:
     target = project / "target"
     manifest = _artifact(target / "manifest.json")
     metadata = manifest.get("metadata") or {}
@@ -66,29 +68,35 @@ def _build_config(project: Path) -> tuple[dict, list[str]]:
     env = adapter_id.upper() + "_DSN"
     todos = [f"Set {env} to the connection string for the database containing these models."]
     tables = []
+    staging = []
     seen = set()
     for uid, node in manifest["nodes"].items():
         if node.get("resource_type") != "model" or node.get("config", {}).get("materialized") == "ephemeral":
             continue
         relation = node.get("alias") or node["name"]
         path = Path(node.get("original_file_path") or "")
-        if "marts" not in path.parts and node.get("access") != "public":
+        selected = "marts" in path.parts or node.get("access") == "public"
+        if not selected and "staging" not in path.parts:
             todos.append(f"Excluded {relation} outside marts. Review before adding it to tables.")
             continue
         columns = _columns(node, catalog.get(uid, {}))
         if not columns:
             todos.append(f"Skipped {relation} without columns. Run dbt docs generate and retry.")
             continue
-        if relation in seen:
-            raise ContractError(f"Duplicate dbt table '{relation}' would generate conflicting tool names.")
-        seen.add(relation)
-        tables.append({
+        table = {
             "name": relation,
             "schema": node.get("schema"),
             "description": node.get("description") or "",
             "columns": columns,
             "operations": ["select"],
-        })
+        }
+        if not selected:
+            staging.append(table)
+            continue
+        if relation in seen:
+            raise ContractError(f"Duplicate dbt table '{relation}' would generate conflicting tool names.")
+        seen.add(relation)
+        tables.append(table)
     if not tables:
         raise ContractError("No marts or public models with columns. Run dbt docs generate and check the manifest.")
     settings = {"dialect": dialect, "dsn_env": env, "tables": tables}
@@ -99,4 +107,15 @@ def _build_config(project: Path) -> tuple[dict, list[str]]:
     return {
         "server": {"name": "legacy-mcp"},
         "adapters": [{"id": adapter_id, "type": "db", "config": settings}],
-    }, todos
+    }, todos, staging
+
+
+def staging_comments(tables: list[dict]) -> str:
+    """The dbt config ends with the DB tables list. Keep every continuation line disabled."""
+    if not tables:
+        return ""
+    lines = ["    # Staging models: review the columns before uncommenting individual entries."]
+    for table in tables:
+        entry = yaml.safe_dump([table], sort_keys=False).rstrip()
+        lines.extend("    # " + line for line in entry.split("\n"))
+    return "\n".join(lines) + "\n"
