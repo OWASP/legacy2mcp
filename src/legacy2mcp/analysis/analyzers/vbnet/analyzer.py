@@ -1643,7 +1643,7 @@ class _Parser:
         name, after = self.tokens[i + 1], self.tokens[i + 2:i + 3]
         named = name.kind == "word" and (name.escaped or name.value.lower() not in _CONTROL_WORDS - {"new"})
         if named and after and after[0].value in _OPEN_PARENS:  # `Sub Name(` is never a lambda
-            return not (_is_word(self.tokens[i - 1], "exit") or _is_word(self.tokens[i - 1], "end"))
+            return True
         first = i
         while self.tokens[first - 1].kind == "word" and self.tokens[first - 1].value.lower() in _MODIFIERS:
             first -= 1
@@ -1651,12 +1651,12 @@ class _Parser:
 
     def _is_block_word(self, i: int) -> bool:
         """Whether the word at `i` is the keyword `Sub`, `Function` or `Operator`, not a
-        name (`[Sub]`, `sheet.Function`)."""
+        name (`[Sub]`, `sheet.Function`) or part of `Exit Sub` or `End Sub`."""
         tok = self.tokens[i]
         if tok.kind != "word" or tok.escaped or tok.value.lower() not in {"sub", "function", "operator"}:
             return False
         before = self.tokens[i - 1]
-        return not (before.kind == "op" and before.value in {".", "!"})
+        return before.value.lower() not in ({".", "!"} if before.kind == "op" else {"exit", "end"})
 
     def _opens_lambda_block(self, i: int) -> bool:
         """Whether the keyword at `i` starts a lambda with its own `End Sub`/`End Function`.

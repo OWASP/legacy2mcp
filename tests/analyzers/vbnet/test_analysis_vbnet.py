@@ -474,6 +474,7 @@ End Class
         "Dim macro = <m>f = Function(a)\nReturn a End Function</m>.Value",
         "Dim text = <p>Put End Function here (last line)</p>",
         "Dim text = <p>Put Exit Function here (last line)</p>",
+        "Dim text = <p>Close it with End Function (required)\n</p>",
         "Dim macro = <m><l>Function Foo()</l>\n<l>End Function</l></m>.Value",
         "Dim macro = <m>Sub Foo End Sub</m>.Value",
         "Send(<p>\uff08a</p>.ToString())",
