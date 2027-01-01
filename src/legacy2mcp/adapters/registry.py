@@ -8,6 +8,7 @@ method, and add one line here.
 from __future__ import annotations
 
 from legacy2mcp.adapters.base import BaseAdapter
+from legacy2mcp.adapters.bluesky.adapter import BlueskyAdapter
 from legacy2mcp.adapters.cassandra.adapter import CassandraAdapter
 from legacy2mcp.adapters.com.adapter import ComAdapter
 from legacy2mcp.adapters.corba.adapter import CorbaAdapter
@@ -42,6 +43,7 @@ from legacy2mcp.adapters.swift_mt.adapter import SwiftMtAdapter
 from legacy2mcp.adapters.tn3270.adapter import Tn3270Adapter
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
+    "bluesky": BlueskyAdapter,
     "cassandra": CassandraAdapter,
     "corba": CorbaAdapter,
     "com": ComAdapter,

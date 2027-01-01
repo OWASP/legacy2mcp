@@ -1,0 +1,10 @@
+# Public reads only. No credentials required.
+server:
+  name: legacy-mcp
+adapters:
+  - id: bsky
+    type: bluesky
+    config:
+      service: https://public.api.bsky.app
+      max_results: 25  # Includes the root of a thread.
+      timeout_seconds: 10

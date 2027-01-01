@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Read public Bluesky profiles, posts, author feeds and threads from a Bluesky URL with `init`.
+
 ## [0.18.0] - 2027-01-01
 
 ### Added

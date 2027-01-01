@@ -178,6 +178,8 @@ def detect(target: str, fetch: Fetch = http_fetch, environ: dict[str, str] | Non
         return Detection("github_url", target, "it's a git repository URL; it will be cloned and scanned", "Source code repo")
 
     if scheme in {"http", "https"}:
+        if scheme == "https" and urlsplit(target).netloc.lower() in {"bsky.app", "public.api.bsky.app"}:
+            return Detection("bluesky", "https://public.api.bsky.app", "public Bluesky URL", "Bluesky")
         return _google_sheet(target) or _from_url(target, fetch)
 
     if _ENV_NAME.match(target):
