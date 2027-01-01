@@ -7,6 +7,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | Apache Cassandra / ScyllaDB | `cassandra` | [cassandra.md](cassandra.md) |
 | CORBA | `corba` | [corba.md](corba.md) |
 | Databases (SQL) | `db` | [db.md](db.md) |
+| DICOMweb (PACS) | `dicomweb` | [dicomweb.md](dicomweb.md) |
 | EDI (X12 / EDIFACT) | `edi` | [edi.md](edi.md) |
 | Elasticsearch / OpenSearch | `elasticsearch` | [elasticsearch.md](elasticsearch.md) |
 | Google Sheets | `google_sheets` | [google_sheets.md](google_sheets.md) |

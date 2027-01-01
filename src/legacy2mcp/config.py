@@ -51,6 +51,7 @@ from legacy2mcp.adapters.db.settings import (
     DbQuerySettings,
     DbTableSettings,
 )
+from legacy2mcp.adapters.dicomweb.settings import DicomWebAdapterSettings
 from legacy2mcp.adapters.documents.settings import DocumentsAdapterSettings
 from legacy2mcp.adapters.domino.settings import DominoAdapterSettings
 from legacy2mcp.adapters.edi.settings import (
@@ -367,6 +368,7 @@ class AdapterConfig(BaseModel):
         "documents",
         "google_sheets",
         "mastodon",
+        "dicomweb",
         "ims",
         "ibmi",
     ]
@@ -518,6 +520,11 @@ class AdapterConfig(BaseModel):
         if self.type != "mastodon":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mastodon'.")
         return MastodonAdapterSettings.model_validate(self.config)
+
+    def dicomweb_settings(self) -> DicomWebAdapterSettings:
+        if self.type != "dicomweb":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'dicomweb'.")
+        return DicomWebAdapterSettings.model_validate(self.config)
 
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":

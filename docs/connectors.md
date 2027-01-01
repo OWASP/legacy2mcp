@@ -323,7 +323,7 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 |---|---|---|
 | FHIR servers | rest adapter, discovery, guide | ✅ |
 | HL7 v2 | hl7 adapter | ✅ |
-| DICOMweb (PACS) | new adapter, no pixel data | 🧩 [#616](https://github.com/OWASP/legacy2mcp/issues/616) |
+| DICOMweb (PACS) | dicomweb adapter, no pixel data | ✅ |
 | HIPAA X12 837/835/270/271 | edi adapter extension | 🧩 [#617](https://github.com/OWASP/legacy2mcp/issues/617) |
 | Epic and Oracle Health (Cerner) sandboxes | guide | 🧩 [#618](https://github.com/OWASP/legacy2mcp/issues/618) |
 | CMS Blue Button 2.0 | guide | 🧩 [#619](https://github.com/OWASP/legacy2mcp/issues/619) |
@@ -332,7 +332,7 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | ICD-10, LOINC, RxNorm lookups | guide | 🧩 [#622](https://github.com/OWASP/legacy2mcp/issues/622) |
 | VistA (VA, MUMPS RPC broker) | new adapter | 💡 |
 | OpenEMR and OpenMRS | guides | 💡 |
-| Orthanc | DICOMweb adapter (#616) | 💡 |
+| Orthanc | dicomweb adapter (#616) | ✅ |
 | athenahealth | guide | 💡 |
 | CDA documents | new file adapter | 💡 |
 | IHE XDS registries | new adapter | 💡 |

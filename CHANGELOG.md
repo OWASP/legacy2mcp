@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **DICOMweb adapter (`type: dicomweb`)** (#616). Read-only tools over one
+  DICOMweb PACS base URL: search studies, list series and instances (QIDO-RS),
+  and read instance metadata (WADO-RS). `return_tags` is the PHI allowlist;
+  PixelData, InlineBinary and BulkDataURI are always stripped, and STOW-RS
+  uploads and deletes are not implemented. Requests are GET-only and go to the
+  configured base URL with redirects refused, `patient_id` and `accession`
+  are redacted from the audit log, and results are capped per call. A bearer
+  token is optional through `token_env`; `pydicom` is an optional extra for the
+  full tag dictionary. `legacy2mcp init <url>` picks it when a `/dicom-web` or
+  `/dicomweb` URL answers its own `/studies?limit=1` with
+  `application/dicom+json`.
+
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is
