@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from legacy2mcp.analysis.analyzers.vbnet import analyzer as vbnet
 from legacy2mcp.analysis.pipeline import run_analysis
 from legacy2mcp.analysis.risk.rules import is_auth_middleware
@@ -420,6 +422,138 @@ End Class
     assert flow.authenticated is True
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "If done Then Exit Function",
+        "Dim ids = orders.Select(Function(o) o.Id)",
+        "Dim rows = orders.Select(Function(o) New Row With {\n            .Id = o.Id\n        })",
+        "orders.ForEach(Sub(o) Save(o))",
+        "orders.ForEach(Sub(o)\n            If o.Paid Then Exit Sub\n            Save(o)\n        End Sub)",
+        "Dim ids = orders.Select(Function(o) As Integer\n            Return o.Id\n        End Function)",
+        "Dim add = Function(a) Function(b)\n            Return a + b\n        End Function",
+        "Dim add = Function(\n            a, b) a + b",
+        "Dim name = column.Function",
+        "Dim total = sheet.Function(1)",
+        "Dim total = row!Function(1)",
+        "Dim total = [Function](1)",
+        "Dim [function](3) As Integer",
+        "If done Then Exit Function Else Save(1)",
+        "Dim f = Function(o) Rem the id\n            Return o.Id\n        End Function",
+        "Dim f = Function(o) _ ' the id\n            As Integer\n            Return o.Id\n        End Function",
+        "Dim f = Function(o)\u00a0\n            Return o.Id\n        End Function",
+        "Dim f = Function\uff08o\uff09\n            Return o.Id\n        End Function",
+        "Dim f = Function(o) \u2019 the id\n            Return o.Id\n        End Function",
+        "Dim f = Function(o) _\u00a0\n            As Integer\n            Return o.Id\n        End Function",
+        "Dim f = Function(o)\u2028            Return o.Id\n        End Function",
+        "Dim f = Function(o)\u200b\n            Return o.Id\n        End Function",
+        "Dim total = sheet\uff0eFunction(1)",
+        "Dim total = row\uff01Function(1)",
+        "Dim f = Function(o)\n            Return o.Id\uff1a End Function",
+        "Send(<p>We\u2019ve got it</p>.ToString())",
+        'Dim text = "one\u2028two"',
+        "Say(\u201csay \u2018hi\u2019 now\u201d, Function(o)\n            Return o.Id\n        End Function)",
+        "Send(<p>\u201cquoted</p>.ToString())",
+        'Send(<p>\u201c<b class="k">Save</b>\u201d</p>.ToString())',
+        "Dim f = Function(o) _\u200b\n            As Integer\n            Return o.Id\n        End Function",
+        "Dim f = Function(o) _\u2028            As Integer\n            Return o.Id\n        End Function",
+        "Dim a = 1 Rem note\u2028        If done Then Exit Function",
+        "Dim total = (1)Rem was Function(o)",
+        "Dim add = Function(a) [as] + a",
+        "Dim rate = 1.5! Rem was Function(o)",
+        "Find(operator:=1)",
+        'Dim filter = <condition attribute="id" operator="eq"/>',
+        "Dim css = <style>\n            h1 { font-size: 1rem; }\n        </style>",
+        "Dim text = <p>End Function</p>",
+        "Dim macro = <m><![CDATA[\nFunction Foo()\n  If done Then Exit Function\nEnd Function\n]]></m>.Value",
+        "Dim macro = <m>\nPrivate Sub Foo(a)\nEnd Sub\nSub Bar\nEnd Sub\n</m>.Value",
+        "Dim macro = <m><![CDATA[Function Foo()\nEnd Function]]></m>.Value",
+        "Dim macro = <m>Example Function Foo()\nEnd Function</m>.Value",
+        "Dim macro = <m>Example Function [Select](a)\nEnd Function</m>.Value",
+        "Dim macro = <m><![CDATA[Function Foo\nEnd Function]]></m>.Value",
+        "Dim macro = <m>f = Function(a)\nReturn a End Function</m>.Value",
+        "Dim text = <p>Put End Function here (last line)</p>",
+        "Dim text = <p>Put Exit Function here (last line)</p>",
+        "Dim text = <p>Close it with End Function (required)\n</p>",
+        "Dim macro = <m><l>Function Foo()</l>\n<l>End Function</l></m>.Value",
+        "Dim macro = <m>Sub Foo End Sub</m>.Value",
+        "Send(<p>\uff08a</p>.ToString())",
+        "Send(<p>1\uff09a</p>.ToString())",
+    ],
+)
+def test_lambdas_and_exit_statements_keep_the_rest_of_the_file(tmp_path: Path, line: str):
+    found = analyze(
+        tmp_path,
+        "Controllers/OrdersController.vb",
+        f"""Public Class OrdersController
+    Inherits Controller
+
+    <HttpGet>
+    Public Function List() As ActionResult
+        {line}
+        Dim cmd As New SqlCommand("SELECT * FROM orders", conn)
+        cmd.ExecuteReader()
+        Return View()
+    End Function
+
+    <HttpPost>
+    Public Function Delete(id As Integer) As ActionResult
+        Dim cmd As New SqlCommand("DELETE FROM orders WHERE id = @id", conn)
+        cmd.ExecuteNonQuery()
+        Return View()
+    End Function
+End Class
+""",
+    )
+    assert found.module.parse_error is None
+    functions = {f.qualname: [(e.op, e.detail) for e in f.side_effects] for f in found.module.functions}
+    assert functions == {
+        "OrdersController.List": [("read", "orders")],
+        "OrdersController.Delete": [("write", "orders")],
+    }
+    assert [e.name for e in found.entry_points] == ["GET /Orders/List", "POST /Orders/Delete"]
+
+
+def test_zero_width_space_in_a_string_is_kept(tmp_path: Path):
+    found = analyze(
+        tmp_path,
+        "Controllers/OrdersController.vb",
+        """Public Class OrdersController
+    Inherits Controller
+
+    <HttpGet("a\u200bb")>
+    Public Function List() As ActionResult
+        Return View()
+    End Function
+End Class
+""",
+    )
+    assert [e.name for e in found.entry_points] == ["GET /a\u200bb"]
+
+
+def test_exit_sub_keeps_the_rest_of_the_file(tmp_path: Path):
+    found = analyze(
+        tmp_path,
+        "Orders.aspx.vb",
+        """Partial Class Orders
+    Inherits System.Web.UI.Page
+
+    Protected Sub Page_Load(sender As Object, e As EventArgs) Handles Me.Load
+        If IsPostBack Then Exit Sub
+        Bind()
+    End Sub
+
+    Protected Sub btnDelete_Click(sender As Object, e As EventArgs) Handles btnDelete.Click
+        Dim cmd As New SqlCommand("DELETE FROM orders", conn)
+        cmd.ExecuteNonQuery()
+    End Sub
+End Class
+""",
+    )
+    assert found.module.parse_error is None
+    assert [e.name for e in found.entry_points] == ["GET /Orders.aspx", "POST /Orders.aspx"]
+
+
 def test_malformed_vbnet_sets_parse_error(tmp_path: Path):
     string_error = analyze(tmp_path, "Bad.vb", 'Public Class Bad\n    Public Sub X()\n        Dim s = "oops\n    End Sub\nEnd Class\n')
     assert string_error.module.parse_error is not None
@@ -430,6 +564,32 @@ def test_malformed_vbnet_sets_parse_error(tmp_path: Path):
     assert block_error.module.parse_error is not None
     assert "unterminated" in block_error.module.parse_error
     assert any(f.qualname.endswith("Bad.X") for f in block_error.module.functions)
+
+
+@pytest.mark.parametrize("header", ["Public Sub Y()", "Private Async Function Y() As Task", "Operator +(a As Bad) As Bad", "<HttpPost> Sub Y()"])
+def test_a_method_without_its_end_is_not_joined_with_the_next_one(tmp_path: Path, header: str):
+    kind = next(word for word in ("Sub", "Function", "Operator") if word in header)
+    found = analyze(
+        tmp_path,
+        "Bad.vb",
+        f"""Public Class Bad
+    Public {kind} X()
+        Dim value = 1
+
+    {header}
+        Dim cmd As New SqlCommand("DELETE FROM orders", conn)
+        cmd.ExecuteNonQuery()
+    End {kind}
+End Class
+""",
+    )
+    assert found.module.parse_error == f"unterminated {kind.lower()} X at line 2"
+    assert all(not f.side_effects for f in found.module.functions)
+
+
+def test_unclosed_parentheses_set_parse_error(tmp_path: Path):
+    found = analyze(tmp_path, "Deep.vb", "Class Deep\n    Sub X()\n" + "        Run(x\n" * 2000 + "    End Sub\nEnd Class\n")
+    assert found.module.parse_error == "nested too deeply"
 
 
 def test_vbnet_portal_fixture_covers_the_scope():

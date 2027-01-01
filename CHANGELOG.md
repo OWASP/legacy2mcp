@@ -71,6 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   grant to the role in the DSN.
 
 ### Fixed
+- **`analyze` reads the rest of a VB.NET file after `Exit Sub` or a one-line lambda**.
+  `If done Then Exit Sub` or `orders.Select(Function(o) o.Id)` was taken for the start
+  of a block, so the methods after it, and their routes and SQL, were missing.
 - **`analyze` classifies kombu producer publishes as queue writes** (#677).
   `producer.publish(...)` on a `Producer` variable, a `conn.Producer()` factory,
   or a `producers[...].acquire()` pool now records a `queue` write, with the
