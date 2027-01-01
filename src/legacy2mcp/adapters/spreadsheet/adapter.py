@@ -95,7 +95,9 @@ def read_xlsx(path: Path, settings: SpreadsheetAdapterSettings) -> list[Sheet]:
             f"Password-protected and damaged workbooks aren't supported."
         ) from exc
     try:
-        available = list(workbook.sheetnames)
+        available = [ws.title for ws in workbook.worksheets]  # a chart on its own sheet has no cells
+        if not available:
+            raise AdapterError(f"'{path.name}' has no worksheets to read.")
         wanted = settings.sheets or available
         missing = [s for s in wanted if s not in available]
         if missing:

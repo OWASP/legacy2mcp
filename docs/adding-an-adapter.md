@@ -169,6 +169,11 @@ in-process fake (or a temp directory, or SQLite) and cover at least:
 - an end-to-end call through the server is audit-logged (see
   [`tests/test_end_to_end.py`](../tests/test_end_to_end.py)).
 
+Then add your type's minimal config to `CASES` in
+[`tests/test_default_read_only.py`](../tests/test_default_read_only.py). That test
+runs for every registered adapter type, checks that none exposes a write by
+default, and fails until your type has an entry.
+
 ```bash
 pip install -e ".[dev,analyze]"
 pytest tests/ -q

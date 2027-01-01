@@ -484,8 +484,8 @@ async def test_a_silent_address_leaves_time_for_the_next_one(server, monkeypatch
 
 @pytest.mark.parametrize("after", [-0.01, 0.1])
 async def test_an_error_around_the_deadline_is_a_timeout(sftp, monkeypatch, after):
-    def connect(self, *args, timeout, **kwargs):  # what paramiko does when a handshake takes too long
-        time.sleep(timeout + after)
+    def connect(self, *args, **kwargs):  # what paramiko does when a handshake takes too long
+        time.sleep(0.2 + after)
         raise paramiko.SSHException("No existing session")
 
     monkeypatch.setattr(paramiko.SSHClient, "connect", connect)
@@ -627,23 +627,66 @@ async def test_a_known_host_in_capitals(sftp, known_hosts, monkeypatch):
     assert (await _with_known_hosts().invoke("files_list_orders", {}))["total_files"] == 1
 
 
+async def test_a_session_that_ends_unnoticed_does_not_hang(sftp, monkeypatch):
+    open_channel = paramiko.Transport.open_channel
+
+    def unnoticed(self, *args, **kwargs):
+        # paramiko's thread can fail while a channel opens, and still count as active.
+        self.stop_thread()
+        self.join(5)
+        self.active = True
+        monkeypatch.setattr(self, "_send_user_message", lambda message: None)
+        rescue.append(threading.Timer(5, self.stop_thread))  # so that a hang fails the test
+        rescue[0].start()
+        return open_channel(self, *args, **kwargs)
+
+    rescue = []
+
+    monkeypatch.setattr(paramiko.Transport, "open_channel", unnoticed)
+    call = asyncio.create_task(_adapter(timeout_seconds=0.5).invoke("files_list_orders", {}))
+    done, _ = await asyncio.wait({call}, timeout=3)
+    if not done:
+        await asyncio.wait({call}, timeout=10)
+    rescue[0].cancel()
+    assert done
+    with pytest.raises(AdapterError, match="timed out"):
+        call.result()
+
+
+async def test_a_connection_lost_after_the_login_is_not_called_a_second_factor(sftp, monkeypatch):
+    connect = paramiko.SSHClient.connect
+
+    def lost(self, *args, **kwargs):
+        connect(self, *args, **kwargs)
+        self.get_transport().stop_thread()
+
+    monkeypatch.setattr(paramiko.SSHClient, "connect", lost)
+    with pytest.raises(AdapterError, match="Could not connect"):
+        await _adapter().invoke("files_list_orders", {})
+
+
 async def test_a_connection_lost_during_login_is_not_called_a_refusal(sftp):
     sftp.drop_at_login = True
     with pytest.raises(AdapterError, match="closed the connection during the login"):
         await _adapter().invoke("files_list_orders", {})
 
 
-async def test_a_handshake_that_stalls_leaves_no_timer_behind(monkeypatch):
+@pytest.mark.parametrize("greeting", [b"SSH-2.0-stalled\r\n", b"Welcome\r\n"])
+async def test_a_handshake_that_stalls_leaves_no_timer_behind(monkeypatch, greeting):
     monkeypatch.setenv("DROP_HOST_KEY", f"ssh-ed25519 {_ED25519}")
     before = set(threading.enumerate())
     with socket.create_server(("127.0.0.1", 0)) as listener:
 
         def greet():
             conn, _ = listener.accept()
-            conn.sendall(b"SSH-2.0-stalled\r\n")
+            conn.sendall(greeting)
             kept.append(conn)
+            time.sleep(0.1)
+            # The clock is set forward, which must not end the wait early.
+            monkeypatch.setattr(time, "time", lambda: wall_clock() + 60)
 
         kept = []
+        wall_clock = time.time
         threading.Thread(target=greet, daemon=True).start()
         monkeypatch.setenv("DROP_URL", f"sftp://a:b@127.0.0.1:{listener.getsockname()[1]}")
         with pytest.raises(AdapterError, match="timed out"):
@@ -652,6 +695,25 @@ async def test_a_handshake_that_stalls_leaves_no_timer_behind(monkeypatch):
         new = set(threading.enumerate()) - before
         assert not [thread for thread in new if isinstance(thread, threading.Timer)]
         kept[0].close()
+
+
+async def test_a_handshake_may_take_the_whole_timeout(sftp, monkeypatch):
+    limits = []
+    monkeypatch.setattr(
+        paramiko.packet.Packetizer, "start_handshake", lambda self, timeout: limits.append(timeout)
+    )
+    await _adapter(timeout_seconds=20).invoke("files_list_orders", {})
+    assert 20 in limits  # the test server has its own
+
+
+async def test_a_server_silent_after_the_login_ends_at_the_timeout(sftp, monkeypatch):
+    # On Windows a shutdown doesn't wake the thread that waits.
+    monkeypatch.setattr(file_drop_adapter, "_shut_down", lambda sock: None)
+    sftp.start_delay = 3
+    started = time.monotonic()
+    with pytest.raises(AdapterError, match="timed out"):
+        await _adapter(timeout_seconds=0.5).invoke("files_list_orders", {})
+    assert time.monotonic() - started < 2
 
 
 async def test_a_second_factor_after_the_key_is_named_without_asking_on_the_console(
@@ -978,6 +1040,109 @@ async def test_a_listing_that_trickles_in_ends_at_the_timeout(ftp, greeting_dela
     assert threading.active_count() <= before + 2
 
 
+async def test_a_connection_lost_as_sftp_starts_ends_at_the_timeout(sftp, monkeypatch):
+    pending = paramiko.Channel._event_pending
+    channels = []
+
+    def lost_just_before(channel):
+        channels.append(channel)
+        sftp.drop_connections()
+        channel.transport.join(5)
+        pending(channel)  # forgets that the channel was closed
+
+    monkeypatch.setattr(paramiko.Channel, "_event_pending", lost_just_before)
+    rescue = threading.Timer(5, lambda: channels[0].event.set())  # or a failure would hang
+    rescue.start()
+    started = time.monotonic()
+    with pytest.raises(AdapterError, match="timed out"):
+        await _adapter(timeout_seconds=1).invoke("files_list_orders", {})
+    rescue.cancel()
+    assert time.monotonic() - started < 4
+
+
+async def test_a_channel_paramiko_leaves_open_ends_at_the_timeout(sftp, monkeypatch):
+    receive, unlink, channels = paramiko.Channel.recv, paramiko.Channel._unlink, []
+
+    def left_open(self, size):
+        if not channels and not self.transport.server_mode:  # the test server uses paramiko too
+            channels.append(self)
+            self.transport.stop_thread()
+            self.transport.join(5)
+        return receive(self, size)
+
+    monkeypatch.setattr(
+        paramiko.Channel, "_unlink", lambda self: unlink(self) if self.transport.server_mode else None
+    )
+    monkeypatch.setattr(paramiko.Channel, "recv", left_open)
+    rescue = threading.Timer(5, lambda: channels[0].in_buffer.close())  # or a failure would hang
+    rescue.start()
+    started = time.monotonic()
+    with pytest.raises(AdapterError, match="timed out"):
+        await _adapter(timeout_seconds=1).invoke("files_list_orders", {})
+    rescue.cancel()
+    assert time.monotonic() - started < 4
+
+
+async def test_a_put_that_is_late_before_the_rename_delivers_nothing(server, root, monkeypatch):
+    request, sendcmd = paramiko.SFTPClient._request, ftplib.FTP.sendcmd
+
+    def slow_request(self, kind, *args):
+        reply = request(self, kind, *args)
+        if kind == paramiko.sftp.CMD_LSTAT:
+            time.sleep(2)
+        return reply
+
+    def slow_sendcmd(self, command):
+        reply = sendcmd(self, command)
+        if command.startswith("RNFR"):
+            time.sleep(2)
+        return reply
+
+    monkeypatch.setattr(paramiko.SFTPClient, "_request", slow_request)
+    monkeypatch.setattr(ftplib.FTP, "sendcmd", slow_sendcmd)
+    # As in the moment before the connection is cut.
+    for session in (file_drop_adapter._SftpSession, file_drop_adapter._FtpSession):
+        monkeypatch.setattr(session, "abort", lambda self: None)
+    with pytest.raises(AdapterError, match="timed out after 2s"):
+        await _writable(server, timeout_seconds=2).invoke(
+            "files_put_orders", {"filename": "n.csv", "rows": ROWS}
+        )
+    until = time.monotonic() + 5
+    while _names(root / "out/orders") != ["a.csv"] and time.monotonic() < until:
+        time.sleep(0.02)
+    assert _names(root / "out/orders") == ["a.csv"]
+
+
+@pytest.mark.parametrize("silent", ["login", "reply", "listing"])
+async def test_an_ftp_server_that_goes_silent_late_ends_at_the_timeout(ftp, monkeypatch, silent):
+    def slow_user(handler, name):
+        time.sleep(1.5)
+        handler.reply("331 password please")
+
+    def half_a_reply(handler, name):
+        time.sleep(1.5)
+        handler.wfile.write(b"331 pass")
+        time.sleep(3)
+
+    def slow_listing(handler, _):
+        handler._transfer(lambda conn: (time.sleep(1.5), conn.sendall(b"\r\n"), time.sleep(3)))
+
+    handler = ftp.RequestHandlerClass
+    if silent == "login":
+        monkeypatch.setattr(handler, "do_user", slow_user)
+        monkeypatch.setattr(handler, "do_pass", lambda *_: time.sleep(3))
+    elif silent == "reply":
+        monkeypatch.setattr(handler, "do_user", half_a_reply)
+    else:
+        monkeypatch.setattr(handler, "do_mlsd", slow_listing)
+    # On Windows a shutdown doesn't wake the thread that waits.
+    monkeypatch.setattr(file_drop_adapter, "_shut_down", lambda sock: None)
+    started = time.monotonic()
+    with pytest.raises(AdapterError, match="timed out"):
+        await _for(ftp, timeout_seconds=2).invoke("files_list_orders", {})
+    assert time.monotonic() - started < 3
+
+
 async def test_the_timeout_covers_the_name_lookup(server, monkeypatch):
     lookup = socket.getaddrinfo
 
@@ -1066,6 +1231,18 @@ async def test_ftp_put_checks_the_name_again_before_the_rename(ftp, root):
     assert _names(root / "out/orders") == ["a.csv", "new.csv"]
 
 
+@pytest.mark.parametrize(
+    "reply, error", [("421 closing", "Nothing was delivered"), ("200 what?", "failed on drop")]
+)
+async def test_a_rename_that_never_started_is_not_called_uncertain(ftp, root, monkeypatch, reply, error):
+    monkeypatch.setattr(ftp.RequestHandlerClass, "do_rnfr", lambda handler, name: handler.reply(reply))
+    monkeypatch.setattr(ftp.RequestHandlerClass, "do_rnto", lambda handler, name: renamed.append(name))
+    renamed = []
+    with pytest.raises(AdapterError, match=error):
+        await _writable(ftp).invoke("files_put_orders", {"filename": "new.csv", "rows": ROWS})
+    assert renamed == [] and _names(root / "out/orders") == ["a.csv"]
+
+
 @pytest.mark.parametrize("reply", ["553 no", "450 busy"])
 async def test_ftp_rename_refused_or_cut_off(ftp, root, reply):
     ftp.refuse_rename = reply
@@ -1148,6 +1325,52 @@ async def test_ftps_server_that_closes_the_data_connection_abruptly(ftps):
 def _writable_ftps() -> FileDropAdapter:
     drops = [{**ORDERS, "write": True}]
     return _adapter("ftps", drops=drops, allow_write_operations=True, tls_ca_file_env="DROP_CA")
+
+
+@pytest.mark.parametrize("silent", ["handshake", "handshake at the deadline", "close"])
+async def test_an_ftps_server_that_goes_silent_late_ends_at_the_timeout(ftps, monkeypatch, silent):
+    size = 16_000_000  # more than the sockets buffer
+
+    def slow_auth(handler, _):
+        time.sleep(1.5)
+        handler.reply("234 go ahead")
+        time.sleep(3)
+
+    def slow_stor(handler, _):
+        def receive(conn):
+            time.sleep(1.5)
+            left = size
+            while left > 0 and (data := conn.recv(65536)):
+                left -= len(data)
+            time.sleep(3)
+
+        handler._transfer(receive)
+
+    getline = ftplib.FTP.getline
+
+    def slow_getline(self):
+        line = getline(self)
+        if line.startswith("234"):
+            time.sleep(0.6)
+        return line
+
+    if silent == "close":
+        monkeypatch.setattr(ftps.RequestHandlerClass, "do_stor", slow_stor)
+    else:
+        monkeypatch.setattr(ftps.RequestHandlerClass, "do_auth", slow_auth)
+    if silent == "handshake at the deadline":
+        monkeypatch.setattr(ftplib.FTP, "getline", slow_getline)
+    monkeypatch.setattr(file_drop_adapter, "_build_file", lambda *_: bytes(size))
+    # On Windows a shutdown doesn't wake the thread that waits.
+    monkeypatch.setattr(file_drop_adapter, "_shut_down", lambda sock: None)
+    drop = {**ORDERS, "write": True, "max_file_bytes": size}
+    adapter = _adapter(
+        "ftps", drops=[drop], allow_write_operations=True, tls_ca_file_env="DROP_CA", timeout_seconds=2
+    )
+    started = time.monotonic()
+    with pytest.raises(AdapterError, match="timed out"):
+        await adapter.invoke("files_put_orders", {"filename": "n.csv", "rows": ROWS})
+    assert time.monotonic() - started < 3
 
 
 async def test_ftps_refuses_an_untrusted_certificate_before_login(ftps):

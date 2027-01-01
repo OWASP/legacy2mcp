@@ -5,7 +5,12 @@ from __future__ import annotations
 import re
 
 from legacy2mcp.analysis.analyzers.base import FileResult
-from legacy2mcp.analysis.analyzers.common import sql_code, sql_select_into, sql_statement_verb
+from legacy2mcp.analysis.analyzers.common import (
+    sql_code,
+    sql_select_into,
+    sql_sequence,
+    sql_statement_verb,
+)
 from legacy2mcp.analysis.model import EntryPoint, Function, Module, Param, SideEffect
 from legacy2mcp.analysis.walk import SourceFile
 
@@ -144,7 +149,7 @@ def _owner_at(node, ranges: list[tuple[int, int, str]]) -> str:
     return min(owners)[1] if owners else ""
 
 
-_SQL_WRITES = {"INSERT", "UPDATE", "DELETE", "SELECT INTO"}
+_SQL_WRITES = {"INSERT", "UPDATE", "DELETE", "SELECT INTO", "NEXT VALUE"}
 
 
 def _sql_verb(node) -> str:
@@ -160,7 +165,7 @@ def _sql_verb(node) -> str:
     # A line break written as `\n` ends a comment; `\\n` is no line break.
     sql = re.sub(r"\\(.)", lambda m: {"n": "\n", "r": "\n", "t": " "}.get(m[1], m[0]), sql, flags=re.S)
     verb = _sql_code_verb(sql_code(sql))
-    if "[" in sql and verb not in _SQL_WRITES:  # with brackets, the text has two readings
+    if "[" in sql and verb not in _SQL_WRITES - {"NEXT VALUE"}:  # with brackets, the text has two readings
         named = _sql_code_verb(sql_code(sql, bracket_names=True))
         if named in _SQL_WRITES or verb in {"", "SELECT"}:
             return named or verb
@@ -173,9 +178,11 @@ def _sql_code_verb(whole: str) -> str:
         verb = sql_statement_verb(code)[0]
         if verb == "SELECT" and sql_select_into(code) >= 0:
             verb = "SELECT INTO"
-        if verb and verb != "SELECT":
+        elif verb == "SELECT" and sql_sequence(code):
+            verb = "NEXT VALUE"
+        if verb in _SQL_WRITES - {"NEXT VALUE"} or (verb not in {"", "SELECT", "NEXT VALUE"} and first != "NEXT VALUE"):
             return verb
-        first = first or verb
+        first = verb if verb == "NEXT VALUE" else first or verb
     return first
 
 

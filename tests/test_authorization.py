@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 
 import pytest
 from mcp.client.session import ClientSession
@@ -322,8 +323,8 @@ async def test_over_http_each_token_resolves_its_own_role(tmp_path, monkeypatch)
         unknown = _post(running.url, {"Authorization": "Bearer not-a-configured-token"})
 
     identities = [line["identity"] for line in _audit(tmp_path)]
-    # describe_capabilities (start, success) then the hidden tool (unknown: no audit line)
-    assert identities == ["http:reader"] * 2 + ["http:operator"] * 2 + [f"http:{LEGACY_TOKEN_LABEL}"] * 2
+    # describe_capabilities (start, success) then the hidden tool (denied)
+    assert identities == ["http:reader"] * 3 + ["http:operator"] * 3 + [f"http:{LEGACY_TOKEN_LABEL}"] * 3
     # static patterns apply to every role alike when the adapter has no roles map
     assert reader_tools == operator_tools == legacy_tools == [
         "describe_capabilities",
@@ -610,27 +611,97 @@ async def test_a_caller_with_no_role_sees_none_of_a_roles_mapped_adapters_tools(
 
 
 @pytest.mark.asyncio
-async def test_a_hidden_tool_answers_unknown_tool_and_leaves_no_audit_line(tmp_path):
+async def test_a_refused_call_answers_unknown_tool_and_leaves_one_denied_line(tmp_path):
     app = _stdio_app(tmp_path, "auditor")
+    refused = {
+        "orders_get_order": "role",  # served, but not to this role
+        "orders_create_order": "not_served",  # hidden by the write gate
+        "orders_no_such_tool": "not_served",
+    }
 
     async def body(session):
-        hidden = await session.call_tool("orders_get_order", {"order_id": 1})
-        missing = await session.call_tool("orders_no_such_tool", {})
-        return hidden, missing
+        return [await session.call_tool(name, {"note": "caller-value"}) for name in refused]
 
     try:
-        hidden, missing = await _stdio_session(app, body)
-        # a direct _dispatch with the role is refused the same way
-        with pytest.raises(ValueError, match=r"^Unknown tool: 'orders_list_orders'$"):
-            await app._dispatch("orders_list_orders", {}, identity="stdio:auditor", role="auditor")
+        results = await _stdio_session(app, body)
     finally:
         app.close()
 
-    assert hidden.is_error is True
-    assert hidden.content[0].text == "Unknown tool: 'orders_get_order'"
-    assert missing.content[0].text == "Unknown tool: 'orders_no_such_tool'"
-    # word for word the same shape, and neither call reached the audit log
-    assert _audit(tmp_path) == []
+    # the caller gets the same answer each time; only the audit log tells them apart
+    assert all(result.is_error for result in results)
+    assert [r.content[0].text for r in results] == [f"Unknown tool: '{name}'" for name in refused]
+    lines = _audit(tmp_path)
+    assert all(isinstance(line.pop("timestamp"), float) for line in lines)
+    # exact lines, so the arguments are known to be absent
+    assert lines == [
+        {"event": "tool_call_denied", "tool": name, "identity": "stdio:auditor", "reason": reason}
+        for name, reason in refused.items()
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_long_refused_tool_name_is_cut_in_the_audit_line_only(tmp_path):
+    app = _stdio_app(tmp_path, "auditor")
+    name = "x" * 5000
+    try:
+        with pytest.raises(ValueError) as refused:
+            await app._dispatch(name, {}, role="auditor")
+    finally:
+        app.close()
+
+    assert str(refused.value) == f"Unknown tool: '{name}'"
+    assert [line["tool"] for line in _audit(tmp_path)] == ["x" * 200 + "..."]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_tool_name_cannot_forge_a_second_audit_line(tmp_path):
+    app = _stdio_app(tmp_path, "auditor")
+    name = 'orders_x"}\n{"event": "tool_call_success", "tool": "orders_get_order"}\r\x00'
+    try:
+        with pytest.raises(ValueError):
+            await app._dispatch(name, {}, role="auditor")
+    finally:
+        app.close()
+
+    # read raw: the caller's newline must stay escaped inside the one line
+    raw = (tmp_path / "audit.log").read_bytes()
+    end = os.linesep.encode()  # "\r\n" on Windows
+    assert raw.endswith(end)
+    raw = raw.removesuffix(end)
+    assert not any(byte in raw for byte in (b"\n", b"\r", b"\x00"))
+    line = json.loads(raw)
+    assert (line["event"], line["tool"]) == ("tool_call_denied", name)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_call_still_answers_unknown_tool_when_the_audit_write_fails(tmp_path, caplog):
+    app = _stdio_app(tmp_path, "auditor")
+    (tmp_path / "audit.log").mkdir()  # opening a directory for append fails
+    try:
+        with caplog.at_level(logging.ERROR, logger="legacy2mcp.server"):
+            with pytest.raises(ValueError) as refused:
+                await app._dispatch("orders_get_order", {}, role="auditor")
+    finally:
+        app.close()
+
+    # the caller never sees the audit path; the operator does, in the server log
+    assert str(refused.value) == "Unknown tool: 'orders_get_order'"
+    assert "Could not write the audit line for a refused tool call" in caplog.text
+    assert "audit.log" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_refused_call_writes_nothing_when_auditing_is_off(tmp_path):
+    config = _config(tmp_path, [_adapter({"roles": ROLE_PATTERNS})])
+    config.security.audit.enabled = False
+    app = Legacy2McpApp(config)
+    try:
+        with pytest.raises(ValueError, match=r"^Unknown tool: 'orders_get_order'$"):
+            await app._dispatch("orders_get_order", {}, role="auditor")
+    finally:
+        app.close()
+
+    assert not (tmp_path / "audit.log").exists()
 
 
 @pytest.mark.asyncio
@@ -691,7 +762,7 @@ def test_a_role_or_role_pattern_that_matches_nothing_logs_a_warning(tmp_path, ca
         _stdio_app(tmp_path, "reader", authz=authz).close()
 
     assert "role 'reader' pattern 'selcet_*' matches none of its tools" in caplog.text
-    assert "authorization role 'raeder' is neither in authorization.roles" in caplog.text
+    assert "authorization role 'raeder' is neither in top-level authorization.roles" in caplog.text
     assert "'get_*'" not in caplog.text
     assert "'list_*'" not in caplog.text
     assert "role 'reader' is neither" not in caplog.text

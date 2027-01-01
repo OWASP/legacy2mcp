@@ -53,6 +53,12 @@ from legacy2mcp.config import (
 )
 from legacy2mcp.discovery.heuristics import looks_like_write as _looks_like_write
 from legacy2mcp.oauth2 import OAuth2BearerAuth
+from legacy2mcp.schema.xsd_attributes import (
+    InputAttributes,
+    UnsupportedAttributeError,
+    XsdAttributes,
+    fill_fixed,
+)
 from legacy2mcp.schema.xsd_enumerations import XsdEnumerations
 from legacy2mcp.schema.xsd_to_jsonschema import operation_input_schema, operation_output_schema
 
@@ -66,6 +72,7 @@ HIDDEN_REASON_LABELS = {
     "not_in_allowlist": "not in allowlist",
     "not_in_include_operations": "not in include_operations",
     "write_looking": "write-looking, allow_write_operations is false",
+    "unsupported_attribute": "a required XML attribute can't be a tool argument",
     "not_exposed": "could not be exposed (see warnings above)",
 }
 
@@ -93,6 +100,12 @@ class SoapAdapter(BaseAdapter):
         # (service_name, port_name) -> ServiceProxy bound to service_address
         self._service_overrides: dict[tuple[str, str], Any] = {}
         self._enumerations = XsdEnumerations()
+        self._attributes = XsdAttributes()
+        # tool name -> zeep type of the operation's input
+        self._input_types: dict[str, Any] = {}
+        # operation name -> why an attribute was left out, or the operation refused
+        self._attribute_notes: dict[str, list[str]] = {}
+        self._refused_operations: set[str] = set()
         # Operation names seen in the WSDL (deduplicated, WSDL order) and
         # the subset discover_tools() actually exposed; both feed the
         # `inspect` report (#241). None until the WSDL has been read.
@@ -170,7 +183,9 @@ class SoapAdapter(BaseAdapter):
                 wsse=self._build_wsse(),
             )
             transport.load = original_load
-            enumerations = XsdEnumerations(parse_xml(doc, transport) for doc in documents)
+            roots = [parse_xml(doc, transport) for doc in documents]
+            enumerations = XsdEnumerations(roots)
+            attributes = XsdAttributes(roots)
             self._validate_password_text_service_urls(client)
             overrides = self._build_service_overrides(client)
         except Exception:
@@ -182,6 +197,7 @@ class SoapAdapter(BaseAdapter):
         self._client = client
         self._service_overrides = overrides
         self._enumerations = enumerations
+        self._attributes = attributes
         return self._client
 
     def _build_service_overrides(self, client: zeep.Client) -> dict[tuple[str, str], Any]:
@@ -715,14 +731,35 @@ class SoapAdapter(BaseAdapter):
         hidden: dict[str, list[str]] = {reason: [] for reason in HIDDEN_REASON_LABELS}
         for name in names:
             if name not in exposed:
-                hidden[self._hidden_reason(name) or "not_exposed"].append(name)
+                fallback = "unsupported_attribute" if name in self._refused_operations else "not_exposed"
+                hidden[self._hidden_reason(name) or fallback].append(name)
         return {
             "adapter_id": self.adapter_id,
             "operation_policy": self.settings.operation_policy,
             "exposed": exposed,
             "hidden": hidden,
             "unmatched_include_operations": self.unmatched_include_operations(),
+            "attribute_notes": {name: list(notes) for name, notes in self._attribute_notes.items()},
         }
+
+    def attribute_notes(self) -> dict[str, list[str]]:
+        """For every operation in the WSDL, exposed or not: why an XML
+        attribute was left out or the operation refused. `init` reports it."""
+        notes: dict[str, list[str]] = {}
+        for _, _, _, op_name, operation in self._iter_operations(self._get_client()):
+            if op_name in notes or has_malformed_operation_name_characters(op_name):
+                continue
+            attributes = InputAttributes(self._attributes)
+            try:
+                operation_input_schema(operation, self._enumerations, attributes)
+            except UnsupportedAttributeError as exc:
+                notes[op_name] = [f"not exposed, {exc}"]
+                continue
+            except Exception:  # reported by discover_tools()
+                continue
+            if attributes.skipped:
+                notes[op_name] = attributes.skipped
+        return notes
 
     def discover_tools(self) -> list[ToolDefinition]:
         client = self._get_client()
@@ -761,9 +798,15 @@ class SoapAdapter(BaseAdapter):
                 )
                 continue
 
+            attributes = InputAttributes(self._attributes)
             try:
-                input_schema = operation_input_schema(operation, self._enumerations)
+                input_schema = operation_input_schema(operation, self._enumerations, attributes)
                 output_schema = operation_output_schema(operation, self._enumerations)
+            except UnsupportedAttributeError as exc:
+                logger.warning("Skipping SOAP operation '%s': %s", op_name, exc)
+                self._refused_operations.add(op_name)
+                self._attribute_notes[op_name] = [f"not exposed, {exc}"]
+                continue
             except Exception as exc:  # pragma: no cover - defensive
                 logger.warning(
                     "Skipping SOAP operation '%s': failed to build schema (%s)",
@@ -809,6 +852,10 @@ class SoapAdapter(BaseAdapter):
                 )
             )
             self._tool_index[tool_name] = (service_name, port_name, op_name, single_output_field)
+            self._input_types[tool_name] = operation.input.body.type
+            self._attribute_notes.pop(op_name, None)
+            if attributes.skipped:
+                self._attribute_notes[op_name] = attributes.skipped
             exposed.append(op_name)
 
         self._operation_names = names
@@ -834,6 +881,7 @@ class SoapAdapter(BaseAdapter):
         service_proxy = self._service_overrides.get((service_name, port_name))
         if service_proxy is None:
             service_proxy = client.bind(service_name, port_name)
+        arguments = fill_fixed(self._input_types.get(tool_name), arguments, self._attributes)
         for attempt in (1, 2):
             try:
                 operation_callable = getattr(service_proxy, op_name)

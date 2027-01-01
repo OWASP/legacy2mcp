@@ -1,0 +1,17 @@
+{
+  "file": "orders.csv",
+  "sheets": [
+    {
+      "name": "orders",
+      "tool": "orders_orders_rows",
+      "row_count": 4,
+      "columns": [
+        {"name": "order_id", "type": "integer"},
+        {"name": "customer", "type": "string"},
+        {"name": "amount", "type": "number"},
+        {"name": "status", "type": "string"},
+        {"name": "ordered_on", "type": "date"}
+      ]
+    }
+  ]
+}

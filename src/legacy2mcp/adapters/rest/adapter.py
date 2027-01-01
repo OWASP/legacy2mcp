@@ -273,8 +273,12 @@ class RestAdapter(BaseAdapter):
 
         path = endpoint.path
         for key, value in by_location["path"].items():
-            if str(value) in ("", ".", ".."):
-                raise AdapterError(f"Invalid path parameter '{key}' for tool '{tool_name}': value must not be empty, '.' or '..'.")
+            # A `{file:path}` route gets the "/" in the value back, so check every segment.
+            if str(value) in ("", ".") or ".." in re.split(r"[/\\]", str(value)):
+                raise AdapterError(
+                    f"Invalid path parameter '{key}' for tool '{tool_name}': "
+                    "value must not be empty or '.', or have a '..' segment."
+                )
         try:
             # Keep each value inside its own path segment (no extra "/", "?" or "#").
             path = path.format(**{k: quote(str(_url_value(v)), safe="") for k, v in by_location["path"].items()})
@@ -314,6 +318,10 @@ class RestAdapter(BaseAdapter):
             if api_key_auth and 300 <= response.status_code < 400:
                 raise AdapterError(f"HTTP {response.status_code} calling '{tool_name}': redirects are disabled for API key auth.")
             response.raise_for_status()
+        except requests.exceptions.Timeout:
+            timeout = f"{self.settings.timeout_seconds:g}"
+            audit_msg = f"HTTP timeout calling '{tool_name}' after {timeout} seconds."
+            raise AdapterError(audit_msg, audit_message=audit_msg) from None
         except requests.exceptions.RequestException as exc:
             if self._oauth_auth is not None and exc.request is not None:
                 # The OAuth2 token is added while sending, so only the sent request has it.

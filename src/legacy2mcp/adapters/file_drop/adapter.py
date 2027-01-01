@@ -22,6 +22,7 @@ import datetime
 import ftplib
 import io
 import logging
+import math
 import re
 import socket
 import ssl
@@ -181,6 +182,7 @@ class _SftpSession(_Session):
         super().__init__(*args)
         self._sock: socket.socket | None = None
         self._client: Any = None
+        self._channel: Any = None
         self._sftp: Any = None
 
     def open(self) -> None:
@@ -216,7 +218,19 @@ class _SftpSession(_Session):
                 f"The SFTP server at {target.where} wants a second factor, which is not supported."
             )
 
+        # _with_session cuts the connection at the deadline. paramiko's own limits
+        # are lifted: some are fixed, and most go by the wall clock, so they end
+        # a call early when that is set forward.
         class Transport(paramiko.Transport):
+            def __init__(self, *args: Any, **kwargs: Any):
+                super().__init__(*args, **kwargs)
+                # A timer, which can't take math.inf. It ends after the deadline.
+                self.handshake_timeout = settings.timeout_seconds
+                self.clear_to_send_timeout = math.inf
+                # Used for the banner only, with 2 s for each line after the first.
+                readline = self.packetizer.readline
+                self.packetizer.readline = lambda timeout: readline(math.inf)
+
             def auth_interactive_dumb(self, *args: Any, **kwargs: Any) -> Any:
                 # What the client does when a server wants a second factor. It
                 # would print the question here and wait for a line on stdin.
@@ -230,7 +244,6 @@ class _SftpSession(_Session):
         self._sock = self.connect(
             lambda address, timeout: socket.create_connection((address, target.port), timeout)
         )
-        timeout = self.time_left()
         try:
             client.connect(
                 target.host,
@@ -239,10 +252,9 @@ class _SftpSession(_Session):
                 password=target.password,
                 pkey=private_key,
                 sock=self._sock,
-                timeout=timeout,
-                banner_timeout=timeout,
-                auth_timeout=timeout,
-                channel_timeout=timeout,
+                timeout=math.inf,
+                auth_timeout=math.inf,
+                channel_timeout=math.inf,
                 # Only the configured login, never keys found on this machine.
                 allow_agent=False,
                 look_for_keys=False,
@@ -263,10 +275,15 @@ class _SftpSession(_Session):
             raise AdapterError(
                 f"The SFTP server at {target.where} refused the login."
             ) from None
-        if not client.get_transport().is_authenticated():  # the login was only half done
-            raise second_factor()
-        self._sftp = client.open_sftp()
-        self._sftp.get_channel().settimeout(timeout)
+        transport = client.get_transport()
+        if not transport.is_authenticated():
+            if not transport.is_active():
+                raise paramiko.SSHException("The connection was lost after the login.")
+            raise second_factor()  # the login was only half done
+        # Not open_sftp(), so that abort() has the channel.
+        self._channel = transport.open_session()
+        self._channel.invoke_subsystem("sftp")
+        self._sftp = paramiko.SFTPClient(self._channel)
 
     def _private_key(self, paramiko: Any) -> Any:
         settings = self.settings
@@ -346,6 +363,14 @@ class _SftpSession(_Session):
 
     def abort(self) -> None:
         _shut_down(self._sock)
+        # On Windows that doesn't end paramiko's reads, which poll the socket. And
+        # paramiko can wait for a channel until it is told that the session is over.
+        if self._client is not None and (transport := self._client.get_transport()):
+            transport.stop_thread()
+        if self._channel is not None:
+            # Wakes whatever waits on the channel, also when paramiko misses its end.
+            with self._channel.lock:
+                self._channel._set_closed()
 
     def close(self) -> None:
         if self._client is not None:
@@ -438,6 +463,7 @@ class _SftpSession(_Session):
                 raise AdapterError(
                     f"The server stored {stored} of {len(data)} bytes. Nothing was delivered."
                 )
+            self.time_left()  # not a rename that is already late
         except Exception:
             self._discard(temp)
             raise
@@ -470,10 +496,30 @@ class _Ftp(ftplib.FTP):
         self.timeout = self.time_left()  # for the connection ftplib makes next
         return self.address, port
 
+    def _limit(self) -> None:
+        # Not more than was set, which can be one address's share.
+        self.sock.settimeout(min(self.sock.gettimeout(), self.time_left()))
+
+    def getline(self) -> str:
+        raw = self.file.buffer.raw
+
+        def readinto(buffer: Any) -> int | None:
+            self._limit()  # for each read, as abort() doesn't end a wait on Windows
+            return type(raw).readinto(raw, buffer)
+
+        raw.readinto = readinto
+        return super().getline()
+
 
 class _FtpTls(_Ftp, ftplib.FTP_TLS):
     """FTP_TLS whose data connections resume the control connection's TLS
     session, which vsftpd and others require."""
+
+    def voidcmd(self, cmd: str) -> str:
+        reply = super().voidcmd(cmd)
+        if cmd.startswith("AUTH"):
+            self._limit()  # for the TLS handshake that comes next
+        return reply
 
     def ntransfercmd(self, cmd: str, rest: Any = None) -> tuple[socket.socket, int | None]:
         conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)
@@ -564,6 +610,10 @@ class _FtpSession(_Session):
         self._data.settimeout(self.time_left())
         return self._data
 
+    def _receive(self, size: int) -> bytes:
+        self._data.settimeout(self.time_left())  # as in getline
+        return self._data.recv(size)
+
     def abort(self) -> None:
         _shut_down(self._data)
         _shut_down(self._ftp.sock if self._ftp is not None else None)
@@ -593,8 +643,8 @@ class _FtpSession(_Session):
         """The lines a listing command returns. The whole reply is read, so
         that the connection can be used again."""
         self._ftp.voidcmd("TYPE A")
-        with self._transfer(command) as conn:
-            data = _read_at_most(conn.recv, _MAX_LISTING_BYTES)
+        with self._transfer(command):
+            data = _read_at_most(self._receive, _MAX_LISTING_BYTES)
         if len(data) > _MAX_LISTING_BYTES or data.count(b"\n") > _MAX_ENTRIES + 10:
             raise _too_many_entries()
         self._ftp.voidresp()
@@ -606,8 +656,8 @@ class _FtpSession(_Session):
     def read(self, folder: str, name: str, max_bytes: int) -> bytes:
         self._enter(folder)
         self._ftp.voidcmd("TYPE I")
-        with self._transfer(f"RETR {_wire(name)}") as conn:
-            data = _read_at_most(conn.recv, max_bytes)
+        with self._transfer(f"RETR {_wire(name)}"):
+            data = _read_at_most(self._receive, max_bytes)
         if len(data) <= max_bytes:
             self._ftp.voidresp()  # the server's word that the file is complete
         return data
@@ -619,6 +669,7 @@ class _FtpSession(_Session):
             with self._transfer(f"STOR {temp_name}") as conn:
                 conn.sendall(data)
                 if isinstance(conn, ssl.SSLSocket):
+                    conn.settimeout(self.time_left())
                     try:
                         conn.unwrap()
                     except OSError:
@@ -642,17 +693,27 @@ class _FtpSession(_Session):
         except Exception:
             self._discard(temp_name)
             raise
+        renaming = False
         try:
-            self._ftp.rename(temp_name, name)
+            # As ftplib's rename(), with a look at the time in between.
+            reply = self._ftp.sendcmd(f"RNFR {temp_name}")
+            if not reply.startswith("3"):
+                raise ftplib.error_reply(reply)
+            self.time_left()  # not a rename that is already late
+            renaming = True
+            self._ftp.voidcmd(f"RNTO {name}")
         except (ftplib.error_perm, ftplib.error_temp) as exc:
-            if str(exc).startswith("421"):  # the server is closing the connection
+            if renaming and str(exc).startswith("421"):  # the server is closing the connection
                 raise _DeliveryUnknown from exc
             self._discard(temp_name)
             raise AdapterError(
                 f"The server refused to give the upload its final name '{name}'. Nothing was delivered."
             ) from exc
         except Exception as exc:
-            raise _DeliveryUnknown from exc
+            if renaming:
+                raise _DeliveryUnknown from exc
+            self._discard(temp_name)
+            raise
 
     def _discard(self, name: str) -> None:
         try:

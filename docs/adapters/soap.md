@@ -144,6 +144,30 @@ When any WS-Security plugin is configured, non-SOAP WSDL bindings are not
 exposed because Zeep's HTTP bindings bypass WS-Security. Calls are dispatched
 through the exact SOAP service and port recorded during tool discovery.
 
+#### XML attributes
+
+The attributes of an XSD type are properties next to its elements. An amount
+with a currency, `<amount currency="EUR">5</amount>`, is sent as:
+
+```json
+{"amount": {"_value_1": 5, "currency": "EUR"}}
+```
+
+`_value_1` is the text of an element that also has attributes. Attributes in a
+response come back the same way.
+
+| In the XSD | In the tool |
+|---|---|
+| `use="required"` | a required argument |
+| optional, or with a `default` | an optional argument |
+| same name as an element of the type | named `attr__<name>`, for example `attr__currency` |
+| `fixed` | not an argument; sent automatically when it is also required |
+| `use="prohibited"`, `anyAttribute` | not an argument |
+
+Property names may only use letters, digits, `_`, `.` and `-`, up to 64
+characters. An optional attribute with any other name is left out. If it is
+required, the operation isn't exposed. `inspect` and `init` print the reason.
+
 #### Which SOAP operations are exposed: `operation_policy`
 
 `operation_policy` decides which operations are candidates for exposure:

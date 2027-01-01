@@ -202,7 +202,7 @@ EFFECTS: dict[str, dict[str, tuple[str, str, str, str]]] = {
     },
     "docmd": {
         "runsql": ("sql", "", "", ""), "openquery": ("saved query", "", "", ""), "deleteobject": ("db", "write", "drop", ""),
-        "rename": _TABLE, "copyobject": _TABLE, "copydatabasefile": _WRITE, "outputto": _WRITE, "sendobject": ("email", "write", "send", ""),
+        "rename": ("renamed", "", "", ""), "copyobject": ("copied", "", "", ""), "copydatabasefile": _WRITE, "outputto": _WRITE, "sendobject": ("email", "write", "send", ""),
         "transfertext": ("transfer", "", "", ""), "transferspreadsheet": ("transfer", "", "", ""),
         "transferdatabase": ("transfer", "", "", ""), "transfersharepointlist": _TABLE, "runcommand": ("access", "", "", ""),
         "domenuitem": ("unresolved", "unknown", "", ""), "runmacro": ("unresolved", "unknown", "", ""),

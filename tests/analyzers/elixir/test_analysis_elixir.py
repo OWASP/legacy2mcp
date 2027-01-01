@@ -383,6 +383,30 @@ def test_unresolved_write_route_is_not_proposed_as_safe(tmp_path: Path):
 @pytest.mark.skipif(
     not elixir.available(), reason="tree-sitter-elixir optional dependency is not installed"
 )
+def test_unresolved_get_route_is_low_risk_write_and_not_proposed(tmp_path: Path):
+    (tmp_path / "router.ex").write_text(
+        'defmodule Router do\n use Phoenix.Router\n get "/unknown", MissingController, :show\nend\n'
+    )
+    analysis = run_analysis(tmp_path)
+    flow = analysis.flows[0]
+    proposal = analysis.tools[0]
+    assert flow.risk == "low_risk_write"
+    assert [(reason.level, reason.text) for reason in flow.reasons] == [
+        ("info", "handler could not be resolved to a function in this repo"),
+        ("low_risk_write", "route handler is unresolved; effects and risk are unverified"),
+    ]
+    assert proposal.safe is False
+    assert proposal.include is False
+    assert proposal.exposable is True
+    assert proposal.notes == [
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved",
+    ]
+
+
+@pytest.mark.skipif(
+    not elixir.available(), reason="tree-sitter-elixir optional dependency is not installed"
+)
 def test_scope_aliases_qualify_controller_and_nested_paths(tmp_path: Path):
     (tmp_path / "router.ex").write_text(
         """defmodule Router do
@@ -730,6 +754,32 @@ def test_missing_tree_sitter_elixir_is_safe(monkeypatch):
     assert all(not isinstance(analyzer, elixir.ElixirAnalyzer) for analyzer in default_analyzers())
     with pytest.raises(RuntimeError, match="tree-sitter-elixir is not installed"):
         elixir.ElixirAnalyzer()
+
+
+@pytest.mark.skipif(
+    not elixir.available(), reason="tree-sitter-elixir optional dependency is not installed"
+)
+def test_a_query_that_moves_a_sequence_is_a_write(tmp_path):
+    source = SourceFile(tmp_path / "ids.ex", "ids.ex", "elixir")
+    result = elixir.ElixirAnalyzer().analyze(
+        source,
+        '''defmodule Ids do
+  def next, do: Repo.query("SELECT nextval('order_seq')")
+  def cte, do: Repo.query("WITH n AS (SELECT nextval('order_seq') AS id) SELECT id FROM n")
+  def look, do: Repo.query("SELECT currval('order_seq')")
+  def purge, do: Repo.query_many("SELECT nextval('order_seq'); SELECT 1; DELETE FROM orders")
+  def purge2, do: Repo.query_many("SELECT nextval('order_seq'), a[1;DELETE FROM orders")
+  def call, do: Repo.query_many("SELECT nextval('order_seq'); CALL refresh()")
+  def last, do: Repo.query_many("SELECT 1; SELECT nextval('order_seq')")
+end
+''',
+    )
+    effects = {f.qualname.rpartition(".")[2]: [(e.op, e.verb) for e in f.side_effects] for f in result.module.functions}
+    assert effects == {
+        "next": [("write", "NEXT VALUE")], "cte": [("write", "NEXT VALUE")], "look": [("read", "SELECT")],
+        "purge": [("write", "DELETE")], "purge2": [("write", "DELETE")],
+        "call": [("write", "NEXT VALUE")], "last": [("write", "NEXT VALUE")],
+    }
 
 
 @pytest.mark.skipif(

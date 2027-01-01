@@ -1,0 +1,53 @@
+# XMLSERVICE calls are allowlisted programs and procedures only.
+# Set IBMI_USERNAME and IBMI_PASSWORD in the runtime environment.
+adapters:
+  - id: ibmi
+    type: ibmi
+    config:
+      endpoint_url: https://ibmi.example.internal/cgi-bin/xmlcgi.pgm
+      db2: "*LOCAL"
+      username_env: IBMI_USERNAME
+      password_env: IBMI_PASSWORD
+      timeout_seconds: 15
+      max_response_bytes: 1048576
+      xmlout_bytes: 1048576
+      allow_write_operations: false
+      programs:
+        - name: get_customer
+          description: Retrieve customer information
+          library: CUSTLIB
+          program: GETCUST
+          read_only: true
+          parameters:
+            - name: CUSTID
+              type: char(10)
+              direction: in
+            - name: CUSTNAME
+              type: varchar(50)
+              direction: out
+        - name: update_customer
+          description: Update a customer (write-like; hidden by default)
+          library: CUSTLIB
+          program: UPDCUST
+          parameters:
+            - name: CUSTID
+              type: char(10)
+              direction: in
+            - name: balance
+              type: packed(9,2)
+              direction: both
+      procedures:
+        - name: calculate_total
+          description: Calculate an order total
+          library: ORDERLIB
+          service_program: ORDERUTIL
+          procedure: CALCTOTAL
+          read_only: true
+          parameters:
+            - name: quantity
+              type: int
+              direction: in
+            - name: total
+              type: packed(11,2)
+              direction: out
+# To expose update_customer, set allow_write_operations: true after review.

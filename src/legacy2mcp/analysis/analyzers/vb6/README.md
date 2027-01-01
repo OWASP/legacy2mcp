@@ -12,6 +12,7 @@ A VB file names neither the module a call goes to nor the type of a shared varia
 | [`syntax.py`](syntax.py) | tokens, statements, declarations and procedures of one file |
 | [`project.py`](project.py) | which module, procedure or class a name means, and what a call can change for its caller |
 | [`body.py`](body.py) | what one procedure does: calls and side effects |
+| [`queries.py`](queries.py) | saved Access queries: reading their files, finding the one a name means, and what each does |
 | [`values.py`](values.py) | which SQL texts a variable can hold at each point of a procedure |
 | [`api.py`](api.py) | what the objects and built-in functions of VB, Office, ADO and DAO do |
 
@@ -22,6 +23,7 @@ Files of other languages with the same extensions are told apart in [`vb6_detect
 - [`test_analysis_vb6.py`](../../../../../tests/analyzers/vb6/test_analysis_vb6.py): the design, end to end
 - [`test_analysis_vb6_writes.py`](../../../../../tests/analyzers/vb6/test_analysis_vb6_writes.py): writes that are easy to miss, harmless code that looks like one, secrets, large files
 - [`test_analysis_vb6_reviews.py`](../../../../../tests/analyzers/vb6/test_analysis_vb6_reviews.py): what independent reviews of the analyzer found
+- [`test_analysis_vb6_queries.py`](../../../../../tests/analyzers/vb6/test_analysis_vb6_queries.py): saved Access queries
 - [`test_vb6_syntax.py`](../../../../../tests/analyzers/vb6/test_vb6_syntax.py) and [`test_vb6_values.py`](../../../../../tests/analyzers/vb6/test_vb6_values.py)
 
 ## Sample apps and golden files

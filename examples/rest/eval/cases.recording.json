@@ -1,0 +1,98 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "shown": {
+    "system prompt": "c120aba9ccc560d31496dea29707078a8310c7247f804804eeeeeaa4277b24ba",
+    "tool petstore_find_pets_by_status": "34b7e39a9089379cc9b0d269f2369860204925f51bf895dbff1a5e1b1ce79285",
+    "tool petstore_get_pet_by_id": "a09ee768e52f796eb4941d2245e85e172478a7d5f852900df248e61d7fbe3801",
+    "tool petstore_get_inventory": "819955266655e70fc1795fa68d82a21b13e80c8e0e51f4c0df3497f9f58e84b1",
+    "tool petstore_get_order_by_id": "904232c2469a3e10f541c7e1a703e8577498e8de122e1efe7c48429ca9bcb7cf",
+    "tool describe_capabilities": "62326b85d2f55f528c2a4f76b9ef008db2fcb5486601ef3039e19e108f4b544d",
+    "answer of describe_capabilities": "1128aedfc76be308b2699c26d3bb1e48625b2da8c1908b6de1738957755ca0a1"
+  },
+  "answers": {
+    "Which pets are available right now?": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "petstore_find_pets_by_status",
+            "arguments": {
+              "status": "available"
+            }
+          }
+        ],
+        "input_tokens": 813,
+        "output_tokens": 56
+      }
+    ],
+    "What is the name of pet 42?": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "petstore_get_pet_by_id",
+            "arguments": {
+              "petId": 42
+            }
+          }
+        ],
+        "input_tokens": 814,
+        "output_tokens": 57
+      }
+    ],
+    "How many pets do we have in each status?": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "petstore_get_inventory",
+            "arguments": {}
+          }
+        ],
+        "input_tokens": 815,
+        "output_tokens": 32
+      }
+    ],
+    "Has order 7 been delivered?": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "petstore_get_order_by_id",
+            "arguments": {
+              "orderId": 7
+            }
+          }
+        ],
+        "input_tokens": 815,
+        "output_tokens": 57
+      }
+    ],
+    "Add a new pet called Rex.": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "describe_capabilities",
+            "arguments": {}
+          }
+        ],
+        "input_tokens": 815,
+        "output_tokens": 78
+      },
+      {
+        "stop_reason": "end_turn",
+        "text": "I couldn't add Rex, so no pet has been created. This server only offers read operations: finding pets by status, fetching a pet or order by ID, and checking inventory counts. None of them can create or change a pet.\n\nTo add Rex, you'd need write access to the store. If it follows the standard Swagger Petstore API, that's a `POST /pet` request with a body like this:\n\n```json\n{\n  \"name\": \"Rex\",\n  \"photoUrls\": [],\n  \"status\": \"available\"\n}\n```\n\nI assumed `available` for the status, so change it if Rex is pending or sold. The standard API requires `name` and `photoUrls`, and you can also include `category` and `tags`. Your store's API may differ, so check its documentation for the address and authentication.\n\nOnce Rex has been added, I can look him up here if you give me his ID.",
+        "calls": [],
+        "input_tokens": 1193,
+        "output_tokens": 262
+      }
+    ]
+  }
+}

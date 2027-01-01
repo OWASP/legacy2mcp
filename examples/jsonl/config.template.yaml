@@ -1,0 +1,20 @@
+# A read-only MCP server over a JSON Lines file. Try it:
+#   legacy2mcp inspect --config examples/jsonl/config.template.yaml
+# Or skip this file entirely: `legacy2mcp init your-file.jsonl` writes one for you.
+server:
+  name: jsonl-demo
+
+adapters:
+  - id: tickets
+    type: jsonl
+    config:
+      # A .jsonl/.ndjson file (one object per line), or a .json file holding an
+      # array of objects. Relative paths are resolved from where `legacy2mcp run`
+      # is started.
+      path: examples/jsonl/tickets.jsonl
+      max_rows_per_call: 200
+      # max_rows_loaded: 100000      # rows read; more are cut, and describe says so
+      # max_file_bytes: 52428800
+      # max_bytes_per_row: 65536     # a bigger row loses its largest fields, and the result says which
+      # max_bytes_per_call: 262144
+      # timeout_seconds: 30

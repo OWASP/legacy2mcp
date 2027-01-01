@@ -28,3 +28,9 @@ def looks_like_vb(text: str) -> bool:
     if source.lstrip().startswith("<?") or _OTHER_BASIC.search(source):  # `<?`: PHP and XML
         return False
     return bool(_VB_STYLE.search(source))
+
+
+def is_saved_query(text: str) -> bool:
+    """A query that Access or an export tool saved with `SaveAsText`: it begins with its properties."""
+    first = text.lstrip("\ufeff \t\r\n").partition("\n")[0].strip()
+    return bool(re.match(r'operation\s*=\s*\d+$|db(?:memo|text)\s+"(?:sql|connect)"\s*=', first, re.I))

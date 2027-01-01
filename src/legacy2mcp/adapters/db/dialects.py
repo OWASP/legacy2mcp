@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from legacy2mcp.adapters.base import AdapterError
 
@@ -1638,7 +1639,7 @@ class SqliteDialect(DbDialect):
         # as_uri() percent-encodes the path, so a `#` or `?` in a file name
         # isn't read as the start of the URI's fragment or query.
         mode = "rw" if self.allow_writes else "ro"
-        uri = f"{Path(dsn).resolve().as_uri()}?mode={mode}"
+        uri = f"{Path(sqlite_path(dsn)).resolve().as_uri()}?mode={mode}"
         # For sqlite3 the timeout is how long to wait on a file another
         # process has locked. The connection only works on the thread that
         # opened it, which is fine while DbAdapter calls the dialect on the
@@ -1860,7 +1861,8 @@ class SnowflakeDialect(DbDialect):
     Snowflake has no read-only session like MySQL's, so read-only comes from
     the role: give the adapter a role with only USAGE on the warehouse,
     database and schema and SELECT on the tables, and name it in the DSN.
-    Each statement commits on its own (autocommit), and every query carries
+    connect() turns secondary roles off, so the login's other roles add
+    nothing to it. Each statement commits on its own (autocommit), and every query carries
     the tag `legacy2mcp`, so a DBA can find them in QUERY_HISTORY."""
 
     name = "snowflake"
@@ -1869,13 +1871,22 @@ class SnowflakeDialect(DbDialect):
     def connect(self, dsn: str, timeout_seconds: float) -> Any:
         import snowflake.connector
 
-        return snowflake.connector.connect(
+        conn = snowflake.connector.connect(
             **_snowflake_connect_args(dsn),
             login_timeout=max(1, math.ceil(timeout_seconds)),
             paramstyle="pyformat",
             autocommit=True,
             session_parameters={"QUERY_TAG": _SNOWFLAKE_QUERY_TAG},
         )
+        # A login's other roles can be active as secondary roles, and their write
+        # grants then apply too. If they can't be turned off, don't use the session.
+        try:
+            with conn.cursor() as cur:
+                cur.execute("USE SECONDARY ROLES NONE")
+        except Exception:
+            conn.close()
+            raise
+        return conn
 
     def is_closed(self, conn: Any) -> bool:
         # An idle session's token runs out after a few hours. The driver marks the
@@ -2625,6 +2636,26 @@ _DIALECTS: dict[str, type[DbDialect]] = {
     "informix": InformixDialect,
     "hana": HanaDialect,
 }
+
+
+def sqlite_path(dsn: str) -> str:
+    """The file a SQLite DSN names. A plain path is used as is; a URL in the
+    usual SQLAlchemy shape is accepted too: `sqlite:////abs/shop.db` (absolute),
+    `sqlite:///shop.db` (relative) or `sqlite:shop.db`. A query string is
+    dropped -- the dialect sets the open mode itself -- and a host is refused,
+    since SQLite only opens local files."""
+    if not dsn.lower().startswith("sqlite:"):
+        return dsn
+    rest = dsn[len("sqlite:"):].split("?", 1)[0].split("#", 1)[0]
+    if rest.startswith("//"):
+        host, _, path = rest[2:].partition("/")
+        if host:
+            raise ValueError("A sqlite:// URL can't name a host; SQLite opens local files only.")
+        rest = path  # "sqlite:///shop.db" -> "shop.db", "sqlite:////tmp/shop.db" -> "/tmp/shop.db"
+    path = unquote(rest)
+    if not path:
+        raise ValueError("The sqlite: URL names no file.")
+    return path
 
 
 def build_dialect(name: str, allow_writes: bool = False) -> DbDialect:

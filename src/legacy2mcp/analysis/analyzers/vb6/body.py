@@ -21,6 +21,7 @@ from legacy2mcp.analysis.analyzers.vb6.project import (
     matching,
     split_arguments,
 )
+from legacy2mcp.analysis.analyzers.vb6.queries import sources
 from legacy2mcp.analysis.analyzers.vb6.syntax import TEXT_CONSTANTS, Statement, Token
 from legacy2mcp.analysis.analyzers.vb6.values import GAP, MAX_TEXT, WRITE_WORD, Values, union
 from legacy2mcp.analysis.model import SideEffect
@@ -28,6 +29,7 @@ from legacy2mcp.analysis.model import SideEffect
 _MAX_NESTING = 40
 _MAX_READINGS = 4  # of a procedure with loops or jumps, until its texts settle
 _MAX_KEY = 200
+_OWN = "own"  # what `Values` holds for an object of the database the code is in
 _URL_HOST = re.compile(r"(https?://[a-z0-9.-]+(?::\d+)?)(?:[/?#]|$)", re.I)
 _NOT_A_NAME = frozenset(
     "and or not xor eqv imp mod is like to as new true false nothing null empty then step byval byref typeof in addressof"
@@ -90,11 +92,13 @@ class Body:
         self.assigned: set[str] = set()
         self.in_memory: set[str] = set()
         self.backed: set[str] = set()
+        self.foreign: set[str] = set()  # objects of another database than the one this code is in
         self.values = Values(self._is_outside)
         self._told_at = -1
         self._told_names: dict[str, list[str]] = {}
         self.line_row = -1  # where the `If` on one line that is open now begins
         self.members: dict[str, str] | None = None
+        self.given: list[str] = []  # what the property that is being set gets
         self.statements = [s for part in proc.parts for s in part.statements]
         for part in proc.parts:
             for param in part.params:
@@ -392,6 +396,7 @@ class Body:
         key = self._written(segments)
         if texts != [GAP] or key in self.values.every or segments[-1].name in ("commandtext", "sql", "source", "recordsource"):
             self._keep(key, texts, one_of_many)
+        self.given = texts
         self._resolve(segments, "let")
         if segments[-1].name == "onaction" and texts:
             for text in texts:
@@ -450,13 +455,25 @@ class Body:
             self.values.store(key, texts)
 
     def _copy(self, source: str, target: str, one_of_many: bool) -> None:
-        for suffix in ("", ".commandtext", ".sql", ".source", ".method", ".url"):
+        for suffix in ("", ".commandtext", ".sql", ".query", ".source", ".method", ".url"):
             texts = self.values.known(source + suffix)
             if texts:
                 self._keep(target + suffix, texts, one_of_many)
         for names in (self.in_memory, self.backed):
             if source in names:
                 names.add(target)
+        if self._is_foreign(source):
+            self.foreign.add(target)
+        self._keep(f"{target}.home", [_OWN if self._is_own(source) else GAP], one_of_many)
+
+    def _is_own(self, key: str) -> bool:
+        """Whether this procedure shows that an object is of the database the code is in: `Set db = CurrentDb`."""
+        head = key.partition(".")[0]
+        return not self._is_foreign(key) and (head in ("currentdb", "docmd") or self.values.known(f"{head}.home") == [_OWN])
+
+    def _is_foreign(self, key: str) -> bool:
+        """`OpenDatabase("old.mdb")` and what comes from it, `old.QueryDefs`."""
+        return any(key == name or key.startswith(name + ".") for name in self.foreign)
 
     def _texts(self, start: int, end: int) -> list[str]:
         """The texts an expression can be, with `GAP` for each part that isn't known."""
@@ -847,6 +864,9 @@ class Body:
             return _Result(tag, result.key, content=True)
         if tag == "store":
             return _Result("unknown", result.key)
+        if tag == "qdf":  # `Set all = db.QueryDefs`, then `all("Clear")`
+            self._query_named(f"{result.key}.item", self._argument(segment.args or [], 0) or [GAP], [])
+            return _Result(tag, f"{result.key}.item")
         if tag and tag.startswith("class:") and self._default_member(tag, segment, how):
             return _Result("unknown", result.key)
         if tag in (None, "unknown"):
@@ -919,6 +939,8 @@ class Body:
         if tag and tag.startswith("class:"):
             return self._class_member(segments, index, owner, how)
         if tag == "reported":
+            if name == "sql" and how == "let":
+                self._query_changed([], self.given)
             return owner
         if segment.separator == "!":
             if tag == "rs":
@@ -933,7 +955,10 @@ class Body:
                 self._unresolved(segment, segments, index)
             return _Result(None, key)
         if name in ("currentdb", "docmd", "currentproject") and tag == "office":
-            return _Result(api.GLOBALS[name], name)
+            if owner.key not in ("", "application"):  # `ledger.DoCmd`, of another Access
+                self.foreign.add(key)
+                name = key
+            return _Result(api.GLOBALS[segment.name], name)
         if tag == "office" and (name in api.DOMAIN_FUNCTIONS or name in api.OPAQUE_FUNCTIONS):
             return self._builtin(segment, how)
         if tag == "office" and name in ("run", "ontime"):
@@ -968,6 +993,10 @@ class Body:
             self.values.store(f"{owner.key}.url", self._argument(segment.args or [], 1, "bstrurl", "url") or [GAP])
         if tag == "field" and name == "append":
             self.in_memory.add(owner.key)  # a recordset built from `Fields.Append` has no table behind it
+        if tag == "db" and name in ("opendatabase", "createdatabase"):
+            self.foreign.add(key)
+        if (tag == "db" and name == "querydefs" or tag == "qdf" and name == "item") and segment.args:
+            self._query_named(key, self._argument(segment.args, 0) or [GAP], segments[index + 1:])
         effect = api.EFFECTS.get(tag or "", {}).get(name)
         if effect is not None and (how in ("call", "read")) and not (how == "read" and name in ("sort", "filter") and segment.args is None):
             self._effect(effect, segments, index, owner)
@@ -1012,12 +1041,18 @@ class Body:
         name, shown = segment.name, self._shown(segments, index)
         if name == "name" and tag in ("tdf", "qdf", "field"):
             self._add("db", "write", shown, segment.line, verb="rename")
+            if tag == "qdf":
+                self._query_changed(self.given, [GAP])
         elif tag in ("tdf", "field") and name in ("defaultvalue", "validationrule", "required", "allowzerolength"):
             self._add("db", "write", shown, segment.line, verb="alter")
         elif name == "dirty" and tag in ("ui", "control", "form"):
             self._add("db", "write", shown, segment.line, verb="update")
         elif tag == "qdf" and name in ("sql", "connect"):
             self._record_write(shown, segment.line, "update", owner.key)
+            if name == "sql":
+                self._query_changed(self.values.known(f"{owner.key}.query"), self.given)
+        elif tag in (None, "unknown") and name == "sql":  # `Sub SetIt(query)`: any query can be given to it
+            self._query_changed([], self.given)
         elif tag == "path" and name in ("name", "attributes"):
             self._add("file", "write", shown, segment.line)
         elif tag == "rs" and name == "collect":
@@ -1107,10 +1142,10 @@ class Body:
     def _add(self, kind: str, op: str, call: str, line: int, detail: str = "", verb: str = "") -> SideEffect | None:
         if not self.recording:
             return None
-        if _NOT_FOR_REPORT.search(detail):  # a connection string where a table was expected
+        if NOT_FOR_REPORT.search(detail):  # a connection string where a table was expected
             detail = ""
         elif "://" in detail:
-            detail = _host([detail])
+            detail = host_of([detail])
         effect = SideEffect(kind=kind, op=op, call=call, line=line, detail=detail, verb=verb)
         same = (kind, op, verb, detail, "" if detail else call)
         return self.effects.setdefault(same, effect)
@@ -1234,11 +1269,12 @@ class Body:
         if kind == "record":
             self._record_write(call, line, verb, owner.key)
         elif kind == "sql":
-            self._sql(self._argument(args, 0, "commandtext", "sqlstatement", "query"), call, line, reading=False)
+            self._sql(self._argument(args, 0, "commandtext", "sqlstatement", "query"), call, line, reading=False, owner=owner)
         elif kind == "open":
             self._open_recordset(args, owner, call, line, segment.name)
         elif kind == "command":
-            self._sql(self._stored(owner.key, ".commandtext", ".sql"), call, line, reading=False)
+            texts = self._query_texts(owner.key) if owner.tag == "qdf" else self._stored(owner.key, ".commandtext", ".sql")
+            self._sql(texts, call, line, reading=False, owner=owner)
         elif kind == "source":
             self._add("db", "read", call, line)
         elif kind == "querydef":
@@ -1246,18 +1282,28 @@ class Body:
             if texts:
                 self.values.store(f"{owner.key}.{segment.name}.sql", texts)
             names = self._argument(args, 0, "name")
+            self.values.store(f"{owner.key}.{segment.name}.query", names or [GAP])
+            if texts:
+                self._query_changed(names, texts)
             if args and names != [""] and names != ["vbnullstring"]:
                 self._add("db", "write", call, line, verb="create", detail=_name(names))
         elif kind == "saved query":
             view = self._argument_words(args, 1, "view")
             if not view & {"acviewdesign", "acdesign", "1"}:
-                self._add("db", "unknown", call, line, detail=_name(self._argument(args, 0, "queryname")), verb="saved query")
+                names = self._argument(args, 0, "queryname")
+                if left := self._run_queries(names, line, owner) if names else [GAP]:
+                    self._add("db", "unknown", call, line, detail=_name(left), verb="saved query")
+        elif kind in ("renamed", "copied"):  # `DoCmd.CopyObject , "Orders", acQuery, "Template"`
+            self._add("db", "write", call, line)
+            named, of_type = (0, 1) if kind == "renamed" else (1, 2)
+            if not (types := self._argument_words(args, of_type, "objecttype", "sourceobjecttype")) or types & {"acquery", "acdefault", "1"}:
+                self._query_changed(self._argument(args, named, "newname"), [GAP])
         elif kind == "send":
             self._send(owner.key, call, line)
         elif kind == "load":
             texts = self._argument(args, 0)
             web = any(re.match(r"https?:", t, re.I) for t in texts)
-            self._add("http_out" if web else "file", "read", call, line, detail=_host(texts) if web else "")
+            self._add("http_out" if web else "file", "read", call, line, detail=host_of(texts) if web else "")
         elif kind == "opentext":
             position = 1 if segment.name == "opentextfile" else 0
             mode = self._argument_words(args, position, "iomode")
@@ -1285,6 +1331,8 @@ class Body:
                 # In `TransferDatabase` the third argument is a connection string
                 table = [] if segment.name == "transferdatabase" else self._argument(args, 2, "tablename")
                 self._add("db", "write", call, line, detail=_name(table), verb="insert")
+                if segment.name == "transferdatabase" and self._argument_words(args, 3, "objecttype") & {"acquery", "1"}:
+                    self._query_changed(self._argument(args, 5, "destination"), [GAP])
         elif kind == "access":
             command = self._argument_words(args, 0, "command")
             if command & {"accmddelete", "accmddeleterecord", "accmdcut"}:
@@ -1345,7 +1393,55 @@ class Body:
         texts = self._argument(args, position, *names)
         return "" if texts and not any(GAP in t for t in texts) else "dynamic"
 
-    def _sql(self, texts: list[str], call: str, line: int, reading: bool) -> None:
+    def _run_queries(self, texts: list[str], line: int, owner: _Result) -> list[str]:
+        """Follow the saved queries that these texts name or read; gives the texts that aren't one for certain."""
+        queries = self.project.queries
+        if not queries.all or not self.recording:
+            return texts
+        # An ADO connection can lead to another database, which has its own table or procedure of that name
+        own = owner.tag in ("db", "qdf", "docmd") and not self._is_foreign(owner.key) and (
+            self._is_own(owner.key) or not self.project.opens_other_databases()
+        )
+        left = []
+        for text in texts:
+            found, certain = queries.find(text, self.unit.path)
+            if not found or not certain or not own:
+                left.append(text)
+            for name in sources(text) if not found and " " in text.strip() else ():
+                found = found + queries.find(name, self.unit.path)[0]
+            for query in found:
+                self.calls.setdefault(query.function_key, line)
+        return left
+
+    def _query_named(self, key: str, names: list[str], rest: list[_Segment]) -> None:
+        """`QueryDefs("Clear Orders")`: it has the SQL of that query, unless this procedure has just set it."""
+        known = self.values.known(f"{key}.query")
+        self.values.store(f"{key}.query", names)
+        if known != names and [s.name for s in rest] != ["sql"]:
+            self.values.store(f"{key}.sql", [GAP])
+
+    def _query_texts(self, key: str) -> list[str]:
+        """What a QueryDef runs: the SQL it was given, or else the saved query of its name."""
+        texts = self.values.known(f"{key}.sql")
+        given = [text for text in texts if text != GAP]
+        return given if given and len(given) == len(texts) else given + (self.values.known(f"{key}.query") or [GAP])
+
+    def _query_changed(self, names: list[str], texts: list[str]) -> None:
+        queries = self.project.queries
+        if not queries.all or not self.recording or names and not any(name.strip() for name in names):
+            return
+        call = f"SQL set in {self.proc.function.qualname}"
+        effects = []
+        for op, detail, verb in (sql_text(text, False) for text in texts or [GAP]):
+            if op != "read":
+                effects.append(SideEffect(kind="db", op=op, call=call, line=1, detail=detail, verb=verb or "saved query"))
+        queries.set_in_code(names, bool(names) and not any(GAP in name for name in names), texts, effects)
+
+    def _sql(self, texts: list[str], call: str, line: int, reading: bool, owner: _Result) -> None:
+        left = self._run_queries(texts, line, owner)
+        if texts and not left:
+            return
+        texts = left
         op, detail, verb = _worst_sql(texts, reading)
         self._add("db", op, call, line, detail=detail, verb=verb)
 
@@ -1355,18 +1451,18 @@ class Body:
         if owner.tag == "db":
             texts = self._argument(args, 0, "source", "name")
             self.values.store(f"{owner.key}.{name}", texts or [GAP])
-            self._sql(texts, call, line, reading=True)
+            self._sql(texts, call, line, reading=True, owner=owner)
             return
         if source is None or source[0] >= source[1]:
             texts = self._stored(owner.key, ".source")
             if not texts and owner.key in self.in_memory:
                 self.backed.discard(owner.key)
                 return
-            self._sql(texts, call, line, reading=True)
+            self._sql(texts, call, line, reading=True, owner=owner)
             return
         words = [key_of(t) for t in self.tokens[source[0]:source[1]]]
         if len(words) == 1 and self._variable_tag(words[0]) == "cmd":
-            self._sql(self._stored(words[0], ".commandtext"), call, line, reading=False)
+            self._sql(self._stored(words[0], ".commandtext"), call, line, reading=False, owner=owner)
             return
         texts = self._argument(args, 0, "source")
         self.values.store(owner.key, texts)
@@ -1376,10 +1472,10 @@ class Body:
             name = text.strip()
             with_arguments = " " in name if name[:1] != "[" else not _TABLE_NAME.fullmatch(name)
             if _PLAIN_NAME.match(name) and (stored or with_arguments or re.match(r"u?sp_?[A-Z_]|xp_", name)):
-                self._sql([text], call, line, reading=False)
+                self._sql([text], call, line, reading=False, owner=owner)
                 texts = [t for t in texts if t != text]
         if texts:
-            self._sql(texts, call, line, reading=True)
+            self._sql(texts, call, line, reading=True, owner=owner)
 
     def _stored(self, key: str, *suffixes: str) -> list[str]:
         return [text for suffix in suffixes for text in self.values.known(key + suffix)]
@@ -1391,7 +1487,7 @@ class Body:
             op = "write"
         elif methods and not any(GAP in m for m in methods):
             op = "read" if methods <= _READING_METHODS else "write"
-        self._add("http_out", op, call, line, detail=_host(self.values.known(f"{key}.url")))
+        self._add("http_out", op, call, line, detail=host_of(self.values.known(f"{key}.url")))
 
     def _finish(self, late: _Late) -> None:
         """A change to a record: of which table, unless the recordset was only built in memory."""
@@ -1414,7 +1510,9 @@ class Body:
             self._add(kind, op, written, line, detail=detail, verb=verb)
             return _Result("value")
         if name in api.DOMAIN_FUNCTIONS and head.args is not None:
-            self._add("db", "read", written, line, detail=_table(self._argument(args, 1)))
+            texts = self._argument(args, 1)
+            if left := self._run_queries(texts, line, _Result("docmd", "docmd")) if texts else [GAP]:
+                self._add("db", "read", written, line, detail=_table(left))
             return _Result("value")
         if name in ("createobject", "getobject") and head.args is not None:
             texts = self._argument(args, 0 if name == "createobject" else 1, "class")
@@ -1433,6 +1531,9 @@ class Body:
         if name in api.OPAQUE_FUNCTIONS and (how == "call" or head.args is not None):
             if name != "callbyname" or not self._argument_words(args, 2) & {"vbget", "2"}:
                 self._add("unresolved", "unknown", written, line)
+            # With a variable for the type it is an export tool in the project, which loads these same files
+            if name == "loadfromtext" and self._argument_words(args, 0, "objecttype") & {"acquery", "1"}:
+                self._query_changed(self._argument(args, 1, "objectname"), [GAP])
             return _Result("reported")
         if how == "call" or head.args is not None or api.sounds_like_action(written) and name not in self.guessed:
             if name == "doevents":
@@ -1580,6 +1681,7 @@ _CERTAIN_STATEMENT = re.compile(
     r"|(?:drop|alter|create)\s+(?:table|view|index|proc|procedure|function|trigger|database|user|login)\s+[\w\[]",
     re.I,
 )
+_QUERY = re.compile(r"\s*(?:select|with)\b", re.I)
 _WORST_VERBS = ("DELETE", "TRUNCATE", "DROP")
 _MAX_STATEMENTS = 100  # after so many writes, only a worse one matters
 _STATEMENT_START = 2_000  # enough to find the table; the whole text each time would be slow
@@ -1592,7 +1694,7 @@ _MACRO_NAME = re.compile(r"(?:^'?|!)[\w.]+'?$")  # `Orders.Clean`, `'Orders.Clea
 _PLAIN_NAME = re.compile(r"\[[^\]]+\]|[\w ]+$")
 _TABLE_NAME = re.compile(r"(?:\[[^\]]+\]|\w+)(?:\.(?:\[[^\]]+\]|\w+))*")
 _NEW_OBJECT = re.compile(r"create|open|execute|add|clone|new")
-_NOT_FOR_REPORT = re.compile(r"[;=\"]|://")
+NOT_FOR_REPORT = re.compile(r"[;=\"]|://")
 _OPAQUE_COMMAND = re.compile(r"accmd(?:run|import|export|compact|convert|replicate|synchronize|sendto|output|makemde|append|delete\w*table)", re.I)
 _OFFICE_FILE = re.compile(r"\.(?:xl\w{1,2}|doc\w?|ppt\w?)$", re.I)
 _KINDS = {
@@ -1602,13 +1704,13 @@ _KINDS = {
 
 def _worst_sql(texts: list[str], reading: bool) -> tuple[str, str, str]:
     """(op, table, verb) of the most dangerous text; unknown when there is none to read."""
-    found = [_sql_text(text, reading) for text in texts if text.strip()]
+    found = [sql_text(text, reading) for text in texts if text.strip()]
     if not found:
         return "unknown", "", ""
-    return max(found, key=lambda e: (_SQL_RANK[e[0]], e[2].upper() in _WORST_VERBS))
+    return max(found, key=_danger)
 
 
-def _sql_text(text: str, reading: bool) -> tuple[str, str, str]:
+def sql_text(text: str, reading: bool) -> tuple[str, str, str]:
     text = text.rstrip("\0").strip()
     if text[:10].upper() == "PARAMETERS" and ";" in text:  # Access: `PARAMETERS a Long; SELECT ...`
         text = text.partition(";")[2].strip()
@@ -1616,11 +1718,12 @@ def _sql_text(text: str, reading: bool) -> tuple[str, str, str]:
         effect = sql_effect(text[len(GAP):])
         return _clean(effect) if effect and effect[0] == "write" else ("unknown", "", "")
     effect = sql_effect(text)
-    if effect is not None and effect[0] == "read":
-        effect = _later_write(text) or effect
+    if effect is not None and (effect[0] == "read" or _QUERY.match(sql_code(text, True))):
+        later = _later_write(text)
+        effect = effect if later is None else max(effect, later, key=_danger)
     if effect is not None:
         return _clean(effect)
-    if text[:10].upper() == "TRANSFORM ":  # an Access crosstab query
+    if text[:10].upper().split() == ["TRANSFORM"]:  # an Access crosstab query
         select = sql_effect(text[max(0, text.upper().find("SELECT")):])
         return ("read" if select is None else select[0], "" if select is None or GAP in select[1] else select[1], "TRANSFORM")
     if GAP in text:
@@ -1631,6 +1734,10 @@ def _sql_text(text: str, reading: bool) -> tuple[str, str, str]:
         name = words[0] if len(words) == 1 else ""
         return ("read", name, "") if reading else ("unknown", name, "saved query")
     return "unknown", "", ""
+
+
+def _danger(effect: tuple[str, str, str]) -> tuple[int, bool]:
+    return _SQL_RANK[effect[0]], effect[2].upper() in _WORST_VERBS
 
 
 def _later_write(text: str) -> tuple[str, str, str] | None:
@@ -1657,7 +1764,7 @@ def _later_write(text: str) -> tuple[str, str, str] | None:
             written += found[-1][0] == "write"
             if found[-1][2].upper() in _WORST_VERBS:  # nothing is worse
                 break
-    return max(found, key=lambda e: (_SQL_RANK[e[0]], e[2].upper() in _WORST_VERBS), default=None)
+    return max(found, key=_danger, default=None)
 
 
 def _clean(effect: tuple[str, str, str]) -> tuple[str, str, str]:
@@ -1667,7 +1774,7 @@ def _clean(effect: tuple[str, str, str]) -> tuple[str, str, str]:
 
 def _table(texts: list[str]) -> str:
     """The table all of these texts name, if they name the same one."""
-    found = {_sql_text(text, True)[1] for text in texts if text != GAP}
+    found = {sql_text(text, True)[1] for text in texts if text != GAP}
     return found.pop() if len(found) == 1 else ""
 
 
@@ -1675,7 +1782,7 @@ def _name(texts: list[str]) -> str:
     return texts[0] if len(texts) == 1 and GAP not in texts[0] else ""
 
 
-def _host(texts: list[str]) -> str:
+def host_of(texts: list[str]) -> str:
     """Scheme and host only: a path or query can hold a key."""
     hosts = {m[1] for m in (_URL_HOST.match(t) for t in texts) if m and GAP not in m[1]}
     return hosts.pop() if len(hosts) == 1 else ""

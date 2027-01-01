@@ -19,7 +19,7 @@ from __future__ import annotations
 import ast
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import TypeGuard
 
 from legacy2mcp.analysis.analyzers.base import Blueprints, CliGroups, FileResult, Mount
@@ -38,7 +38,7 @@ from legacy2mcp.analysis.walk import SourceFile
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")
 _SKIP_PARAMS = {"self", "cls", "request", "req", "response", "res"}
 _FLASK_PATH_RE = re.compile(r"<(?:[\w]+:)?(\w+)>")
-# Starlette's `{order_id:int}` path converters
+# Starlette's `{order_id:int}` path converters, which FastAPI takes too
 _STARLETTE_PATH_RE = re.compile(r"\{(\w+):\w+\}")
 _STARLETTE_ROUTE = "starlette.routing.Route"
 _STARLETTE_MOUNT = "starlette.routing.Mount"
@@ -48,8 +48,16 @@ _FASTAPI_ROUTERS = {f"fastapi.{name}" for name in ("FastAPI", "applications.Fast
 _STARLETTE_ROUTERS = {"starlette.applications.Starlette": 1, "starlette.routing.Router": 0,
                       **dict.fromkeys(_FASTAPI_ROUTERS, 0)}
 _DJANGO_REGEX_GROUP_RE = re.compile(r"\(\?P<(\w+)>[^)]*\)")
+_DJANGO_ACTION_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 _HTTP_LIBS = ("requests.", "httpx.", "aiohttp.", "urllib.request.", "urllib3.")
+# Client objects that send the same requests as the module-level functions above, so
+# `session.post(...)` is the write that `requests.post(...)` is. A name bound to one of
+# these constructors is an HTTP client; building one sends nothing.
+_HTTP_CLIENTS = {
+    "requests.Session", "httpx.Client", "httpx.AsyncClient", "aiohttp.ClientSession",
+    "urllib3.PoolManager", "urllib3.ProxyManager",
+}
 _HTTP_READ_VERBS = {"get", "head", "options", "urlopen"}
 _PAYMENT_LIBS = (
     "stripe.",
@@ -162,6 +170,11 @@ _ES_CLIENTS = {
 # parameter, so the flow can't come out read-only).
 _KAFKA_CLIENTS = {"kafka.KafkaProducer", "confluent_kafka.Producer", "aiokafka.AIOKafkaProducer"}
 _KAFKA_SEND_CALLS = {"send", "send_and_wait", "produce"}
+# kombu (RabbitMQ) producers. `publish` alone says nothing about the receiver
+# (event buses and redis-py have one too), so a call is only tagged when the
+# receiver is a name bound to a kombu producer in the same file.
+_KOMBU_PRODUCERS = {"kombu.Producer", "kombu.messaging.Producer"}
+_KOMBU_CONNECTIONS = {"kombu.Connection", "kombu.connection.Connection"}
 _FILE_WRITE_QUALIFIED = {"os.remove", "os.unlink", "os.rename", "os.makedirs", "shutil.rmtree", "shutil.move", "shutil.copy"}
 _FILE_WRITE_METHODS = {"write_text", "write_bytes", "unlink", "rmdir"}
 _REQUEST_CONTAINERS = {
@@ -520,13 +533,34 @@ def _str_template(node: ast.AST | None) -> str | None:
     return _str_const(node)
 
 
+def _literal_arg(
+    call: ast.Call,
+    index: int,
+    *keywords: str,
+    extract: Callable[[ast.AST | None], str | None] = _str_const,
+) -> str | None:
+    """The literal in a call's target slot: the positional argument at `index`
+    when present, otherwise the first matching keyword literal."""
+    if index < len(call.args):
+        return extract(call.args[index])
+    for kw in call.keywords:
+        if kw.arg in keywords:
+            return extract(kw.value)
+    return None
+
+
+def _keyword_literal(call: ast.Call, *keywords: str) -> str | None:
+    """The first matching string-literal keyword argument, or None."""
+    for kw in call.keywords:
+        if kw.arg in keywords:
+            return _str_const(kw.value)
+    return None
+
+
 def _index_name(call: ast.Call) -> str:
     """The index an Elasticsearch/OpenSearch call targets: the `index=` keyword,
     or the first positional string argument."""
-    for kw in call.keywords:
-        if kw.arg == "index":
-            return _str_const(kw.value) or ""
-    return _str_const(call.args[0]) if call.args else ""
+    return _literal_arg(call, 0, "index") or ""
 
 
 def _first_doc_line(node: ast.AST) -> str:
@@ -594,6 +628,8 @@ def classify_call(
     email_vars: frozenset[str] = frozenset(),
     db_vars: frozenset[str] = frozenset(),
     kafka_vars: frozenset[str] = frozenset(),
+    http_vars: frozenset[str] = frozenset(),
+    kombu_vars: frozenset[str] = frozenset(),
 ) -> SideEffect | None:
     """Tag one call site with a side-effect kind, or None if it has none we can see."""
     qualified = imports.qualify(name)
@@ -624,18 +660,18 @@ def classify_call(
         return effect("queue", "write", receiver.split(".")[-1] if last in {"delay", "apply_async"} else "")
     # Kafka producers: the topic is the first argument, or the `topic` keyword, when a literal.
     if last in _KAFKA_SEND_CALLS and (segs[0] in kafka_vars or re.search(r"producer|kafka", receiver, re.I)):
-        topic = _str_const(call.args[0]) if call.args else None
-        if topic is None:
-            topic = next((_str_const(kw.value) for kw in call.keywords if kw.arg == "topic"), None)
-        return effect("queue", "write", topic or "")
+        return effect("queue", "write", _literal_arg(call, 0, "topic") or "")
 
-    if qualified.startswith(_HTTP_LIBS):
-        url = _str_template(call.args[0]) if call.args else None
-        if last == "request" and call.args:
-            verb = (_str_const(call.args[0]) or "").lower()
-            url = _str_const(call.args[1]) if len(call.args) > 1 else None
+    if qualified in _HTTP_CLIENTS:
+        return None  # building a client sends nothing
+    http_client = segs[0] in http_vars or (len(segs) > 1 and segs[-2] in http_vars)
+    if qualified.startswith(_HTTP_LIBS) or http_client:
+        if last == "request":
+            verb = (_literal_arg(call, 0, "method") or "").lower()
+            url = _literal_arg(call, 1, "url")
             op = "read" if verb in _HTTP_READ_VERBS else ("write" if verb else "unknown")
         else:
+            url = _literal_arg(call, 0, "url", extract=_str_template)
             op = "read" if last in _HTTP_READ_VERBS else ("write" if last in HTTP_METHODS else "unknown")
         return effect("http_out", op, url or "")
 
@@ -662,35 +698,39 @@ def classify_call(
     if last in _MONGO_WRITE:
         return effect("db", "write", segs[-2] if len(segs) > 1 else "")
     if last in _REDIS_WRITE and ("redis" in segs[:-1] or segs[0] in redis_vars):
-        detail = _str_const(call.args[0]) if call.args else None
+        detail = _literal_arg(call, 0, "channel" if last == "publish" else "name")
         if last == "publish":
             return effect("queue", "write", detail or "")
         return effect("db", "write", detail or "")
+    # kombu producers: the first argument is the body, not the target. The
+    # routing key (second positional or `routing_key=`) is the topic analogue,
+    # with the `exchange=` keyword as a fallback when the routing key is not a
+    # literal (`publish` has many positional parameters before `exchange`).
+    if last == "publish" and len(segs) > 1 and segs[-2] in kombu_vars:
+        detail = _literal_arg(call, 1, "routing_key") or _keyword_literal(call, "exchange")
+        return effect("queue", "write", detail or "")
     if last in _ES_WRITE | _ES_READ and (
         "elasticsearch" in segs[:-1] or "opensearchpy" in segs[:-1] or segs[0] in es_vars
     ):
         op = "write" if last in _ES_WRITE else "read"
         return effect("db", op, _index_name(call))
     if last in _DB_EXECUTE and (_DB_RECEIVER_HINT.search(receiver) or name.rpartition(".")[0] in db_vars):
-        sql = _str_template(call.args[0]) if call.args else None
+        sql = _literal_arg(call, 0, "sql", "query", "operation", extract=_str_template)
         parsed = sql_effect(sql) if sql else None
         if parsed:
             return effect("db", parsed[0], parsed[1], verb=parsed[2])
         return effect("db", "unknown")
     if last == "callproc" and receiver:  # DB-API: cur.callproc("purge_orders", args)
-        return effect("db", "unknown", (_str_const(call.args[0]) if call.args else None) or "")
+        return effect("db", "unknown", _literal_arg(call, 0, "procname") or "")
     if last in {"save", "delete"} and receiver and call.args == [] and not receiver.startswith(("self", "os", "Path")):
         owner = receiver.split(".")[-1]
         return effect("db", "write", owner if owner[:1].isupper() else "")
 
     # Files
     if qualified == "open" or last == "open" and receiver in {"io", "builtins"}:
-        mode = _str_const(call.args[1]) if len(call.args) > 1 else None
-        for kw in call.keywords:
-            if kw.arg == "mode":
-                mode = _str_const(kw.value)
+        mode = _literal_arg(call, 1, "mode")
         if mode and any(c in mode for c in "wax+"):
-            return effect("file", "write", _str_const(call.args[0]) if call.args else "")
+            return effect("file", "write", _literal_arg(call, 0, "file") or "")
         return None
     if qualified in _FILE_WRITE_QUALIFIED or (last in _FILE_WRITE_METHODS and receiver):
         return effect("file", "write")
@@ -709,6 +749,8 @@ class _FunctionVisitor(ast.NodeVisitor):
         email_vars: frozenset[str] = frozenset(),
         db_vars: frozenset[str] = frozenset(),
         kafka_vars: frozenset[str] = frozenset(),
+        http_vars: frozenset[str] = frozenset(),
+        kombu_vars: frozenset[str] = frozenset(),
     ):
         self.imports = imports
         self.redis_vars = redis_vars
@@ -716,6 +758,8 @@ class _FunctionVisitor(ast.NodeVisitor):
         self.email_vars = email_vars
         self.db_vars = db_vars
         self.kafka_vars = kafka_vars
+        self.http_vars = http_vars
+        self.kombu_vars = kombu_vars
         self.calls: set[str] = set()
         self.effects: list[SideEffect] = []
         self.request_methods: set[str] = set()
@@ -738,7 +782,7 @@ class _FunctionVisitor(ast.NodeVisitor):
             if id(node) not in self._chained:
                 effect = classify_call(
                     node, name, self.imports, self.redis_vars, self.es_vars, self.email_vars, self.db_vars,
-                    self.kafka_vars
+                    self.kafka_vars, self.http_vars, self.kombu_vars
                 )
                 if effect:
                     self.effects.append(effect)
@@ -904,7 +948,7 @@ def _view_decorator_methods(func: ast.FunctionDef | ast.AsyncFunctionDef) -> set
 
 
 def normalize_path(raw: str) -> str:
-    path = _FLASK_PATH_RE.sub(r"{\1}", raw)
+    path = _STARLETTE_PATH_RE.sub(r"{\1}", _FLASK_PATH_RE.sub(r"{\1}", raw))
     return path if path.startswith("/") else "/" + path
 
 
@@ -920,6 +964,29 @@ def django_route(raw: str, regex: bool) -> str:
     if regex:
         raw = _DJANGO_REGEX_GROUP_RE.sub(r"<\1>", raw).lstrip("^").rstrip("$")
     return _FLASK_PATH_RE.sub(r"{\1}", raw)
+
+
+def _django_viewset_actions(call: ast.Call) -> list[tuple[str, str]] | None:
+    """Extract literal HTTP-method -> action-name pairs from a DRF
+    `ViewSet.as_view({"get": "list", "post": "create"})` call (first positional
+    or `actions=` keyword). Returns None when no dict literal is given or no
+    valid pairs are found so callers keep the existing class-level fallback."""
+    actions_arg = call.args[0] if call.args else next(
+        (kw.value for kw in call.keywords if kw.arg == "actions"), None
+    )
+    if not isinstance(actions_arg, ast.Dict):
+        return None
+    mapping: dict[str, str] = {}
+    for k_node, v_node in zip(actions_arg.keys, actions_arg.values):
+        raw_method = _str_const(k_node)
+        raw_action = _str_const(v_node)
+        if raw_method is None or raw_action is None:
+            continue
+        method = raw_method.strip().upper()
+        action = raw_action.strip()
+        if method in _DJANGO_ACTION_METHODS and action:
+            mapping[method] = action
+    return list(mapping.items()) or None
 
 
 def join_route(prefix: str, route: str) -> str:
@@ -1297,10 +1364,13 @@ class PythonAnalyzer:
         es_vars = self._client_vars(tree, imports, _ES_CLIENTS)
         email_vars = self._client_vars(tree, imports, _EMAIL_CLIENTS)
         kafka_vars = self._client_vars(tree, imports, _KAFKA_CLIENTS)
+        http_vars = self._client_vars(tree, imports, _HTTP_CLIENTS)
+        kombu_vars = self._kombu_vars(tree, imports)
         db_vars = self._db_vars(tree, imports)
 
         def add_function(node: ast.FunctionDef | ast.AsyncFunctionDef, qualname: str) -> None:
-            visitor = _FunctionVisitor(imports, redis_vars, es_vars, email_vars, db_vars, kafka_vars)
+            visitor = _FunctionVisitor(
+                imports, redis_vars, es_vars, email_vars, db_vars, kafka_vars, http_vars, kombu_vars)
             for stmt in node.body:
                 visitor.visit(stmt)
             http_methods = set(visitor.request_methods)
@@ -1792,9 +1862,45 @@ class PythonAnalyzer:
                 target, value = node.optional_vars, node.context_expr
             else:
                 continue
-            if (isinstance(target, ast.Name) and isinstance(value, ast.Call)
+            if (isinstance(target, (ast.Name, ast.Attribute)) and isinstance(value, ast.Call)
                     and imports.qualify(dotted(value.func) or "") in client_ctors):
-                found.add(target.id)
+                # `cache = redis.Redis()` and `self.cache = redis.Redis()` both name a client.
+                found.add(target.id if isinstance(target, ast.Name) else target.attr)
+        return frozenset(found)
+
+    @staticmethod
+    def _kombu_vars(tree: ast.Module, imports: _Imports) -> frozenset[str]:
+        """Names bound to a kombu Producer: a constructor, `conn.Producer()`, or
+        `producers[...].acquire()`, including `with ... as name`."""
+        connections = PythonAnalyzer._client_vars(tree, imports, _KOMBU_CONNECTIONS)
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and len(node.targets) == 1:
+                target, value = node.targets[0], node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                target, value = node.target, node.value
+            elif isinstance(node, ast.NamedExpr):
+                target, value = node.target, node.value
+            elif isinstance(node, ast.withitem):
+                target, value = node.optional_vars, node.context_expr
+            else:
+                continue
+            if isinstance(value, ast.Await):
+                value = value.value
+            if not isinstance(target, (ast.Name, ast.Attribute)) or not isinstance(value, ast.Call):
+                continue
+            func = value.func
+            qualified = imports.qualify(dotted(func) or "")
+            produced = qualified in _KOMBU_PRODUCERS or qualified == "kombu.pools.producers[].acquire"
+            if not produced and isinstance(func, ast.Attribute) and func.attr == "Producer":
+                base = func.value
+                base_name = (dotted(base) or "").split(".")[-1]
+                produced = base_name in connections or (
+                    isinstance(base, ast.Call)
+                    and imports.qualify(dotted(base.func) or "") in _KOMBU_CONNECTIONS
+                )
+            if produced:
+                found.add(target.id if isinstance(target, ast.Name) else target.attr)
         return frozenset(found)
 
     @staticmethod
@@ -2248,9 +2354,12 @@ class PythonAnalyzer:
                     mounts.append(Mount(framework="django", prefix=route, target=target, file=rel, line=node.lineno))
                 continue
 
-            # Class-based view: SomeView.as_view() -> expanded per HTTP method by the pipeline.
+            # Class-based view: SomeView.as_view() -> expanded per HTTP method by the pipeline,
+            # or DRF ViewSet.as_view({"get": "list", "post": "create"}) -> one entry per action.
+            actions: list[tuple[str, str]] | None = None
             if isinstance(view, ast.Call) and (dotted(view.func) or "").endswith(".as_view"):
                 target = (dotted(view.func) or "")[: -len(".as_view")]
+                actions = _django_viewset_actions(view)
             else:
                 target = dotted(view)
             if not target or "()" in target:
@@ -2258,6 +2367,21 @@ class PythonAnalyzer:
             local = target if "." not in target and target not in imports.map else None
             handler = f"{rel}::{local}" if local else imports.qualify(target)
             path = join_route("", route)
+            if actions:
+                for method, action in actions:
+                    eps.append(
+                        EntryPoint(
+                            kind="http_route",
+                            framework="django",
+                            handler=f"{handler}.{action}",
+                            file=rel,
+                            line=node.lineno,
+                            name=f"{method} {path}",
+                            method=method,
+                            path=path,
+                        )
+                    )
+                continue
             eps.append(
                 EntryPoint(kind="http_route", framework="django", handler=handler, file=rel, line=node.lineno,
                            name=f"ANY {path}", method="ANY", path=path)

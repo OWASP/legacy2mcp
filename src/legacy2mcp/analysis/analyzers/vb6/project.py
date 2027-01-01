@@ -5,11 +5,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from legacy2mcp.analysis.analyzers.vb6 import api
 from legacy2mcp.analysis.analyzers.vb6.syntax import Declare, Param, Procedure, Token, VbFile
 from legacy2mcp.analysis.model import Function
+
+if TYPE_CHECKING:
+    from legacy2mcp.analysis.analyzers.vb6.queries import SavedQueries
 
 MAX_NAMESAKES = 8  # more procedures of one name than this can't be told apart
 _MAX_REACH = 3_000
@@ -128,10 +131,22 @@ class _Facts:
     waits: bool = False  # for something the user does, which can run any event handler
 
 
+def _opens_other(tokens: list[Token]) -> bool:
+    words = [t.text.lower() for t in tokens]
+    return any(
+        word in ("opendatabase", "createdatabase", "opencurrentdatabase", "newcurrentdatabase", "opencurrentdatabasewithoptions")
+        or word in ("currentdb", "docmd", "dbengine") and i and words[i - 1] == "." and (i < 2 or words[i - 2] != "application")
+        for i, word in enumerate(words)
+    )
+
+
 class Project:
     """Every name one module can use from another. A repository can hold several VB
     projects, so of modules or procedures with the same name the nearest one is
     meant. If several are equally near, the call stays unresolved and all are followed."""
+
+    queries: SavedQueries
+    _opens_others: bool | None = None
 
     def __init__(self, units: list[Vb6Unit]):
         self.units: dict[str, list[Vb6Unit]] = {}
@@ -201,13 +216,21 @@ class Project:
             return "class:" + last
         return "struct" if last in self.types else api.type_tag(name)
 
+    def opens_other_databases(self) -> bool:
+        """Whether any code here opens another database, or uses another Access: `ledger.DoCmd`."""
+        if self._opens_others is None:
+            statements = (s.tokens for units in self.units.values() for unit in units
+                          for proc in unit.procs.values() for part in proc.parts for s in part.statements)
+            self._opens_others = any(_opens_other(tokens) for tokens in statements)
+        return self._opens_others
+
     def units_named(self, name: str, path: str) -> list[Vb6Unit]:
-        return self._near("unit", name, path, self.units.get(name, []), lambda unit: unit.path)
+        return self.nearest("unit", name, path, self.units.get(name, []), lambda unit: unit.path)
 
     def publics_named(self, name: str, path: str) -> list[Proc]:
-        return self._near("proc", name, path, self.publics.get(name, []), lambda proc: proc.unit.path)
+        return self.nearest("proc", name, path, self.publics.get(name, []), lambda proc: proc.unit.path)
 
-    def _near(self, kind: str, name: str, path: str, found: list, path_of: Callable) -> list:
+    def nearest(self, kind: str, name: str, path: str, found: list, path_of: Callable) -> list:
         if len(found) < 2:
             return found
         key = (kind, name, path.rpartition("/")[0])

@@ -1,0 +1,22 @@
+# A read-only MCP server over a folder of Word, Markdown and text files.
+# Try it:
+#   legacy2mcp inspect --config examples/documents/config.template.yaml
+# Or skip this file entirely: `legacy2mcp init ./runbooks` writes one for you.
+# Reading .docx files needs: pip install "legacy2mcp[documents]"
+server:
+  name: documents-demo
+
+adapters:
+  - id: runbooks
+    type: documents
+    config:
+      # Folder the documents live under. Relative paths are resolved from
+      # where `legacy2mcp run` is started.
+      root: ./runbooks
+      # Globs under root naming the exposed documents (the default).
+      # include: ["**/*.[dD][oO][cC][xX]", "**/*.[mM][dD]", "**/*.[tT][xX][tT]"]
+      # max_file_bytes: 52428800
+      # max_bytes_per_call: 200000
+      # max_documents_per_call: 20
+      # max_search_results: 20
+      # timeout_seconds: 10

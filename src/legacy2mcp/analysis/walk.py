@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import codecs
 import os
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,8 +25,9 @@ from legacy2mcp.analysis.abl_detection import (
     is_abl_procedure_text,
 )
 from legacy2mcp.analysis.asp_detection import include_targets, is_asp_include_text
+from legacy2mcp.analysis.delphi_detection import FORM_SUFFIXES, looks_like_form, looks_like_pascal
 from legacy2mcp.analysis.sql_detection import sql_language
-from legacy2mcp.analysis.vb6_detection import looks_like_vb
+from legacy2mcp.analysis.vb6_detection import is_saved_query, looks_like_vb
 
 try:
     import pathspec
@@ -76,9 +78,19 @@ LANGUAGE_BY_EXT = {
     ".bas": "vb6",
     ".cls": "cls",  # vb6 or abl, by content
     ".frm": "vb6",
+    ".qdef": "vb6",
+    ".qry": "vb6",
     ".p": "abl",
     ".w": "abl",
     ".i": "abl",
+    # Delphi and Free Pascal, by content too (delphi_detection.py)
+    ".pas": "delphi",
+    ".pp": "delphi",
+    ".dpr": "delphi",
+    ".lpr": "delphi",
+    ".dfm": "delphi",
+    ".lfm": "delphi",
+    ".fmx": "delphi",
 }
 
 # Files with no extension that are still source: Play's route table lives at
@@ -97,12 +109,13 @@ DEFAULT_EXCLUDED_DIRS = {
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "e2e"}
 MIGRATION_DIRS = {"migrations", "alembic"}
 MAX_FILE_BYTES = 1_000_000
+MAX_FORM_BYTES = 20_000_000  # a Delphi form file holds the pictures on the form
 
 # Languages whose files are commonly written in a Windows code page rather than
 # UTF-8: a ColdFusion page or component authored on a Windows box is usually
 # Windows-1252, and read as UTF-8 its accented text comes out as replacement
 # characters, which hides the path or table it was written in.
-WINDOWS_1252_LANGUAGES = {"cfml", "tsql", "vb6", "vbnet", "abl"}
+WINDOWS_1252_LANGUAGES = {"cfml", "tsql", "vb6", "vbnet", "abl", "delphi"}
 
 
 def _decode_source_text(raw: bytes, language: str) -> str:
@@ -280,6 +293,38 @@ def _filter_abl_includes(
     return kept, unreadable
 
 
+_ROUTINE = re.compile(r"\b(?:create|alter)\s+(?:or\s+(?:replace|alter)\s+)?(?:\w+\s+)?(?:proc|procedure|function|trigger|package)\b", re.I)
+
+
+def _sql_file_language(path: Path) -> str | None:
+    return sql_language(read_source_text(path, "sql"))
+
+
+def _is_delphi(path: Path, suffix: str) -> bool:
+    if suffix in FORM_SUFFIXES:
+        with path.open("rb") as file:
+            return looks_like_form(file.read(4096))
+    return looks_like_pascal(read_source_text(path, "delphi"), suffix)
+
+
+def _is_access_query(source: SourceFile, files: list[SourceFile]) -> bool:
+    """Whether `app/queries/Clear.sql` belongs to the VBA code in `app/`. The same query as Access
+    itself saved it (`Clear.bas`) comes first, as in the tools that write both. SQL that only a server
+    has is a query if the export tool's `Clear.json` says so, but a procedure stays one."""
+    if _sql_file_language(source.path) is not None:
+        notes = source.path.with_suffix(".json")
+        if _ROUTINE.search(read_source_text(source.path, "sql")) or not notes.is_file():
+            return False
+        if '"clsDbQuery"' not in read_source_text(notes, "sql"):
+            return False
+    stem = source.rel[:-len(".sql")].lower()
+    app = source.rel.rpartition("/")[0].rpartition("/")[0]
+    code = [f.rel for f in files if f.language == "vb6" and f.path.suffix.lower() != ".sql"]
+    if any(rel.rpartition(".")[0].lower() == stem for rel in code):
+        return False
+    return any(not app or rel.startswith(app + "/") for rel in code)
+
+
 def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = False) -> WalkResult:
     _require_pathspec()
     root = root.resolve()
@@ -327,7 +372,9 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
 
     inc_candidates: list[SourceFile] = []
     abl_inc_candidates: list[SourceFile] = []
+    query_candidates: list[SourceFile] = []  # `queries/*.sql`: saved Access queries if VBA code is next to them
     vb6_excluded: list[str] = []  # may be another language's files, so counted only in a VB project
+    delphi_excluded: list[str] = []  # the same for a Delphi project
     cls_excluded: list[str] = []  # shared between VB6 and ABL, counted only when either is present
 
     for dirpath, dirnames, filenames in os.walk(root):
@@ -365,12 +412,15 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
                 reason = "type_declarations"
             if reason is None:
                 try:
-                    if full.stat().st_size > MAX_FILE_BYTES:
+                    if full.stat().st_size > (MAX_FORM_BYTES if full.suffix.lower() in FORM_SUFFIXES else MAX_FILE_BYTES):
                         reason = "too_large"
                 except OSError:  # vanished or unreadable mid-walk
                     reason = "unreadable"
             if reason and language == "vb6":
                 vb6_excluded.append(reason)
+                continue
+            if reason and language == "delphi":
+                delphi_excluded.append(reason)
                 continue
             if reason and language == "cls":
                 cls_excluded.append(reason)
@@ -394,19 +444,28 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
                     continue  # an Apex, LaTeX or unrecognized .cls
             elif language == "vb6":
                 try:
-                    if not looks_like_vb(read_source_text(full, language)):
+                    text = read_source_text(full, language)
+                    if not is_saved_query(text) and (suffix in (".qdef", ".qry") or not looks_like_vb(text)):
                         continue  # a QBasic or FreeBASIC .bas
                 except OSError:
                     vb6_excluded.append("unreadable")
                     continue
-            elif suffix == ".sql":
+            elif language == "delphi":
                 try:
-                    text = read_source_text(full, language)
+                    if not _is_delphi(full, suffix):
+                        continue  # a Puppet manifest or an Oracle form
+                except OSError:
+                    delphi_excluded.append("unreadable")
+                    continue
+            elif suffix == ".sql":
+                if rel_dir.rpartition("/")[2].lower() == "queries":
+                    query_candidates.append(SourceFile(path=full, rel=rel, language=language))
+                    continue
+                try:
+                    language = _sql_file_language(full)
                 except OSError:
                     bump("unreadable")
                     continue
-
-                language = sql_language(text)
                 if language is None:
                     bump("sql_dialect")
                     continue
@@ -428,10 +487,24 @@ def walk(root: Path, exclude: list[str] | None = None, include_tests: bool = Fal
 
             result.files.append(SourceFile(path=full, rel=rel, language=language))
 
+    for source in query_candidates:
+        try:
+            language = "vb6" if _is_access_query(source, result.files) else _sql_file_language(source.path)
+        except OSError:
+            bump("unreadable")
+            continue
+        if language is None:
+            bump("sql_dialect")
+            continue
+        result.files.append(SourceFile(path=source.path, rel=source.rel, language=language))
+
     has_vb6 = any(source.language == "vb6" for source in result.files)
     has_abl = any(source.language == "abl" for source in result.files)
     if has_vb6:
         for reason in vb6_excluded:
+            bump(reason)
+    if any(source.language == "delphi" for source in result.files):
+        for reason in delphi_excluded:
             bump(reason)
     if has_vb6 or has_abl:
         for reason in cls_excluded:

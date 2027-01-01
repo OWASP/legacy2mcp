@@ -1,0 +1,33 @@
+# COM objects on this Windows machine. Needs: pip install "legacy2mcp[com]"
+server:
+  name: accounting
+adapters:
+  - id: accounting
+    type: com
+    config:
+      # For a 32-bit server (most VB6 DLLs), a 32-bit Python that has pywin32.
+      # python: C:\Python312-32\python.exe
+      timeout_seconds: 30
+      allow_write_operations: false
+      objects:
+        - name: ledger
+          prog_id: Acme.Ledger
+          members:
+            - name: OpenPeriod          # a property: a read
+            - name: FindInvoice         # a method: a write, unless you say otherwise
+              read_only: true
+              description: Find an invoice by its number.
+            - name: PostInvoice         # hidden until allow_write_operations is true
+        - name: rates                   # no type library: describe each member here
+          prog_id: Acme.Rates
+          members:
+            - name: Lookup
+              kind: method
+              read_only: true
+              parameters:
+                - {name: Currency, type: string}
+                - {name: OnDate, type: date, required: false}
+security:
+  audit:
+    enabled: true
+    path: ./legacy2mcp-audit.log

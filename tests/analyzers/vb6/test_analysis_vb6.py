@@ -466,13 +466,16 @@ def test_orders_project(tmp_path):
     shutil.copytree(ORDERS, tmp_path, dirs_exist_ok=True)
     result = _scan(tmp_path)
     assert {m.path for m in result.modules if m.language == "vb6"} == {
-        "frmOrder.frm", "clsOrder.cls", "modMain.bas", "modPayments.bas",
+        "frmOrder.frm", "clsOrder.cls", "modMain.bas", "modPayments.bas", "modClosing.bas",
+        "queries/qryArchiveOrders.bas", "queries/qryClearVoided.sql", "queries/qryOpenOrders.bas",
     }
     assert _flow(result, "frmOrder.Form_Load", "message_handler").risk == READ
     assert _flow(result, "frmOrder.cmdSave_Click", "message_handler").risk == LOW
     assert _flow(result, "modPayments.ReconcilePayments").risk == HIGH
     assert _flow(result, "modPayments.RefreshLedger").risk in (LOW, HIGH)
     assert _flow(result, "modMain.Main").risk in (LOW, HIGH)
+    assert _flow(result, "modClosing.CloseMonth").risk == HIGH
+    assert _flow(result, "modClosing.ShowOpenOrders").risk == READ
     assert "frmOrder.lstOrders_Click" not in {f.entry_name for f in result.flows}
 
 

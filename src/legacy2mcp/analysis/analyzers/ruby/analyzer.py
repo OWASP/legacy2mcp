@@ -102,6 +102,9 @@ _HTTP_READ = {"get", "head", "get_response", "get_print"}
 _HTTP_WRITE = {"post", "put", "patch", "delete", "post_form", "request"}
 _RAW_SQL_CALLS = {"execute", "exec_query", "exec_update", "exec_insert", "exec_delete", "find_by_sql",
                   "select_all", "select_one", "select_value", "select_values", "select_rows"}
+# `SELECT 1; #{more}`: a whole statement that can't be seen.
+_HIDDEN_STATEMENT_RE = re.compile(r";\s*\{\}")
+_SQL_WRAPPERS = {"sql", "format", "sprintf", "String"}
 _AR_READ = {
     "find", "find_by", "where", "all", "first", "last", "take", "pluck", "count", "exists",
     "sum", "average", "minimum", "maximum", "order", "limit", "offset", "includes", "joins",
@@ -184,17 +187,111 @@ def _walk_outside_methods(node):
         stack.extend(reversed(n.named_children))
 
 
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "s": " ", "\n": "", "\r\n": ""}
+_CODE_ESCAPE_RE = re.compile(r"\\(?:u\{(?P<many>[^}]*)\}|u(?P<hex4>[0-9a-fA-F]{4})|x(?P<hex>[0-9a-fA-F]{1,2})|(?P<octal>[0-7]{1,3}))\Z")
+_MAX_STEPS = 500
+# These change only the whitespace of a text: `<<~SQL.squish`.
+_WHITESPACE_CALLS = {"squish", "strip", "lstrip", "rstrip", "chomp", "strip_heredoc", "freeze"}
+
+
+def _escape_value(text: str) -> str:
+    """What an escape in a double-quoted string stands for: `\\n` is a line break, `\\"` a quote."""
+    match = _CODE_ESCAPE_RE.match(text)
+    if match is None:
+        # An unknown one, such as a control character, still separates two words.
+        return _ESCAPES.get(text[1:], text[1:] if len(text) == 2 and not text[1:].isalnum() else " ")
+    if match["many"] is not None:
+        codes = [int(c, 16) for c in match["many"].split() if re.fullmatch(r"[0-9a-fA-F]{1,6}", c)]
+    elif match["octal"]:
+        codes = [int(match["octal"], 8)]
+    else:
+        codes = [int(match["hex4"] or match["hex"], 16)]
+    return "".join(_character(code) for code in codes)
+
+
+def _character(code: int) -> str:
+    if code < 32:
+        return chr(code) if chr(code) in "\n\r\t" else " "
+    return "\ufffd" if 0xD800 <= code <= 0xDFFF or code > 0x10FFFF else chr(code)
+
+
+def _heredoc_body(start):
+    """The body of a `<<~SQL`. It begins at the end of that line, after the bodies of
+    the heredocs before it on the line, and is a later sibling of a node around `start`."""
+    row = start.start_point[0]
+    steps = _MAX_STEPS  # a generated line can be very long
+    scope = start
+    while True:
+        body = scope.next_sibling
+        while body is not None and body.type != "heredoc_body" and body.start_point[0] == row and steps > 0:
+            body = body.next_sibling
+            steps -= 1
+        if body is not None and body.type == "heredoc_body" and body.start_point[0] == row:
+            break
+        scope = scope.parent
+        if scope is None or steps <= 0:
+            return None
+    stack = []
+    before = body.prev_sibling
+    while before is not None and before.end_point[0] >= row and steps > 0:
+        stack.append(before)
+        before = before.prev_sibling
+        steps -= 1
+    while stack:
+        n = stack.pop()
+        steps -= 1
+        if steps <= 0:
+            return None
+        if n.end_point[0] < row or n.start_byte >= start.start_byte or n.type == "heredoc_body":
+            continue
+        if n.type == "heredoc_beginning" and n.start_point[0] == row:
+            body = body.next_sibling
+            if body is None or body.type != "heredoc_body":
+                return None
+        stack.extend(n.children)
+    end = next((c for c in body.children if c.type == "heredoc_end"), None)
+    tag = _text(start).lstrip("<~-").strip("\"'`")
+    return body if tag and _text(end).strip() == tag else None
+
+
 def _string_value(node) -> str | None:
     """Literal value of a string node; `#{...}` interpolations become `{}`."""
     if node is None or node.type != "string":
         return None
+    return _joined(node)
+
+
+def _joined(node, sql: bool = False) -> str:
     out = []
     for c in node.named_children:
-        if c.type == "string_content":
+        if c.type in ("string_content", "heredoc_content"):
             out.append(_text(c))
+        elif c.type == "escape_sequence":
+            # `sql_effect` reads `\\n` in a query as it is written in most languages, so `\\\\` stays two.
+            out.append("\\\\" if sql and _text(c) == "\\\\" else _escape_value(_text(c)))
         elif c.type == "interpolation":
-            out.append("{}")
+            inner = _sql_value(c.named_children[0]) if sql and c.named_child_count == 1 else None
+            out.append("{}" if inner is None else inner)
     return "".join(out)
+
+
+def _sql_value(node) -> str | None:
+    """The text of a query: a string, `"a" "b"`, or a heredoc, also with `.squish`."""
+    if node is None:
+        return None
+    if node.type == "string":
+        return _joined(node, sql=True)
+    if node.type == "chained_string":
+        return "".join(_sql_value(c) or "" for c in node.named_children)
+    if node.type == "heredoc_beginning" and not _text(node).endswith("`"):
+        body = _heredoc_body(node)
+        return None if body is None else _joined(body, sql=True)
+    if node.type == "call" and _text(node.child_by_field_name("method")) in _WHITESPACE_CALLS:
+        value = _sql_value(node.child_by_field_name("receiver"))
+        if value is not None and _text(node.child_by_field_name("method")) == "squish":
+            return " ".join(value.split())  # a `-- comment` now goes on to the end
+        return value
+    return None
 
 
 def _symbol_value(node) -> str | None:
@@ -414,6 +511,21 @@ def _literal_arg(call, index: int) -> str | None:
     return None
 
 
+def _sql_literal(call) -> str | None:
+    """The query a raw SQL call runs, or None if it isn't known. An inner call gives its
+    own text only if it is `Arel.sql("...")` or the like, not `build("SELECT 1")`."""
+    args = _args(call)
+    node = args[0] if args else None
+    if node is not None and node.type == "pair":  # `exec_query(sql: "...")`
+        node = next((a.child_by_field_name("value") for a in args if a.type == "pair" and _key_name(a.child_by_field_name("key")) == "sql"), None)
+    value = _sql_value(node)
+    if value is None and node is not None and node.type in _CALL_TYPES:
+        name = _text(node.child_by_field_name("method"))
+        if name in _SQL_WRAPPERS or name.startswith("sanitize_sql") or _text(node).startswith("String.new("):
+            value = next((v for v in map(_sql_value, _args(node)) if v is not None), None)
+    return value
+
+
 def _option_literal(call, key: str) -> str | None:
     for node in _args(call):
         if node.type != "pair":
@@ -500,11 +612,11 @@ def classify_ruby_call(call, name: str, ctx: _Context) -> SideEffect | None:
 
     # Raw SQL: connection.execute("DELETE ..."), Model.find_by_sql("SELECT ...").
     if last in _RAW_SQL_CALLS:
-        sql = _literal_arg(call, 0) or _option_literal(call, "sql")
+        sql = _sql_literal(call)
         parsed = sql_effect(sql) if sql else None
-        if parsed:
+        if parsed and not (parsed[0] == "read" and _HIDDEN_STATEMENT_RE.search(sql)):
             return effect("db", parsed[0], parsed[1], verb=parsed[2])
-        if last in {"execute", "exec_query", "exec_update", "exec_insert", "exec_delete"}:
+        if parsed or last in {"execute", "exec_query", "exec_update", "exec_insert", "exec_delete"} or _literal_arg(call, 0):
             return effect("db", "unknown")
         return None
 

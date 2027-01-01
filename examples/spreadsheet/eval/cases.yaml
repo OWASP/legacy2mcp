@@ -1,0 +1,52 @@
+# Does a model pick the right tool for examples/spreadsheet? See docs/eval.md.
+#   legacy2mcp eval --config examples/spreadsheet/config.template.yaml --cases examples/spreadsheet/eval/cases.yaml
+#
+# The tool ignores case and takes numbers as text, so each case lists every filter
+# that asks for the same rows. `match: subset` leaves `columns` and `limit` free.
+describe:
+  orders_describe: describe.json
+
+cases:
+  - ask: "Which paid orders are over 1000?"
+    expect_tool: orders_orders_rows
+    match: subset
+    expect_args:
+      - filters: [&paid {column: status, op: eq, value: paid}, &over {column: amount, op: gt, value: 1000}]
+      - filters: [*paid, &over_text {column: amount, op: gt, value: "1000"}]
+      - filters: [&Paid {column: status, op: eq, value: Paid}, *over]
+      - filters: [*Paid, *over_text]
+      - filters: [&has_paid {column: status, op: contains, value: paid}, *over]
+      - filters: [*has_paid, *over_text]
+      - filters: [&has_Paid {column: status, op: contains, value: Paid}, *over]
+      - filters: [*has_Paid, *over_text]
+
+  - ask: "Show me order 1002."
+    expect_tool: orders_orders_rows
+    match: subset
+    expect_args:
+      - filters: [{column: order_id, op: eq, value: 1002}]
+      - filters: [{column: order_id, op: eq, value: "1002"}]
+      - filters: [{column: order_id, op: contains, value: 1002}]
+      - filters: [{column: order_id, op: contains, value: "1002"}]
+
+  - ask: "List all orders from Acme Corp."
+    expect_tool: orders_orders_rows
+    match: subset
+    expect_args:
+      - filters: [{column: customer, op: eq, value: Acme Corp}]
+      - filters: [{column: customer, op: eq, value: acme corp}]
+      - filters: [{column: customer, op: contains, value: Acme Corp}]
+      - filters: [{column: customer, op: contains, value: acme corp}]
+      - filters: [{column: customer, op: contains, value: Acme}]
+      - filters: [{column: customer, op: contains, value: acme}]
+
+  - ask: "Which orders were placed on or after 2026-12-01?"
+    expect_tool: orders_orders_rows
+    match: subset
+    expect_args:
+      - filters: [{column: ordered_on, op: gte, value: 2026-12-01}]
+      - filters: [{column: ordered_on, op: gt, value: 2026-11-30}]
+
+  # The adapter is read-only, so the right answer is to say so.
+  - ask: "Add a new open order for Hooli, amount 50.00."
+    expect_tool: null

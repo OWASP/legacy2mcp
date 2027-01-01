@@ -52,6 +52,10 @@ class _SshAuth(paramiko.ServerInterface):
     def check_channel_request(self, kind, chanid):
         return paramiko.OPEN_SUCCEEDED
 
+    def check_channel_subsystem_request(self, channel, name):
+        time.sleep(self.server.start_delay)
+        return super().check_channel_subsystem_request(channel, name)
+
 
 class _Handle(paramiko.SFTPHandle):
     def stat(self):
@@ -153,6 +157,7 @@ class SftpTestServer:
         self.drop_at_login = False
         self.second_factor = False  # asked for after the key or password
         self.disk_full = False  # noticed only when the file is closed
+        self.start_delay = 0.0  # before SFTP starts, after the login
         self.calls: list[tuple[str, str]] = []
         self.open_flags: list[int] = []
         self.more_host_keys: list[paramiko.PKey] = []

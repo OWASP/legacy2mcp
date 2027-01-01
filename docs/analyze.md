@@ -1,6 +1,6 @@
 # `legacy2mcp analyze`, `report` and `generate`
 
-Point legacy2mcp at a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, PHP, Fortran, C++, ColdFusion, Classic ASP, VB.NET, VB6/VBA, Oracle PL/SQL, T-SQL (SQL Server) or Progress 4GL / OpenEdge ABL codebase and it
+Point legacy2mcp at a local Python, JavaScript/TypeScript, Java, Kotlin, Scala, Elixir, Ruby, Perl, PHP, Fortran, C++, ColdFusion, Classic ASP, VB.NET, VB6/VBA, Delphi / Object Pascal, Oracle PL/SQL, T-SQL (SQL Server) or Progress 4GL / OpenEdge ABL codebase and it
 tells you what the code does, which business flows exist, how risky each one
 is, which MCP tools to build and in what order. It can then generate the MCP
 server for the flows you approve.
@@ -123,6 +123,11 @@ so a GET flow doesn't inherit its POST branch's writes.
    token changes, dangerous process commands, HTTP DELETE). Each reason carries its `file:line`. A write
    with no visible authentication middleware or token check is flagged;
    sign-in, sign-up and password-reset routes are public by design and not flagged.
+   If the analyzer cannot resolve an HTTP route's handler, it has not assessed
+   the handler's effects. It rates DELETE as high risk and every other method
+   as low-risk write, including GET. The report explains that the risk is
+   unverified. These proposals are excluded by default even when the route is
+   exposable.
 6. **AI enrichment** (optional, see below).
 7. **Orchestration blueprint**: a coordinator, one specialist agent per
    business domain (at most 8), an operations agent for background flows, and an approval
@@ -146,7 +151,7 @@ fails the test.
 | Kind | Op | Risk | Rule |
 | --- | --- | --- | --- |
 | `db` | `read` | read-only | reads never add risk |
-| `db` | `write` | low-risk write | writes the target rows; a delete verb (`DELETE`, `DROP`, `TRUNCATE`, `destroy`, `deleteMany`, ...) is high-risk |
+| `db` | `write` | low-risk write | writes the target rows, or moves a sequence (`NEXT VALUE FOR`, `NEXTVAL`, `setval`, `GEN_ID`); a delete verb (`DELETE`, `DROP`, `TRUNCATE`, `destroy`, `deleteMany`, ...) is high-risk |
 | `db` | `unknown` | low-risk write | SQL that couldn't be classified as read or write, including `SELECT FOR UPDATE`, dynamic SQL (`EXECUTE IMMEDIATE`, `EXEC (@sql)`, `sp_executesql`), unresolved PL/SQL and procedures whose source isn't in the scanned code |
 | `http_out` | `read` | read-only | reads never add risk |
 | `http_out` | `write` | high-risk write | sends data to an external service; a relative path starting with a single `/` (the app's own API) is low-risk, while `//host/path` is an external URL |
@@ -171,7 +176,7 @@ fails the test.
 | `process` | `unknown` | low-risk write | runs a program outside the analyzed code (`system`, `popen`, `subprocess`, `child_process`, `Runtime.exec`, `exec.Command`, `Process.Start`, `execute_command_line`, ...); always a write, high-risk when the command is dynamic or `xp_cmdshell` |
 | `unresolved` | `read` | read-only | never recorded: an unresolved call is always `unknown` |
 | `unresolved` | `write` | low-risk write | never recorded: an unresolved call is always `unknown` |
-| `unresolved` | `unknown` | low-risk write | a call, include or unparsed code whose effects aren't known (PHP and VB6/VBA only) |
+| `unresolved` | `unknown` | low-risk write | a call, include or unparsed code whose effects aren't known (PHP, VB6/VBA and Delphi only) |
 
 **Running another program** is a `process` effect in every analyzer: Python
 `subprocess`, `os.system`/`os.popen`/`os.exec*`/`os.spawn*` and asyncio
@@ -179,6 +184,7 @@ subprocesses; Node `child_process`, `execa` and `shelljs.exec`; Java and Kotlin
 `Runtime.exec` and `ProcessBuilder.start`; Go `exec.Command`/`CommandContext`,
 `syscall.Exec` and `os.StartProcess`; VB.NET `Process.Start` and `Shell()`;
 VB6/VBA `Shell`, `WScript.Shell` `Run`/`Exec` and DLL functions;
+Delphi `ShellExecute`, `WinExec`, `CreateProcess`, `TProcess` and DLL functions;
 C/C++ `system`/`popen`/`exec*`; Fortran `execute_command_line`; T-SQL
 `xp_cmdshell`; PHP `exec`, `system`, `shell_exec`, `passthru`, `popen`,
 `proc_open`, `pcntl_exec` and backticks. A command made only of string literals
@@ -186,10 +192,12 @@ is a low-risk write. Any other argument (request input, a variable, a
 concatenation or a `ProcessBuilder`, whose command is set elsewhere) makes it
 high-risk.
 
-The entry point itself adds two rules. An HTTP `DELETE` is a high-risk write,
+The entry point itself adds rules. An HTTP `DELETE` is a high-risk write,
 and a `POST`/`PUT`/`PATCH` whose handler shows no write is a low-risk write
 with a "verify" reason. A read-only flow whose handler name suggests a write
-gets the same low-risk reason.
+gets the same low-risk reason. An HTTP route whose handler cannot be resolved
+is never read-only: `DELETE` is a high-risk write and every other method,
+including `GET`, is a low-risk write with unverified risk.
 
 A flow cut at the depth or step limit is never read-only, because nothing past
 the limit was checked. If no write was found before the cut, it is a low-risk
@@ -270,17 +278,28 @@ It selects tools from `--flows` (flow ids or tool names), the report's
 the existing REST adapter (HTTP routes) and db adapter (stored procedures),
 so every tool gets JSON-Schema validation and audit logging.
 Selected write tools are in the config but stay hidden until
-`allow_write_operations: true` (`--allow-writes`). The config's `# TODO`
-header lists what static analysis couldn't settle: structured request
-bodies to spell out field by field, form-encoded endpoints, header or cookie
-inputs the REST endpoint can't send (left out), missing auth, the base URL,
-and the human approval your MCP client should require for high-risk tools
-(legacy2mcp audit-logs every call but doesn't pause for approval). Check the
-result with `legacy2mcp inspect --config config.yaml`.
+`allow_write_operations: true` (`--allow-writes`). If you explicitly select
+an exposable route with an unresolved handler, the generated endpoint is
+marked `write: true` and `needs_review: true`, even for GET, as long as the
+analysis is fresh; a selection does not re-derive the risk of an older
+analysis (next paragraph). It stays hidden unless write operations are
+enabled. The config's `# TODO` header lists what static analysis couldn't
+settle: structured request bodies to spell out field by field, form-encoded
+endpoints, header or cookie inputs the REST endpoint can't send (left out),
+missing auth, the base URL, and the human approval your MCP client should
+require for high-risk tools (legacy2mcp audit-logs every call but doesn't
+pause for approval). Check the result
+with `legacy2mcp inspect --config config.yaml`.
 
 When you generate from a fresh analysis, tool descriptions omit userinfo from
 recorded absolute outbound URLs. Regenerate the analysis first if it was saved
-by an older version that recorded those credentials.
+by an older version that recorded those credentials. An analysis saved by a
+version that still rated unresolved routes as read-only keeps those read-only
+proposals, and `generate` trusts the saved proposals, so re-run `analyze`
+before `generate` after upgrading. A `selections.json` exported from an older
+report can still name such a route: `generate` matches selections by flow id
+or tool name and does not re-check why a route was selected, so review a
+pre-upgrade selection file before passing it to `generate`.
 
 ### `generate --scaffold`: a wrapper for functions with no entry point
 
@@ -379,10 +398,22 @@ never contains an absolute local path. Top-level sections: `summary`, `scan`,
 
 This is static analysis. Calls through dynamic dispatch, dependency
 injection containers, reflection, or variables whose type isn't visible
-locally aren't followed, so "read-only" means "no write was found". Treat
+locally aren't followed, so "read-only" means "no write was found". A route
+whose handler cannot be resolved is not marked read-only. Treat
 the report as a map to review, not a proof. Python, JS/TS, Java, Kotlin, Scala, Elixir, Ruby, PHP, Perl, C++, Fortran,
-ColdFusion, Classic ASP, VB.NET, VB6/VBA, PL/SQL and T-SQL are currently supported;
+ColdFusion, Classic ASP, VB.NET, VB6/VBA, Delphi, PL/SQL and T-SQL are currently supported;
 other languages are on the [roadmap](roadmap.md).
+
+In JavaScript and TypeScript, queries built with Drizzle, Knex, Kysely and
+Supabase are recognized by the name of the handle: `db`, `database`, `knex`,
+`trx`, `tx`, `transaction`, `supabase`, or a name that ends in one of these
+(`ordersDb`). A Knex instance created in the same file can have any name.
+Knex's `knex.schema` and Supabase's `rpc()` and `storage` are not covered.
+
+A Prisma client is recognized by the name `prisma`, a name that contains it
+(`prismaClient`), `db`, `database`, `tx`, `trx`, or a name that ends in one of
+these (`ctx.db.order.create()`). The client that `prisma.$transaction(async
+(tx) => ...)` passes to its callback can have any name.
 
 PL/SQL analysis is deliberately limited to common static patterns.
 It is not a complete Oracle grammar or a runtime security audit.
@@ -491,13 +522,10 @@ such as `GET /<LEGACY_ORDERS>`, paths with an optional or tailcard segment
 and `QUERY` routes, and `handle { }` routes whose method is missing or is
 not an `HttpMethod.X` constant (shown as `ANY`). A route mounted under optional authentication
 only is reported as not authenticated, because the handler runs without
-credentials. A route whose handler cannot be resolved is still listed with
-the risk read-only — the risk is reported as read-only because handler
-effects were not assessed — and can still be proposed as a tool: when the
-handler reference is passed as the route's argument (`get("/x", ::h)`) the
-proposal carries a note, while a `::handler` reference inside the route
-body that cannot be resolved leaves the flow with no handler step and no
-note.
+credentials. An unresolved `::handler` passed as the route argument, such as
+`get("/x", ::h)`, leaves the route listed with an empty trace and an
+unresolved-handler note. An unresolved reference inside a recognized route
+body does not by itself make the entry handler unresolved.
 
 Inputs are the direct visible uses in a handler, not full body or form
 schemas: `call.parameters["x"]` counts as a path parameter only when the
@@ -550,8 +578,8 @@ after its class, or the class is the first type in the file. A file that
 declares several controllers resolves only the first. Two files declaring the
 same package and class name — a monorepo of sample apps — are ambiguous, and
 the handler is reported as unresolved rather than guessed at, so a route can
-show as read-only with "handler could not be resolved" when the class exists
-elsewhere under the same name.
+show "handler could not be resolved" when the class exists elsewhere under
+the same name; its risk is then reported as unverified, not read-only.
 
 **Auth.** Play's action builder is read from the expression the method
 returns: `Action`, `SecuredAction`, `AuthenticatedAction`, `UserAwareAction`
@@ -756,7 +784,8 @@ Side effects inside a `before_action` filter are not traced into the actions it
 wraps. A login filter with `if:` or `unless:` doesn't count as
 protection, because it may not run. `resource :person` finds `PeopleController`
 with Rails' default inflections, not with ones the app adds. As everywhere else, "read-only" means no write was
-found.
+found. A route whose handler cannot be resolved is never read-only: it is rated
+as a write whose risk is unverified.
 
 Perl has limits of its own. A route is only reported where the framework
 names it, so a PSGI/Plack application (`$app = sub { my $env = shift }`,
@@ -896,7 +925,8 @@ unterminated string or missing `End Sub`/`End Class` is marked with
 not valid UTF-8 are decoded as Windows-1252, like CFML.
 
 VB6 and VBA are read from exported source: `.bas`, `.cls` and `.frm` files,
-including Access forms and reports saved with `SaveAsText`. Code inside an
+including Access forms and reports saved with `SaveAsText`, and saved Access
+queries (`.bas`, `.qdef`, `.qry` or `queries/*.sql`, see below). Code inside an
 `.xlsm`, `.accdb` or `.docm` has to be exported first (in the VBA editor:
 File > Export File). Files of other languages that use the same extensions,
 such as Apex or LaTeX classes and other BASICs, are skipped. Nothing is run and
@@ -912,8 +942,8 @@ listed, and so is code with an effect that no entry point leads to.
 
 **What can't be seen is never read-only.** A call to a procedure or object that
 isn't in the project, `CallByName`, `Eval`, a DLL function that isn't known to be
-harmless, a saved Access query and code that can't be parsed are reported as
-effects to review. A call goes to the same module first, then to a public
+harmless, a saved Access query that isn't in the repository and code that can't
+be parsed are reported as effects to review. A call goes to the same module first, then to a public
 procedure. If a repository holds several projects, the nearest module of that
 name is meant; with two equally near ones the call stays unresolved and both are
 followed.
@@ -927,8 +957,33 @@ A field that is assigned (`rs!Total = 1`) counts as a write even without `Update
 because ADO saves it when the record changes. Connection strings, passwords and
 the path of a URL are not put in the report.
 
+**Saved Access queries.** `DoCmd.OpenQuery "Clear orders"` gives only a name. If
+the query is in the repository, it is shown as a step of its own with the tables
+it reads or changes. Two formats are read: what `SaveAsText` writes (`.bas`,
+`.qdef`, `.qry`), and plain SQL in a folder `queries` that has VBA code next to
+it, as current versions of the
+[Version Control Add-in](https://github.com/joyfullservice/msaccess-vcs-addin)
+write it. If a query is there in both, the first one is read. A `.sql` file with
+T-SQL or PL/SQL is read as that language, unless the add-in's `.json` file next to
+it says that it is a query; a file that creates a procedure always is. Names
+ignore case, and a query of the same database (the folder that `queries` is in)
+comes first.
+Queries and public VBA functions that a query uses are followed too. The result of
+running one (`OpenQuery`, `Execute`) stays "unknown", or gets worse, when the file isn't enough to tell: code sets the
+query's SQL to something else or loads another query under its name, it runs a
+stored procedure on a server or a function that isn't in the repository, the call
+goes through ADO, it can go to another database (`OpenDatabase`, or a second
+Access), or the only query of that name belongs to another database in the
+repository. If the code opens other databases anywhere, a query counts as its own
+only where the procedure itself shows it, as in `Set db = CurrentDb`.
+
+The file can be older than the query in the real database; that can't be seen. An
+import tool in the project that loads objects of any type from text files
+(`LoadFromText` without `acQuery` itself as the type) is taken to load these same
+files.
+
 **Not followed.** User controls (`.ctl`), project files (`.vbp`), the contents of
-saved queries and macros, forms bound to a table, printing, and events that start
+macros, forms bound to a table or query, printing, and events that start
 because code sets a control or a cell. Formatting, protecting or closing a
 document without saving it isn't counted. Some things look harmless and are not
 reported when the object or module they belong to isn't in the project: setting or
@@ -936,6 +991,60 @@ reading a property (`x.Status = 5`, `n = x.NextNumber`), a function without
 brackets (`n = NextNumber` looks like a variable), and in a UserForm or an Access
 form, whose files don't list the controls, a method that controls have too
 (`Store.Clear`). Other methods of third-party controls are reported as unresolved.
+
+Delphi and Free Pascal/Lazarus are read from units and programs (`.pas`, `.pp`,
+`.dpr`, `.lpr`) and form files (`.dfm`, `.lfm`, `.fmx`), as text or in the binary
+format. Nothing is compiled or run and no parser package is needed. Code on both
+sides of an `{$IFDEF}` is read. Form files can be up to 20 MB, because they hold
+the pictures on the form. Puppet manifests (`.pp`) and Oracle forms (`.fmx`) are
+skipped.
+
+**Entry points.** The form file decides: a property whose value names a method of
+the form's class or of a parent class is an event, and that method is a
+`message_handler`. So are methods that code sets as an event
+(`Button1.OnClick := Save`) and `message` methods. The name `Button1Click` or a
+`Sender` parameter alone means nothing. Inherited forms and frames use the
+components and events of their parent's form file. If a control has an `Action`
+and an `OnClick`, both are followed. A program (`.dpr`, `.lpr`) is a
+`cli_command`: its main block and the `initialization` of the units it uses, not
+what the user does later. WebBroker actions are `http_route`, from the form file
+and from code (`PathInfo`, `MethodType`, `OnAction`, `Producer`); one without a
+single clear method isn't offered as a runnable tool. `generate` doesn't turn
+handlers into tools. The caption of a button is shown next to its handler as a
+label; it has no influence on the risk. One that looks like a password, a connection
+string or a URL is left out. An entry point without any effect is
+counted in the scan notes, not listed, and so is code with an effect that no
+entry point leads to.
+
+**Effects.** SQL comes from the form file, `SQL.Text`, `SQL.Add`, `CommandText` or
+the call itself (`ExecSQL('...')`), in BDE, ADO, FireDAC, dbExpress, InterBase,
+Zeos, UniDAC and similar libraries. It is followed through variables, branches,
+loops, `with` blocks, parameters and other routines; the worst text it can be
+decides. On a dataset, `Edit`, `Append`, `Insert`, `Post`, `ApplyUpdates` and an
+assigned field are writes and `Delete` is a high-risk write; `List.Delete(0)` on a
+list is not. The object's type decides, not the name of the method. Events that a
+call leads to (`AfterPost`, `OnShow`, a constructor, a thread's `Execute`) are
+followed. Also: `TIdHTTP`, `TNetHTTPClient`, `THTTPSend` and `TRESTRequest` by
+method, `TIdSMTP`, FTP, sockets, files, INI files, the registry, programs that are
+started and DLL functions.
+
+**What can't be seen is reported for review.** SQL that can't be followed, a macro in
+SQL (`&Where`, `!Filter`), a stored procedure, a function in a query that isn't a
+common built-in one (`audit.log(id)` is the application's own) or a `dbo.` function of SQL Server, a call to something that isn't in the project, an
+`{$I file}`, `asm` and code that can't be parsed are reported as effects to review.
+As in the other languages, SQL that starts as a `SELECT` is a read when only the
+text joined after it isn't known (`'SELECT * FROM t WHERE ' + Filter`). If several
+units or classes have the same name and nothing says which one is meant, all of them
+are followed.
+
+**Not followed.** DataSnap and RAD Server methods, C++Builder code (its form files
+are counted in the notes), the content of `{$I}` files, printing, and controls that change
+data without any code, such as `TDBNavigator` (counted too). Connection strings,
+passwords and the path of a URL are not put in the report. Some things look
+harmless and are not reported when what they belong to isn't in the project:
+reading a property (`x.Status`), a function without brackets whose name
+doesn't say that it acts (`n := NextNumber` looks like a variable), and freeing an
+object through a `TObject` when nothing shows what it really is.
 
 Classic ASP analysis scans `<% ... %>` VBScript blocks with a dependency-free
 tokenizer; `<script runat="server">` blocks and JScript pages are not parsed.

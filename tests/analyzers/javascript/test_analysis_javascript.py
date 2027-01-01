@@ -198,6 +198,134 @@ def test_calls_that_only_look_like_raw_sql_have_no_sql_effect(call):
     assert not [e for e in _func(result, "f").side_effects if e.op != "read"]
 
 
+@pytest.mark.parametrize("call, verb", [
+    # Drizzle
+    ("db.delete(schema.orders).where(eq(orders.id, id)).returning()", "delete"),
+    ("db.delete(orders).where(eq(orders.id, id)).execute()", "delete"),
+    ("db.insert(orders).values(row)", "insert"),
+    ("db.update(orders).set(row).where(eq(orders.id, id))", "update"),
+    ("db.with(old).delete(orders).where(eq(orders.id, id))", "delete"),
+    ("this.db.delete(orders).returning()", "delete"),
+    # Knex, with the write before or after the filter
+    ('knex("orders").where({ id }).del()', "del"),
+    ('knex("orders").del().where({ id })', "del"),
+    ('knex("orders as o").update(row).where({ id })', "update"),
+    ('knex("orders").where({ id }).increment("views", 1)', "increment"),
+    ('trx("orders").where({ id }).delete()', "delete"),
+    ('this.knex("orders").insert(row)', "insert"),
+    ('knex.from("orders").where({ id }).del()', "del"),
+    ('knex.insert(row).into("orders")', "insert"),
+    # Kysely
+    ('db.deleteFrom("orders").where("id", "=", id).execute()', "delete"),
+    ('db.insertInto("orders").values(row).execute()', "insertInto"),
+    # Supabase
+    ('supabase.from("orders").delete().eq("id", id)', "delete"),
+    ('supabaseAdmin.from("orders").insert(row).select()', "insert"),
+])
+def test_query_builder_writes_name_the_table(call, verb):
+    result = _analyze("svc.ts", f"async function f(db, trx, id, row) {{ await {call}; }}")
+    effects = _func(result, "f").side_effects
+    assert [(e.kind, e.op, e.detail, e.verb) for e in effects] == [("db", "write", "orders", verb)]
+
+
+@pytest.mark.parametrize("call, verb", [
+    ("db.delete(orders)", "delete"),
+    ("db.delete(orders).execute()", "delete"),
+    ("db.insert(row)", "insert"),
+])
+def test_a_lone_argument_is_a_write_but_not_taken_for_a_table(call, verb):
+    result = _analyze("svc.ts", f"async function f(db, row) {{ await {call}; }}")
+    effects = _func(result, "f").side_effects
+    assert [(e.kind, e.op, e.detail, e.verb) for e in effects] == [("db", "write", "", verb)]
+
+
+def test_a_query_builder_write_inside_a_transaction_is_seen():
+    result = _analyze("svc.ts", """
+        async function f(db, id) {
+          await db.transaction(async (tx) => { await tx.delete(orders).where(eq(orders.id, id)); });
+        }
+    """)
+    assert _effects(result, "f") == [("db", "write", "orders")]
+
+
+@pytest.mark.parametrize("call", [
+    "db.select().from(orders).where(eq(orders.id, id))",
+    'knex("orders").where({ id }).first()',
+    'knex.select("*").from("orders")',
+    'db.selectFrom("orders").selectAll().execute()',
+    'supabase.from("orders").select("*")',
+])
+def test_query_builder_reads_stay_reads(call):
+    result = _analyze("svc.ts", f"async function f(db, id) {{ await {call}; }}")
+    assert _effects(result, "f") == [("db", "read", "orders")]
+
+
+def test_a_knex_instance_with_another_name_is_a_query_builder():
+    result = _analyze("svc.js", """
+        const store = require("knex")({ client: "pg" });
+        async function f(id) { await store("orders").del().where({ id }); }
+    """)
+    assert _effects(result, "f") == [("db", "write", "orders")]
+
+
+@pytest.mark.parametrize("call", [
+    "cache.delete(id)",
+    "dbCache.delete(id)",
+    "new Map().delete(id)",
+    'hash.update("orders")',
+    'Array.from("orders").map(String)',
+    'supabase.storage.from("orders").list()',
+    "db.update",
+    "db.close()",
+])
+def test_calls_that_only_look_like_a_query_builder_have_no_effect(call):
+    result = _analyze("svc.js", f"function f(db, id) {{ return {call}; }}")
+    assert _effects(result, "f") == []
+
+
+@pytest.mark.parametrize("params", ["(tx)", "tx", "(tx: Prisma.TransactionClient)", "(t)", "t"])
+def test_a_prisma_write_inside_a_transaction_is_seen(params):
+    client = "tx" if "tx" in params else "t"
+    result = _analyze("svc.ts", f"""
+        async function f(id) {{
+          await this.prisma.$transaction(async {params} => {{
+            const order = await {client}.order.findUnique({{ where: {{ id }} }});
+            if (order) await {client}.orderLine.deleteMany({{ where: {{ orderId: id }} }});
+          }});
+        }}
+    """)
+    assert _effects(result, "f") == [("db", "read", "order"), ("db", "write", "orderLine")]
+
+
+@pytest.mark.parametrize("call, op", [
+    ("tx.order.delete({ where: { id } })", "write"),  # a helper that is handed the transaction
+    ("db.order.update({ where: { id }, data: row })", "write"),
+    ("ctx.db.order.create({ data: row })", "write"),
+    ("ctx.db.order.create(args)", "write"),
+    ("prismaClient.order.upsert(args)", "write"),
+    ("this.prismaService.order.deleteMany()", "write"),
+    ("prisma.order.createManyAndReturn({ data: rows })", "write"),
+    ("prisma.order.updateManyAndReturn({ data: row })", "write"),
+    ("ctx.db.order.findMany()", "read"),
+    ("db.order.count({ where: { id } })", "read"),
+])
+def test_a_prisma_client_with_another_name_is_seen(call, op):
+    result = _analyze("svc.ts", f"async function f(ctx, db, tx, id, row, rows, args) {{ return {call}; }}")
+    assert _effects(result, "f") == [("db", op, "order")]
+
+
+@pytest.mark.parametrize("call", [
+    'db.cache.delete("key")',
+    "store.order.delete({ id })",
+    "ctx.cache.delete(id)",
+    "t.order.create({ id })",
+    "items.map(async (t) => t.order.create({ id }))",
+])
+def test_calls_that_only_look_like_prisma_have_no_effect(call):
+    result = _analyze("svc.ts", f"async function f(ctx, db, store, items, t, id) {{ return {call}; }}")
+    assert _effects(result, "f") == []
+
+
 def test_payment_sdk_packages_are_side_effects():
     result = _analyze("pay.js", """
         const Mollie = require("@mollie/api-client");
@@ -550,6 +678,258 @@ def test_nestjs_ignores_unrelated_use_guards_decorator():
     assert _nest_route_metadata(result) == [
         ("GET", "/guarded", [], False),
     ]
+
+
+def test_http_client_factories_track_verbs_and_base_urls_without_unknown_calls(tmp_path):
+    from legacy2mcp.analysis.pipeline import run_analysis
+
+    code = """
+        const express = require('express');
+        const axios = require('axios');
+        const got = require('got');
+        const superagent = require('superagent');
+        const http = require('http');
+        const { Pool } = require('undici');
+        const app = express();
+
+        app.get('/instance', async (req, res) => {
+          const client = axios.create({ baseURL: 'https://api.example.com' });
+          await client.post('/orders', {});
+          res.send('ok');
+        });
+
+        app.get('/require-create', async (req, res) => {
+          const api = require('axios').create({ baseURL: 'https://api.example.com' });
+          await api.delete('/orders/1');
+          res.send('ok');
+        });
+
+        app.get('/read-only', async (req, res) => {
+          const client = axios.create({ baseURL: 'https://api.example.com' });
+          await client.get('/orders');
+          res.send('ok');
+        });
+
+        app.get('/got-inst', async (req, res) => {
+          const g = got.extend({ prefixUrl: 'https://api.example.com' });
+          await g.post('orders');
+        });
+
+        app.get('/superagent-inst', async (req, res) => {
+          const agent = superagent.agent();
+          await agent.post('https://api.example.com/orders');
+        });
+
+        app.get('/undici-pool', async (req, res) => {
+          const pool = new Pool('https://api.example.com');
+          await pool.request({ path: '/orders', method: 'POST' });
+        });
+
+        app.get('/axios-request', async (req, res) => {
+          const client = axios.create({ baseURL: 'https://api.example.com' });
+          await client.request({ method: 'DELETE', url: '/orders/1' });
+        });
+
+        app.get('/http-agent', async (req, res) => {
+          const a = new http.Agent();
+          const b = http.Agent();
+          await a.post('/not-a-client');
+          res.json({ ok: Boolean(b) });
+        });
+
+        app.get('/chained', async (req, res) => {
+          await axios.create({ baseURL: 'https://api.example.com' }).post('/orders', {});
+        });
+    """
+    (tmp_path / "app.js").write_text(code, encoding="utf-8")
+    analysis = run_analysis(tmp_path)
+    risks = {t.name: t.risk for t in analysis.tools}
+    assert risks == {
+        "get_instance": "high_risk",
+        "get_require_create": "high_risk",
+        "get_read_only": "read_only",
+        "get_got_inst": "high_risk",
+        "get_superagent_inst": "high_risk",
+        "get_undici_pool": "high_risk",
+        "get_axios_request": "high_risk",
+        "get_http_agent": "read_only",
+        "get_chained": "high_risk",
+    }
+
+    parsed = _analyze("app.js", code)
+    assert _effects(parsed, "<GET /instance>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /require-create>") == [
+        ("http_out", "write", "https://api.example.com/orders/1"),
+    ]
+    assert _effects(parsed, "<GET /read-only>") == [
+        ("http_out", "read", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /got-inst>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /superagent-inst>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /undici-pool>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+    assert _effects(parsed, "<GET /axios-request>") == [
+        ("http_out", "write", "https://api.example.com/orders/1"),
+    ]
+    assert _effects(parsed, "<GET /http-agent>") == []
+    assert _effects(parsed, "<GET /chained>") == [
+        ("http_out", "write", "https://api.example.com/orders"),
+    ]
+
+
+def test_http_client_direct_calls_dynamic_request_and_base_url_clearing():
+    # B1: calling a client instance directly must not be dropped as a factory call.
+    direct = _analyze("direct.mjs", """
+        import axios from 'axios';
+        import got from 'got';
+        import ky from 'ky';
+        const c = axios.create({ baseURL: 'https://api.example.com' });
+        const g = got.extend({ prefixUrl: 'https://api.example.com' });
+        const k = ky.create({ prefixUrl: 'https://api.example.com' });
+        export function a() { return c({ method: 'POST', url: '/o' }); }
+        export function b() { return g('o', { method: 'POST' }); }
+        export function d() { return k('o', { method: 'delete' }); }
+    """)
+    assert _effects(direct, "a") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(direct, "b") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(direct, "d") == [("http_out", "write", "https://api.example.com/o")]
+
+    # B2 & S1: unreadable methods stay unknown; host/hostname/origin/baseURL are preserved.
+    req = _analyze("req.js", """
+        const axios = require('axios');
+        const https = require('https');
+        const c = axios.create();
+        function dyn(m) { return c.request({ method: m, url: '/o' }); }
+        function shorthand(method) { return c.request({ method, url: '/o' }); }
+        function spread(opts) { return c.request({ ...opts, url: '/o' }); }
+        function trailingSpread(opts) { return c.request({ method: 'GET', ...opts, url: '/o' }); }
+        function cfg(c2) { return axios.request(c2); }
+        function nodeReq(options, cb) { return https.request(options, cb); }
+        function nodeHost() { return https.request({ hostname: 'e.com', path: '/o', method: 'POST' }); }
+        function nodeBarePath() { return https.request({ path: '/o', method: 'POST' }); }
+        function axiosInlineBase() { return axios.request({ baseURL: 'https://e.com', url: '/o', method: 'POST' }); }
+        function readDefault() { return c.request({ url: '/o' }); }
+    """)
+    assert _effects(req, "dyn") == [("http_out", "unknown", "/o")]
+    assert _effects(req, "shorthand") == [("http_out", "unknown", "/o")]
+    assert _effects(req, "spread") == [("http_out", "unknown", "/o")]
+    assert _effects(req, "trailingSpread") == [("http_out", "unknown", "/o")]
+    assert _effects(req, "cfg") == [("http_out", "unknown", "")]
+    assert _effects(req, "nodeReq") == [("http_out", "unknown", "")]
+    assert _effects(req, "nodeHost") == [("http_out", "write", "https://e.com/o")]
+    assert _effects(req, "nodeBarePath") == [("http_out", "write", "")]
+    assert _effects(req, "axiosInlineBase") == [("http_out", "write", "https://e.com/o")]
+    assert _effects(req, "readDefault") == [("http_out", "read", "/o")]
+
+    # B3: non-HTTP require('./m').f() bindings must keep their receiver-based effects.
+    non_http = _analyze("non_http.js", """
+        const db = require('better').open();
+        const prisma = require('./conn').client();
+        const mailer = require('./conn').m();
+        function run() {
+          db.run('DELETE FROM t');
+          prisma.order.create({});
+          mailer.send('x');
+        }
+    """)
+    assert [e[0] for e in _effects(non_http, "run")] == ["db", "db", "email"]
+
+    # B4 & S2: stale baseURL/prefixUrl clears on reassignment, dynamic/empty override, or conflict.
+    stale = _analyze("stale.mjs", """
+        import axios from 'axios';
+        import ky from 'ky';
+        let c = axios.create({ baseURL: '/api' });
+        c = axios.create({ baseURL: process.env.EXT });
+        const base = ky.create({ prefixUrl: 'https://old.example.com' });
+        const dyn = base.extend({ prefixUrl: process.env.X });
+        const empty = base.extend({ prefixUrl: '' });
+        const rel = axios.create({ baseURL: '/api' });
+        export function useC(u) { return c.post(u); }
+        export function useDyn() { return dyn.post('o'); }
+        export function useEmpty() { return empty.post('o'); }
+        export function useRelTemplate(HOST) { return rel.post(`${HOST}/o`); }
+        export function useRelVar(u) { return rel.post(u); }
+    """)
+    assert _effects(stale, "useC") == [("http_out", "write", "")]
+    assert _effects(stale, "useDyn") == [("http_out", "write", "o")]
+    assert _effects(stale, "useEmpty") == [("http_out", "write", "o")]
+    assert _effects(stale, "useRelTemplate") == [("http_out", "write", "{}/o")]
+    assert _effects(stale, "useRelVar") == [("http_out", "write", "")]
+
+
+def test_http_client_inline_calls_overrides_and_factory_guards():
+    # R1: inline factory-then-call works; destructured factories stay untagged.
+    inline = _analyze("inline.mjs", """
+        import axios, { create } from 'axios';
+        import got from 'got';
+        import ky from 'ky';
+        import { Agent } from 'https';
+        const base = ky.create({ prefixUrl: 'https://api.example.com' });
+        export function gotDirect() { return got.extend({ prefixUrl: 'https://api.example.com' })('o', { method: 'POST' }); }
+        export function axiosDirect() { return axios.create({ baseURL: 'https://api.example.com' })({ method: 'POST', url: '/o' }); }
+        export function kyExtendDirect() { return base.extend({})('o', { method: 'POST' }); }
+        export function onlyCreate() { return create({ baseURL: 'https://api.example.com' }); }
+        export function onlyAgent() { return Agent({}); }
+    """)
+    assert _effects(inline, "gotDirect") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(inline, "axiosDirect") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(inline, "kyExtendDirect") == [("http_out", "write", "https://api.example.com/o")]
+    assert _effects(inline, "onlyCreate") == []
+    assert _effects(inline, "onlyAgent") == []
+
+    # R2 & N3: inline .extend() overrides win over the parent's base URL, empty extends inherit.
+    overrides = _analyze("overrides.mjs", """
+        import got from 'got';
+        const rel = got.extend({ prefixUrl: '/api' });
+        const abs = got.extend({ prefixUrl: 'https://old.example.com' });
+        export function litOverride() { return rel.extend({ prefixUrl: 'https://new.example.com' }).post('o'); }
+        export function envOverride() { return rel.extend({ prefixUrl: process.env.X }).post('o'); }
+        export function absOverride() { return abs.extend({ prefixUrl: 'https://new.example.com' }).post('o'); }
+        export function chainInherit() { return got.extend({ prefixUrl: 'https://keep.example.com' }).extend({}).post('o'); }
+    """)
+    assert _effects(overrides, "litOverride") == [("http_out", "write", "https://new.example.com/o")]
+    assert _effects(overrides, "envOverride") == [("http_out", "write", "o")]
+    assert _effects(overrides, "absOverride") == [("http_out", "write", "https://new.example.com/o")]
+    assert _effects(overrides, "chainInherit") == [("http_out", "write", "https://keep.example.com/o")]
+
+    # N1 & N2: computed keys/getters stay unknown; non-factory http members stay untagged.
+    misc = _analyze("misc.js", """
+        const axios = require('axios');
+        const server = require('http').createServer(() => {});
+        const c = axios.create();
+        function computed() { return c.request({ ['method']: 'DELETE', url: '/o' }); }
+        function getter() { return c.request({ get method() { return 'POST'; }, url: '/o' }); }
+        function closeServer() { return server.close(); }
+    """)
+    assert _effects(misc, "computed") == [("http_out", "unknown", "/o")]
+    assert _effects(misc, "getter") == [("http_out", "unknown", "/o")]
+    assert _effects(misc, "closeServer") == []
+
+
+def test_ky_create_and_absolute_override():
+    result = _analyze("ky_client.mjs", """
+        import ky from 'ky';
+        const api = ky.create({ prefixUrl: 'https://api.example.com' });
+        const nested = api.extend({ prefixUrl: 'https://other.example.com' });
+        const withAuth = api.extend({ headers: { authorization: 'x' } });
+        export function remove() { return api.delete('orders/1'); }
+        export function override() { return api.post('https://third.example.com/x'); }
+        export function makeOnly() { return ky.create({ prefixUrl: 'https://api.example.com' }); }
+        export function useNested() { return nested.post('orders'); }
+        export function useWithAuth() { return withAuth.post('orders'); }
+    """)
+    assert _effects(result, "remove") == [("http_out", "write", "https://api.example.com/orders/1")]
+    assert _effects(result, "override") == [("http_out", "write", "https://third.example.com/x")]
+    assert _effects(result, "makeOnly") == []
+    assert _effects(result, "useNested") == [("http_out", "write", "https://other.example.com/orders")]
+    assert _effects(result, "useWithAuth") == [("http_out", "write", "https://api.example.com/orders")]
 
 
 def test_nestjs_parameter_decorators():

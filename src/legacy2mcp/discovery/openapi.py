@@ -172,7 +172,7 @@ def _resolve_schema(spec: dict, schema: dict | None, seen: tuple[str, ...] = ())
         if isinstance(part.get("properties"), dict):
             properties.update(part["properties"])
         if isinstance(part.get("required"), list):
-            required.extend(part["required"])
+            required.extend(item for item in part["required"] if isinstance(item, str))
     return {**merged, "properties": properties, "required": required}
 
 
@@ -225,8 +225,16 @@ def _json_body_schema(spec: dict, operation: dict, parameters: list) -> dict:
     return _resolve_schema(spec, raw_schema)
 
 
+def _required_names(schema: dict) -> set[str]:
+    """Valid string field names from a schema's `required` list."""
+    raw = schema.get("required")
+    if not isinstance(raw, list):
+        return set()
+    return {item for item in raw if isinstance(item, str)}
+
+
 def _body_params(spec: dict, schema: dict) -> list[RouteParam]:
-    required = set(schema.get("required") or [])
+    required = _required_names(schema)
     params = []
     for field_name, field_schema in (schema.get("properties") or {}).items():
         param_type, needs_review = _param_type(_resolve_schema(spec, field_schema))
@@ -405,7 +413,7 @@ def contract_from_spec(spec: dict, source_label: str) -> LegacyInterfaceContract
                 )
 
             body_schema = _json_body_schema(spec, operation, parameters)
-            required_body = set(body_schema.get("required") or [])
+            required_body = _required_names(body_schema)
             for field_name, field_schema in (body_schema.get("properties") or {}).items():
                 resolved_field = _resolve_schema(spec, field_schema)
                 param_type, needs_review = _param_type(resolved_field)

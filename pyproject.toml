@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "legacy2mcp"
-version = "0.17.0"
+version = "0.18.0"
 description = "OWASP legacy2mcp: understand any Python, JS/TS or Java codebase and turn its business flows, SOAP/WSDL services, databases, and REST APIs into safe, typed, audit-logged MCP servers for AI agents."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -53,6 +53,8 @@ dev = [
     # Property-based tests for the parsers.
     "hypothesis>=6.98,<7",
     "flask>=3.0",
+    # `init`'s path converter test calls a real FastAPI app.
+    "fastapi>=0.115,<1",
     "lxml>=5.0",
     "pathspec>=0.12,<2",
     "defusedxml>=0.7.1,<1",
@@ -94,6 +96,9 @@ dev = [
     # The file drop adapter's SFTP tests run against paramiko's own server side.
     "paramiko>=5.1,<6",
     "pypdf>=5.0,<7",
+    "python-docx>=1.1,<2",
+    # The PSD adapter's tests build their own Photoshop files with psd-tools.
+    "psd-tools>=1.9,<2",
     # The TN3270 adapter's tests drive tnz against an in-process host.
     "tnz>=0.6.8,<0.7",
     # The Google Sheets adapter's tests sign in to a fake Google with a throwaway key.
@@ -128,7 +133,11 @@ db-access = ["pyodbc>=5.0,<6"]
 db-oracle = ["oracledb>=2.0,<27"]
 db-mysql = ["PyMySQL[rsa]>=1.1,<3"]
 db-db2 = ["ibm_db>=3.2,<4"]
-db-firebird = ["firebird-driver>=2.0,<3"]
+db-firebird = [
+    # firebird-driver 2.x needs Python 3.11+, so 3.10 keeps 1.x.
+    "firebird-driver>=1.9,<2; python_version < '3.11'",
+    "firebird-driver>=2.0,<3; python_version >= '3.11'",
+]
 db-sqlanywhere = ["sqlanydb>=1.0.14,<2"]
 db-openedge = ["pyodbc>=5.0,<6"]
 db-sybase = ["pyodbc>=5.0,<6"]
@@ -157,12 +166,18 @@ kafka = ["confluent-kafka>=2.3,<3"]
 # Queue adapter broker client (Microsoft Message Queuing), Windows-only and
 # imported lazily when a queue tool is called.
 msmq = ["pywin32>=306; sys_platform == 'win32'"]
+# COM adapter client. Only the adapter's helper process imports it.
+com = ["pywin32>=306; sys_platform == 'win32'"]
 # Redis adapter client, imported lazily when a Redis tool is called.
 redis = ["redis>=5.0,<9"]
 # Kept so `pip install "legacy2mcp[spreadsheet]"` from older docs still works;
 # openpyxl is a core dependency now.
 spreadsheet = ["openpyxl>=3.1,<4"]
 pdf = ["pypdf>=5.0,<7"]
+documents = ["python-docx>=1.1,<2"]
+# Photoshop (.psd/.psb) adapter: psd-tools parses the header, layer records and
+# text engine data. Imported lazily, and it never decodes channel data here.
+psd = ["psd-tools>=1.9,<2"]
 # Google Sheets adapter: signs in with a service account; the Sheets API is
 # called through `requests` (already core). Imported lazily.
 google-sheets = ["google-auth>=2.23,<3"]

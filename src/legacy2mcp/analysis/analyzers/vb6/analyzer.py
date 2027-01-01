@@ -15,10 +15,18 @@ from collections.abc import Iterator
 
 from legacy2mcp.analysis.analyzers.base import FileResult
 from legacy2mcp.analysis.analyzers.vb6 import api
-from legacy2mcp.analysis.analyzers.vb6.body import Body, macro_name
+from legacy2mcp.analysis.analyzers.vb6.body import Body, macro_name, sql_text
 from legacy2mcp.analysis.analyzers.vb6.project import Proc, Project, Vb6Unit
+from legacy2mcp.analysis.analyzers.vb6.queries import (
+    DESCRIPTION,
+    SavedQueries,
+    link_queries,
+    read_query,
+    used_only_by_queries,
+)
 from legacy2mcp.analysis.analyzers.vb6.syntax import Procedure, parse
 from legacy2mcp.analysis.model import Analysis, Class, EntryPoint, Function, Module, Param
+from legacy2mcp.analysis.vb6_detection import is_saved_query
 from legacy2mcp.analysis.walk import SourceFile
 
 
@@ -27,6 +35,8 @@ class Vb6Analyzer:
 
     def analyze(self, source: SourceFile, text: str) -> FileResult:
         suffix = source.rel[source.rel.rfind("."):]
+        if suffix.lower() == ".sql" or is_saved_query(text):
+            return _saved_query(source, text)
         file = parse(text, suffix)
         stem = source.rel.rsplit("/", 1)[-1][: -len(suffix)]
         if file.form_type in ("Access.Form", "Access.Report"):
@@ -54,6 +64,13 @@ class Vb6Analyzer:
         return FileResult(module=module, vb6=unit)
 
 
+def _saved_query(source: SourceFile, text: str) -> FileResult:
+    query = read_query(source.rel, text)
+    module = Module(path=source.rel, language="vb6", name=source.rel, lines=query.function.end_line, functions=[query.function])
+    module.parse_error = query.error or None
+    return FileResult(module=module, saved_query=query)
+
+
 def _params(part: Procedure) -> list[Param]:
     return [Param(name=p.name, type=p.type, required=not (p.optional or p.param_array)) for p in part.params]
 
@@ -64,10 +81,12 @@ def _params(part: Procedure) -> list[Param]:
 def link_vb6(results: list[FileResult]) -> None:
     """Fill in the calls, effects and entry points of every VB file."""
     linked = [r for r in results if r.vb6 is not None]
-    if not linked:
+    saved = [r.saved_query for r in results if r.saved_query is not None]
+    if not linked and not saved:
         return
     units = [r.vb6 for r in linked if r.vb6 is not None]
     project = Project(units)
+    project.queries = SavedQueries(project, saved)
     for unit in units:
         _late_bound_fields(project, unit)
     project.share_globals(units)
@@ -75,6 +94,12 @@ def link_vb6(results: list[FileResult]) -> None:
         for proc in unit.procs.values():
             Body(project, proc).run()
     vb6 = any(u.lists_controls for u in units)
+    if saved:
+        link_queries(project.queries, lambda sql: sql_text(sql, False))
+        calls = {proc.key: proc.function.calls for unit in units for proc in unit.procs.values()}
+        entries = [e.handler for unit in units for e in _entry_points(project, unit, "vba")]
+        entries += [proc.key for _, _, _, procs in project.jobs for proc in procs]
+        project.called |= used_only_by_queries(project.queries, calls, entries)
     for result in linked:
         unit = result.vb6
         if unit is None:
@@ -88,8 +113,8 @@ def link_vb6(results: list[FileResult]) -> None:
             owner.entry_points.append(EntryPoint(
                 kind="scheduled_job", framework="vb6" if vb6 else "vba", handler=handler, file=path, line=line, name=shown,
             ))
-    for result in linked:
-        result.vb6 = None
+    for result in results:
+        result.vb6 = result.saved_query = None
 
 
 def _late_bound_fields(project: Project, unit: Vb6Unit) -> None:
@@ -170,7 +195,12 @@ def _count_unreached(analysis: Analysis) -> None:
             if callee in functions and callee not in reached:
                 reached.add(callee)
                 todo.append(callee)
-    count = sum(any(e.op != "read" for e in f.side_effects) for key, f in functions.items() if key not in reached)
+    unreached = [f for key, f in functions.items() if key not in reached and any(e.op != "read" for e in f.side_effects)]
+    queries = sum(f.docstring == DESCRIPTION for f in unreached)
+    count = len(unreached) - queries
+    if queries:
+        noun = "query" if queries == 1 else "queries"
+        analysis.scan.notes.append(f"{queries} saved Access {noun} with side effects: no entry point that leads there was found.")
     if count:
         noun = "procedure" if count == 1 else "procedures"
         analysis.scan.notes.append(f"{count} VB6/VBA {noun} with side effects: no entry point that leads there was found.")

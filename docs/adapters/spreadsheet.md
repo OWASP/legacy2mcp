@@ -46,7 +46,7 @@ adapters:
 A filter is `{"column": ..., "op": ..., "value": ...}` with `op` one of `eq`, `ne`, `contains`, `gt`, `gte`, `lt`, `lte`:
 
 - **Text** comparisons ignore case, and `contains` is a substring match.
-- **Numbers** compare as numbers, even when the value is sent as a string (`"99"`).
+- **Numbers** compare as numbers, even when the value is sent as a string (`"99"`). A number in a text column, such as `007`, compares as a number when the value is sent as a number.
 - **Dates** are ISO strings (`2026-12-01`), so `gte`/`lt` work on them.
 - **Empty cells:** `eq` / `ne` with `null` find (or skip) them; an empty cell is never greater or smaller than anything.
 
@@ -55,9 +55,9 @@ A result also says how many rows matched (`total_matching`), and gives a `next_o
 ### How a sheet is read
 
 - **Header:** the first non-empty row. A blank header cell becomes `column_N`, and a repeated name gets `_2`, `_3`, ….
-- **Empty rows** are skipped. An empty sheet is listed by `describe` but gets no rows tool.
+- **Empty rows** are skipped. An empty sheet is listed by `describe` but gets no rows tool. A chart on its own sheet is left out.
 - **Excel values:** dates become ISO strings, and whole numbers come back as integers.
-- **CSV values:** typed by their column's inferred type. The delimiter is sniffed (`,` `;` tab `|`), and `.tsv` always uses tabs.
+- **CSV values:** typed by their column's inferred type. A column with a zero-padded number, such as the ZIP code `02134`, is text, so its zeros are kept, and `describe` says so. The delimiter is sniffed (`,` `;` tab `|`), and `.tsv` always uses tabs.
 - **Formula cells** return the value Excel last saved in the file. They are **never evaluated**, so a workbook saved by a program that doesn't store results gives `null` there.
 - **Edits are picked up:** the file is read again when its size or modification time changes, with no restart needed.
 

@@ -687,3 +687,105 @@ def test_resolve_ref_handles_cycles_external_and_non_string_refs():
     assert openapi._resolve_ref(spec, {"$ref": None}) == {}
     assert openapi._resolve_ref(spec, {"$ref": ""}) == {}
     assert openapi._resolve_ref(spec, {"$ref": "#"}) == {}
+
+
+def test_required_ignores_unhashable_and_non_list_entries():
+    spec = {
+        "openapi": "3.1.0",
+        "info": {"title": "Malformed Required", "version": "1.0"},
+        "paths": {
+            "/items": {
+                "post": {
+                    "operationId": "createItem",
+                    "requestBody": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [{"bad": 1}, ["nested"], 123, "id"],
+                                    "properties": {
+                                        "id": {"type": "integer"},
+                                        "note": {"type": "string"},
+                                    },
+                                }
+                            }
+                        }
+                    },
+                    "responses": {"200": {"description": "ok"}},
+                }
+            },
+            "/allof": {
+                "post": {
+                    "operationId": "createAllOf",
+                    "requestBody": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "allOf": [
+                                        {
+                                            "type": "object",
+                                            "required": [{"bad": 1}, "code"],
+                                            "properties": {"code": {"type": "string"}},
+                                        },
+                                        {
+                                            "type": "object",
+                                            "required": True,
+                                            "properties": {"label": {"type": "string"}},
+                                        },
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "responses": {"200": {"description": "ok"}},
+                }
+            },
+            "/nonlist": {
+                "post": {
+                    "operationId": "createNonList",
+                    "requestBody": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": True,
+                                    "properties": {"name": {"type": "string"}},
+                                }
+                            }
+                        }
+                    },
+                    "responses": {"200": {"description": "ok"}},
+                }
+            },
+            "/strreq": {
+                "post": {
+                    "operationId": "createStrReq",
+                    "requestBody": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": "id",
+                                    "properties": {"i": {"type": "string"}, "d": {"type": "string"}},
+                                }
+                            }
+                        }
+                    },
+                    "responses": {"200": {"description": "ok"}},
+                }
+            },
+        },
+    }
+
+    routes = {r.path: {p.name: p.required for p in r.params} for r in openapi._routes_from_spec(spec)}
+    assert routes["/items"] == {"id": True, "note": False}
+    assert routes["/allof"] == {"code": True, "label": False}
+    assert routes["/nonlist"] == {"name": False}
+    assert routes["/strreq"] == {"i": False, "d": False}
+
+    contract = openapi.contract_from_spec(spec, "test.json")
+    ops = {op.name: {f.name: f.required for f in op.fields} for op in contract.operations}
+    assert ops["createItem"] == {"id": True, "note": False}
+    assert ops["createAllOf"] == {"code": True, "label": False}
+    assert ops["createNonList"] == {"name": False}
+    assert ops["createStrReq"] == {"i": False, "d": False}

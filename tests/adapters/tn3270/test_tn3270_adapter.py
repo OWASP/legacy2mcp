@@ -214,7 +214,7 @@ def test_a_screen_painted_in_several_records_is_read_only_once_complete():
         (type_(1, 30, text="X"), None, "the field is protected"),
         (type_(5, 23, text="X"), None, "the position is a field attribute"),
         (type_(5, 24, env="BANK_LONG"), "123456789", "doesn't fit in the field"),
-        (type_(5, 30, env="BANK_LONG"), "123", "doesn't fit in the field"),
+        (type_(5, 30, env="BANK_LONG"), "XYZ", "doesn't fit in the field"),
         (type_(5, 24, env="BANK_LONG"), "\u20acuro", "code page lacks"),
         (type_(5, 24, env="BANK_LONG"), "a\tb", "isn't printable"),
     ],

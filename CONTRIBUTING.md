@@ -38,6 +38,18 @@ issues, not this file -- but in short, the biggest gaps today are:
   [`legacy2mcp-add-analyzer`](.claude/skills/legacy2mcp-add-analyzer/SKILL.md)
   skill walks you through [docs/adding-an-analyzer.md](docs/adding-an-analyzer.md).
 
+- **New connectors** -- the [connector catalog](docs/connectors.md) lists
+  about 600 systems, with what's supported, what has an issue, and open
+  ideas. Propose one on [#644](https://github.com/OWASP/legacy2mcp/issues/644),
+  and claim existing ones from the
+  [Anything → MCP roadmap](https://github.com/OWASP/legacy2mcp/issues/526).
+
+**Claiming an issue:** comment on it and wait to be assigned. Each contributor
+has one open claim. Once your PR is green and only waiting on a maintainer, you
+may claim one more, so at most two at a time. A PR with changes requested still
+counts as in progress. Larger items (new adapters and analyzers) need a short
+design note agreed on the issue before code.
+
 Full version-by-version history: [docs/roadmap.md](docs/roadmap.md).
 
 ## Development setup

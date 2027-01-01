@@ -118,10 +118,14 @@ def test_execute_on_something_else_is_not_a_database_call(receiver):
     assert _effects(result, "f") == []
 
 
-def test_a_route_that_deletes_through_cur_is_high_risk_and_not_exposed_by_default(tmp_path):
+@pytest.mark.parametrize("execute", [
+    'cur.execute("DELETE FROM orders")',
+    'cur.execute(query="DELETE FROM orders")',
+])
+def test_a_route_that_deletes_through_cur_is_high_risk_and_not_exposed_by_default(tmp_path, execute):
     repo = tmp_path / "repo"
     repo.mkdir()
-    (repo / "app.py").write_text(textwrap.dedent("""
+    (repo / "app.py").write_text(textwrap.dedent(f"""
         import psycopg
         from flask import Flask
 
@@ -131,7 +135,7 @@ def test_a_route_that_deletes_through_cur_is_high_risk_and_not_exposed_by_defaul
         def purge():
             with psycopg.connect("dbname=shop") as conn:
                 with conn.cursor() as cur:
-                    cur.execute("DELETE FROM orders")
+                    {execute}
     """), encoding="utf-8")
     out = tmp_path / "out"
     assert main(["analyze", str(repo), "--no-ai", "--out", str(out)]) in (None, 0)
@@ -182,6 +186,19 @@ def test_fastapi_router_prefix_and_depends_skipped():
     assert (ep.name, ep.framework) == ("POST /v1/things", "fastapi")
     assert [p.name for p in result.module.functions[0].params] == ["body"]
     assert result.module.functions[0].is_async
+
+
+def test_fastapi_path_converters(tmp_path):
+    (tmp_path / "app.py").write_text(
+        "from fastapi import FastAPI\napp = FastAPI()\n"
+        "@app.get('/files/{file_path:path}')\ndef read_file(file_path: str): ...\n"
+        "@app.get('/orders/{order_id:int}')\ndef read_order(order_id: int): ...\n"
+    )
+    read_file, read_order = run_analysis(tmp_path).entry_points
+    assert read_file.path == "/files/{file_path}"
+    assert [(p.name, p.location) for p in read_file.params] == [("file_path", "path")]
+    assert read_order.name == "GET /orders/{order_id}"
+    assert [(p.name, p.type, p.location) for p in read_order.params] == [("order_id", "int", "path")]
 
 
 def test_fastapi_annotated_params():
@@ -668,6 +685,159 @@ def test_django_urls_emit_any_routes_and_mounts():
     assert [(m.prefix, m.target) for m in result.mounts] == [("shop/", "shop.urls")]
 
 
+def test_django_viewset_as_view_action_mapping():
+    result = _analyze("site/urls.py", """
+        from django.urls import path
+        from shop.views import OrderViewSet
+
+        DYNAMIC = {"get": "list"}
+
+        urlpatterns = [
+            path("orders/", OrderViewSet.as_view({"get": "list", "post": "create"})),
+            path(
+                "orders/<int:pk>/",
+                OrderViewSet.as_view(
+                    actions={" get ": "retrieve", "Delete": "destroy", "bogus": "ignored"}
+                ),
+            ),
+            path("dynamic/", OrderViewSet.as_view(DYNAMIC)),
+        ]
+    """)
+    assert [(e.method, e.path, e.handler, e.framework) for e in result.entry_points] == [
+        ("GET", "/orders/", "shop.views.OrderViewSet.list", "django"),
+        ("POST", "/orders/", "shop.views.OrderViewSet.create", "django"),
+        ("GET", "/orders/{pk}/", "shop.views.OrderViewSet.retrieve", "django"),
+        ("DELETE", "/orders/{pk}/", "shop.views.OrderViewSet.destroy", "django"),
+        ("ANY", "/dynamic/", "shop.views.OrderViewSet", "django"),
+    ]
+
+
+def test_django_viewset_as_view_end_to_end_traces_write_and_read(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+
+        class OrderViewSet(viewsets.ViewSet):
+            def list(self, request):
+                return Order.objects.all()
+
+            def create(self, request):
+                return Order.objects.create(total=10)
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import path
+        from views import OrderViewSet
+
+        urlpatterns = [
+            path("orders/", OrderViewSet.as_view({"get": "list", "post": "create"})),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.py::OrderViewSet.list"),
+        ("POST", "/orders/", "views.py::OrderViewSet.create"),
+    ]
+    flows = {f.method: f for f in analysis.flows}
+    assert flows["GET"].risk == "read_only"
+    assert [(r.resource, r.op) for r in flows["GET"].resources] == [("db:Order", "read")]
+    assert flows["POST"].risk == "low_risk_write"
+    assert [(r.resource, r.op) for r in flows["POST"].resources] == [("db:Order", "write")]
+    tools = {t.method: t for t in analysis.tools}
+    assert tools["GET"].safe is True and tools["GET"].include is True
+    assert tools["POST"].safe is False and tools["POST"].include is False
+
+
+def test_django_viewset_inherited_mixin_keeps_unresolved_write_as_write(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+
+        class OrderViewSet(viewsets.ModelViewSet):
+            pass
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import path
+        from views import OrderViewSet
+
+        urlpatterns = [
+            path("orders/", OrderViewSet.as_view({"get": "list", "post": "create"})),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.OrderViewSet.list"),
+        ("POST", "/orders/", "views.OrderViewSet.create"),
+    ]
+    flows = {f.method: f for f in analysis.flows}
+    assert flows["POST"].steps == []
+    assert flows["POST"].risk == "low_risk_write"
+    assert flows["GET"].steps == []
+    assert flows["GET"].risk == "low_risk_write"
+    assert any(
+        r.text == "route handler is unresolved; effects and risk are unverified"
+        for r in flows["GET"].reasons
+    )
+    tools = {t.method: t for t in analysis.tools}
+    assert tools["POST"].safe is False and tools["POST"].include is False
+    assert tools["GET"].safe is False and tools["GET"].include is False
+
+
+def test_django_viewset_typo_action_is_kept_unresolved(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+
+        class OrderViewSet(viewsets.ViewSet):
+            def list(self, request):
+                return Order.objects.all()
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import path
+        from views import OrderViewSet
+
+        urlpatterns = [
+            path("orders/", OrderViewSet.as_view({"get": "lst"})),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.OrderViewSet.lst"),
+    ]
+    (flow,) = analysis.flows
+    assert flow.steps == []
+    assert any("could not be resolved" in r.text for r in flow.reasons)
+
+
+def test_django_apiview_as_view_without_dict_still_expands_methods(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework.views import APIView
+
+        class OrderView(APIView):
+            def get(self, request):
+                return Order.objects.all()
+
+            def post(self, request):
+                return Order.objects.create(total=10)
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import path
+        from views import OrderView
+
+        urlpatterns = [
+            path("orders/", OrderView.as_view()),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.py::OrderView.get"),
+        ("POST", "/orders/", "views.py::OrderView.post"),
+    ]
+    flows = {f.method: f for f in analysis.flows}
+    assert flows["GET"].risk == "read_only"
+    assert flows["POST"].risk == "low_risk_write"
+
+
 def test_django_view_methods_from_decorators_and_branches():
     result = _analyze("views.py", """
         from django.views.decorators.http import require_POST, require_http_methods
@@ -700,6 +870,104 @@ def test_non_literal_detail_is_empty_string():
     """)
     func = result.module.functions[0]
     assert [(e.kind, e.detail) for e in func.side_effects] == [("file", ""), ("db", "")]
+
+
+def test_keyword_call_targets_are_side_effects():
+    result = _analyze("svc.py", """
+        import httpx, redis, requests
+
+        def f(conn):
+            r = redis.Redis()
+            r.set("pos_k", "v")
+            r.set(name="kw_k", value="v")
+            r.publish("pos_events", "x")
+            r.publish(channel="kw_events", message="x")
+            requests.get("https://api.example.com/pos-get")
+            requests.get(url="https://api.example.com/kw-get")
+            httpx.get("https://api.example.com/pos-httpx")
+            httpx.get(url="https://api.example.com/kw-httpx")
+            requests.request("GET", "https://api.example.com/pos-req")
+            requests.request(method="GET", url="https://api.example.com/kw-req")
+            httpx.request("GET", "https://api.example.com/pos-hreq")
+            httpx.request(method="GET", url="https://api.example.com/kw-hreq")
+            open("pos.txt", "w")
+            open(file="kw.txt", mode="w")
+            cur = conn.cursor()
+            cur.execute("DELETE FROM pos_t")
+            cur.execute(sql="DELETE FROM sql_t")
+            cur.execute(query="DELETE FROM query_t")
+            cur.execute(operation="DELETE FROM operation_t")
+            cur.callproc("pos_proc")
+            cur.callproc(procname="kw_proc")
+    """)
+    func = result.module.functions[0]
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("db", "write", "pos_k"),
+        ("db", "write", "kw_k"),
+        ("queue", "write", "pos_events"),
+        ("queue", "write", "kw_events"),
+        ("http_out", "read", "https://api.example.com/pos-get"),
+        ("http_out", "read", "https://api.example.com/kw-get"),
+        ("http_out", "read", "https://api.example.com/pos-httpx"),
+        ("http_out", "read", "https://api.example.com/kw-httpx"),
+        ("http_out", "read", "https://api.example.com/pos-req"),
+        ("http_out", "read", "https://api.example.com/kw-req"),
+        ("http_out", "read", "https://api.example.com/pos-hreq"),
+        ("http_out", "read", "https://api.example.com/kw-hreq"),
+        ("file", "write", "pos.txt"),
+        ("file", "write", "kw.txt"),
+        ("db", "write", "pos_t"),
+        ("db", "write", "sql_t"),
+        ("db", "write", "query_t"),
+        ("db", "write", "operation_t"),
+        ("db", "unknown", "pos_proc"),
+        ("db", "unknown", "kw_proc"),
+    ]
+    assert [e.verb for e in func.side_effects if e.detail.endswith("_t")] == ["DELETE"] * 4
+
+
+def test_non_literal_sql_keyword_keeps_todays_result():
+    result = _analyze("svc.py", """
+        def f(cur, build_query):
+            cur.execute(sql=build_query())
+    """)
+    func = result.module.functions[0]
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [("db", "unknown", "")]
+
+
+def test_non_literal_http_keyword_keeps_todays_result():
+    result = _analyze("svc.py", """
+        import requests
+
+        def f(base, path):
+            requests.get(url=base + path)
+    """)
+    func = result.module.functions[0]
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [("http_out", "read", "")]
+
+
+def test_positional_argument_wins_over_keyword():
+    result = _analyze("svc.py", """
+        import requests
+        from elasticsearch import Elasticsearch
+
+        es = Elasticsearch()
+
+        def f(conn):
+            # Each call is a TypeError at runtime; positional still decides the detail.
+            requests.get("https://positional.example.com", url="https://keyword.example.com")
+            open("positional.txt", "w", mode="r")
+            cur = conn.cursor()
+            cur.execute("DELETE FROM positional_t", sql="DELETE FROM keyword_t")
+            es.index("positional_index", index="keyword_index", body={})
+    """)
+    func = result.module.functions[0]
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("http_out", "read", "https://positional.example.com"),
+        ("file", "write", "positional.txt"),
+        ("db", "write", "positional_t"),
+        ("db", "write", "positional_index"),
+    ]
 
 
 def test_flask_wtf_validate_on_submit_is_a_post_branch():
@@ -2442,6 +2710,69 @@ def test_bare_send_without_kafka_context_is_not_a_queue_write():
             sock.send(b"data")
             client.send("orders", b"x")
             client.produce("orders", b"x")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "f")
+    assert func.side_effects == []
+
+
+def test_kombu_producer_publishes_are_side_effects():
+    result = _analyze("app.py", """
+        import kombu
+        from kombu import Connection, Producer
+        from kombu.messaging import Producer as MessagingProducer
+        from kombu.pools import producers
+
+        conn = Connection("amqp://guest:guest@localhost//")
+        producer = Producer(conn)
+        messaging = MessagingProducer(conn)
+        via_kombu = kombu.Producer(conn)
+        via_conn = conn.Producer()
+        with producers[conn].acquire(block=True) as pooled:
+            acquired = producers[conn].acquire()
+
+        def publish(route):
+            local = Producer(conn)
+            producer.publish({"id": 1}, routing_key="orders")
+            producer.publish({"id": 1}, "orders.direct")
+            messaging.publish({"id": 1}, "returns")
+            via_kombu.publish({"id": 1}, routing_key="imports")
+            via_conn.publish({"id": 1}, routing_key="shipments")
+            pooled.publish({"id": 1}, routing_key="pooled")
+            acquired.publish({"id": 1}, routing_key="billing")
+            local.publish({"id": 1}, routing_key="local")
+            producer.publish({"id": 1})
+            producer.publish({"id": 1}, exchange="orders.exchange")
+            producer.publish({"id": 1}, None, "persistent")
+            producer.publish({"id": 1}, routing_key=route)
+            producer.publish({"id": 1}, routing_key=route, exchange="fallback.exchange")
+            producer.publish({"id": 1}, route, "persistent", exchange="orders.exchange")
+            producer.publish({"id": 1}, route, 2, exchange="orders.exchange")
+    """)
+    func = next(f for f in result.module.functions if f.qualname == "publish")
+    assert [(e.kind, e.op, e.detail) for e in func.side_effects] == [
+        ("queue", "write", "orders"),
+        ("queue", "write", "orders.direct"),
+        ("queue", "write", "returns"),
+        ("queue", "write", "imports"),
+        ("queue", "write", "shipments"),
+        ("queue", "write", "pooled"),
+        ("queue", "write", "billing"),
+        ("queue", "write", "local"),
+        ("queue", "write", ""),
+        ("queue", "write", "orders.exchange"),
+        ("queue", "write", ""),  # delivery_mode must not become the detail
+        ("queue", "write", ""),  # a non-literal routing key alone has no detail
+        ("queue", "write", "fallback.exchange"),  # the literal exchange fills in
+        ("queue", "write", "orders.exchange"),  # exchange is read by keyword
+        ("queue", "write", "orders.exchange"),
+    ]
+
+
+def test_bare_publish_without_kombu_context_is_not_a_queue_write():
+    result = _analyze("app.py", """
+        def f(thing, producer):
+            thing.publish("event")
+            producer.publish({"id": 1}, routing_key="orders")
     """)
     func = next(f for f in result.module.functions if f.qualname == "f")
     assert func.side_effects == []

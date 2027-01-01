@@ -2,37 +2,37 @@
   "schema_version": "1",
   "project": "vb6_orders",
   "summary": {
-    "files": 4,
-    "lines": 87,
+    "files": 8,
+    "lines": 122,
     "languages": {
       "vb6": {
-        "files": 4,
-        "lines": 87
+        "files": 8,
+        "lines": 122
       }
     },
     "frameworks": [
       "vb6"
     ],
-    "entry_points": 5,
-    "functions": 7,
+    "entry_points": 7,
+    "functions": 12,
     "side_effects": {
-      "db": 5,
+      "db": 9,
       "process": 1
     },
-    "flows": 5,
+    "flows": 7,
     "risk": {
-      "read_only": 1,
+      "read_only": 2,
       "low_risk_write": 3,
-      "high_risk": 1
+      "high_risk": 2
     }
   },
   "scan": {
-    "included_files": 4,
+    "included_files": 8,
     "excluded": {},
     "ignore_files": [],
     "exclude_patterns": [],
     "notes": [
-      "1 of 6 VB6/VBA entry points are not listed: no side effect was found in them."
+      "1 of 8 VB6/VBA entry points are not listed: no side effect was found in them."
     ]
   },
   "modules": [
@@ -174,6 +174,56 @@
       "parse_error": null
     },
     {
+      "path": "modClosing.bas",
+      "language": "vb6",
+      "name": "modClosing.bas",
+      "lines": 11,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "modClosing.CloseMonth",
+          "line": 4,
+          "end_line": 7,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "queries/qryArchiveOrders.bas::qryArchiveOrders",
+            "queries/qryClearVoided.sql::qryClearVoided"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "queries/qryArchiveOrders.bas::qryArchiveOrders": 5,
+            "queries/qryClearVoided.sql::qryClearVoided": 6
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "modClosing.ShowOpenOrders",
+          "line": 9,
+          "end_line": 11,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "queries/qryOpenOrders.bas::qryOpenOrders"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "queries/qryOpenOrders.bas::qryOpenOrders": 10
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
       "path": "modMain.bas",
       "language": "vb6",
       "name": "modMain.bas",
@@ -271,9 +321,146 @@
       ],
       "classes": [],
       "parse_error": null
+    },
+    {
+      "path": "queries/qryArchiveOrders.bas",
+      "language": "vb6",
+      "name": "queries/qryArchiveOrders.bas",
+      "lines": 16,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "qryArchiveOrders",
+          "line": 1,
+          "end_line": 16,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "qryArchiveOrders",
+              "line": 1,
+              "detail": "OrderArchive",
+              "verb": "INSERT"
+            }
+          ],
+          "docstring": "Saved Access query",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "queries/qryClearVoided.sql",
+      "language": "vb6",
+      "name": "queries/qryClearVoided.sql",
+      "lines": 5,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "qryClearVoided",
+          "line": 1,
+          "end_line": 5,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "qryClearVoided",
+              "line": 1,
+              "detail": "Orders",
+              "verb": "DELETE"
+            }
+          ],
+          "docstring": "Saved Access query",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "queries/qryOpenOrders.bas",
+      "language": "vb6",
+      "name": "queries/qryOpenOrders.bas",
+      "lines": 3,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "qryOpenOrders",
+          "line": 1,
+          "end_line": 3,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "qryOpenOrders",
+              "line": 1,
+              "detail": "Growers",
+              "verb": "SELECT"
+            },
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "qryOpenOrders",
+              "line": 1,
+              "detail": "Orders",
+              "verb": "SELECT"
+            }
+          ],
+          "docstring": "Saved Access query",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
     }
   ],
   "entry_points": [
+    {
+      "kind": "cli_command",
+      "framework": "vb6",
+      "handler": "modClosing.bas::modClosing.CloseMonth",
+      "file": "modClosing.bas",
+      "line": 4,
+      "name": "modClosing.CloseMonth",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "vb6",
+      "handler": "modClosing.bas::modClosing.ShowOpenOrders",
+      "file": "modClosing.bas",
+      "line": 9,
+      "name": "modClosing.ShowOpenOrders",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
     {
       "kind": "cli_command",
       "framework": "vb6",
@@ -345,6 +532,24 @@
   "graph": {
     "call_edges": [
       {
+        "source": "modClosing.bas::modClosing.CloseMonth",
+        "target": "queries/qryArchiveOrders.bas::qryArchiveOrders",
+        "kind": "call",
+        "line": 5
+      },
+      {
+        "source": "modClosing.bas::modClosing.CloseMonth",
+        "target": "queries/qryClearVoided.sql::qryClearVoided",
+        "kind": "call",
+        "line": 6
+      },
+      {
+        "source": "modClosing.bas::modClosing.ShowOpenOrders",
+        "target": "queries/qryOpenOrders.bas::qryOpenOrders",
+        "kind": "call",
+        "line": 10
+      },
+      {
         "source": "modMain.bas::modMain.Main",
         "target": "frmOrder.frm::frmOrder.Form_Load",
         "kind": "call",
@@ -359,6 +564,16 @@
     ],
     "module_edges": [],
     "resources": [
+      {
+        "id": "db:Growers",
+        "kind": "db",
+        "label": "Growers"
+      },
+      {
+        "id": "db:OrderArchive",
+        "kind": "db",
+        "label": "OrderArchive"
+      },
       {
         "id": "db:Orders",
         "kind": "db",
@@ -410,15 +625,219 @@
         "function": "modPayments.bas::modPayments.RefreshLedger",
         "resource": "db:qryOrchardBalances",
         "op": "unknown"
+      },
+      {
+        "function": "queries/qryArchiveOrders.bas::qryArchiveOrders",
+        "resource": "db:OrderArchive",
+        "op": "write"
+      },
+      {
+        "function": "queries/qryClearVoided.sql::qryClearVoided",
+        "resource": "db:Orders",
+        "op": "write"
+      },
+      {
+        "function": "queries/qryOpenOrders.bas::qryOpenOrders",
+        "resource": "db:Growers",
+        "op": "read"
+      },
+      {
+        "function": "queries/qryOpenOrders.bas::qryOpenOrders",
+        "resource": "db:Orders",
+        "op": "read"
       }
     ],
     "stats": {
-      "internal_calls": 2,
+      "internal_calls": 5,
       "unresolved_calls": 0,
       "external_packages": []
     }
   },
   "flows": [
+    {
+      "id": "modclosing-closemonth",
+      "name": "modClosing.CloseMonth",
+      "entry_kind": "cli_command",
+      "entry_name": "modClosing.CloseMonth",
+      "handler": "modClosing.bas::modClosing.CloseMonth",
+      "framework": "vb6",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "modClosing.bas::modClosing.CloseMonth",
+          "line": 4,
+          "label": "modClosing.CloseMonth -> modClosing.CloseMonth",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "queries/qryArchiveOrders.bas::qryArchiveOrders",
+          "line": 5,
+          "label": "calls qryArchiveOrders",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "queries/qryArchiveOrders.bas::qryArchiveOrders",
+          "line": 1,
+          "label": "writes OrderArchive",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:OrderArchive",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "call",
+          "function": "queries/qryClearVoided.sql::qryClearVoided",
+          "line": 6,
+          "label": "calls qryClearVoided",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "queries/qryClearVoided.sql::qryClearVoided",
+          "line": 1,
+          "label": "writes Orders",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:Orders",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "modClosing.bas::modClosing.CloseMonth",
+        "queries/qryArchiveOrders.bas::qryArchiveOrders",
+        "queries/qryClearVoided.sql::qryClearVoided"
+      ],
+      "resources": [
+        {
+          "resource": "db:OrderArchive",
+          "op": "write"
+        },
+        {
+          "resource": "db:Orders",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes OrderArchive",
+          "where": "queries/qryArchiveOrders.bas:1"
+        },
+        {
+          "level": "high_risk",
+          "text": "deletes Orders records",
+          "where": "queries/qryClearVoided.sql:1"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "modclosing-showopenorders",
+      "name": "modClosing.ShowOpenOrders",
+      "entry_kind": "cli_command",
+      "entry_name": "modClosing.ShowOpenOrders",
+      "handler": "modClosing.bas::modClosing.ShowOpenOrders",
+      "framework": "vb6",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "modClosing.bas::modClosing.ShowOpenOrders",
+          "line": 9,
+          "label": "modClosing.ShowOpenOrders -> modClosing.ShowOpenOrders",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "queries/qryOpenOrders.bas::qryOpenOrders",
+          "line": 10,
+          "label": "calls qryOpenOrders",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "queries/qryOpenOrders.bas::qryOpenOrders",
+          "line": 1,
+          "label": "reads Growers",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Growers",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "queries/qryOpenOrders.bas::qryOpenOrders",
+          "line": 1,
+          "label": "reads Orders",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:Orders",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "modClosing.bas::modClosing.ShowOpenOrders",
+        "queries/qryOpenOrders.bas::qryOpenOrders"
+      ],
+      "resources": [
+        {
+          "resource": "db:Growers",
+          "op": "read"
+        },
+        {
+          "resource": "db:Orders",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
     {
       "id": "modmain-main",
       "name": "modMain.Main",
@@ -770,11 +1189,13 @@
         "id": "operations-agent",
         "name": "Operations agent",
         "role": "operations",
-        "description": "Knows the 5 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "description": "Knows the 7 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
         "domain": "operations",
         "flows": [
           "frmorder-cmdsave-click",
           "frmorder-form-load",
+          "modclosing-closemonth",
+          "modclosing-showopenorders",
           "modmain-main",
           "modpayments-reconcilepayments",
           "modpayments-refreshledger"

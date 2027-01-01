@@ -31,8 +31,7 @@ _SKIP_DIR_NAMES = {
 _HTTP_METHOD_ATTRS = {"get", "post", "put", "patch", "delete"}
 _SKIP_PARAM_NAMES = {"self", "request", "req", "response", "res", "db", "session"}
 _FLASK_TYPED_PATH_RE = re.compile(r"<(?:\w+:)?(\w+)>")
-_BRACE_PATH_RE = re.compile(r"\{(\w+)\}")
-_PATH_CONVERTER_RE = re.compile(r"\{(\w+):\w+\}")
+_BRACE_PATH_RE = re.compile(r"\{(\w+)(?::\w+)?\}")
 
 _APP_FACTORIES = {"FastAPI", "Flask"}
 _ROUTE_GROUPS = {"APIRouter", "Blueprint"}
@@ -164,16 +163,16 @@ def _call_name(node: ast.AST) -> str | None:
 
 
 def _normalize_path(raw: str) -> tuple[str, list[str]]:
-    """Flask '<int:id>' / '<id>' and FastAPI '{id}' -> uniform '{id}' placeholders."""
+    """Flask '<int:id>' / '<id>' and FastAPI '{id:int}' / '{id}' -> uniform '{id}' placeholders."""
     names = _FLASK_TYPED_PATH_RE.findall(raw) or _BRACE_PATH_RE.findall(raw)
     normalized = _FLASK_TYPED_PATH_RE.sub(lambda m: "{" + m.group(1) + "}", raw)
-    return normalized, names
+    return _BRACE_PATH_RE.sub(r"{\1}", normalized), names
 
 
 def _path_param_type(raw_path: str, name: str) -> str:
-    match = re.search(rf"<(\w+):{re.escape(name)}>", raw_path)
+    match = re.search(rf"<(\w+):{re.escape(name)}>|\{{{re.escape(name)}:(\w+)\}}", raw_path)
     if match:
-        return _SIMPLE_TYPE_MAP.get(match.group(1), "string")
+        return _SIMPLE_TYPE_MAP.get(match.group(1) or match.group(2), "string")
     return "string"
 
 
@@ -376,19 +375,17 @@ def _add_route_prefixes(root: Path, routes: list[RouteFinding], unreadable: bool
     served: dict[tuple[str, int, str], list[str]] = {}
     for entry in entry_points:
         if entry.method and entry.path:
-            path = _PATH_CONVERTER_RE.sub(r"{\1}", entry.path)
-            served.setdefault((entry.file, entry.line, entry.method), []).append(path)
+            served.setdefault((entry.file, entry.line, entry.method), []).append(entry.path)
 
     prefixed: dict[int, list[RouteFinding]] = {}
     # Longest first: a handler can have both "/{id}" and "/", and every path ends like "/".
     for route in sorted(routes, key=lambda r: -len(r.path)):
         paths = served.get((Path(route.file).as_posix(), route.line, route.method), [])
-        own = _PATH_CONVERTER_RE.sub(r"{\1}", route.path)
-        matching = [path for path in paths if path.endswith(own)]
+        matching = [path for path in paths if path.endswith(route.path)]
         for path in matching:
             paths.remove(path)
         # `@router.get("")` is served at the prefix itself, without a slash after it.
-        prefixes = [path[: len(path) - len(own)] if own else path.rstrip("/") for path in matching]
+        prefixes = [path[: len(path) - len(route.path)] if route.path else path.rstrip("/") for path in matching]
         note = todo if route.grouped and (unreadable or not matching) else ""
         prefixed[id(route)] = [
             replace(route, path=prefix + route.path, prefix_todo=note) for prefix in prefixes or [""]

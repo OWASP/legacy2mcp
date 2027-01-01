@@ -56,8 +56,9 @@ _SQL_BEGIN_RE = re.compile(
 # A write verb is also an English word ("Failed; update your settings"), so after
 # text that isn't known to be SQL the rest of the statement has to fit too.
 _SQL_WRITE_RE = re.compile(
-    r"(?:DELETE\s+(?:FROM\b|\S+\s+(?:FROM|WHERE)\b)"
+    r"(?:DELETE\s+(?:TOP\s*\([^()]*\)\s*(?:PERCENT\s+)?)?(?:FROM\b|\S+\s+(?:FROM|WHERE)\b)"
     r"|UPDATE\s.+?\bSET\b"
+    r"|INSERT\s+[^\s(]+\s*(?:\([^()]*\)\s*)?\bEXEC(?:UTE)?\b"
     r"|(?:INSERT|REPLACE|UPSERT|MERGE)\s.*?\b(?:INTO|VALUES|SELECT|USING)\b"
     r"|TRUNCATE\s+\S+\s*$"
     r"|(?:CREATE|ALTER|DROP|TRUNCATE)\s+(?:(?:OR\s+REPLACE|GLOBAL|TEMP|TEMPORARY|UNLOGGED|UNIQUE|MATERIALIZED)\s+)*"
@@ -85,8 +86,38 @@ _TSQL_ROUTINE_RE = re.compile(
 )
 # Not the UPDATE of a cursor's `FOR UPDATE`, or part of a name such as @delete.
 _TSQL_NEXT_RE = re.compile(
-    rf"(?<![\w@#$.\[])(?<!\bFOR\s)(?:{_SQL_WRITE_RE.pattern}|(?:SELECT|EXEC(?:UTE)?)\b)", re.IGNORECASE | re.DOTALL
+    r"(?<![\w@#$.\[])(?<!\bFOR\s)(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT|TRUNCATE|CREATE|ALTER|DROP|SELECT"
+    r"|EXEC(?:UTE)?)\b", re.IGNORECASE
 )
+# After these comes a name, not a statement: `SELECT id, delete FROM rights`.
+_SQL_BEFORE_NAME_RE = re.compile(r"(?:,|\b(?:SELECT|DISTINCT|ALL|AS|BY|FOR|AND|OR|NOT|WHERE)\b)(?P<gap>\s*)\Z", re.IGNORECASE)
+_SQL_COMMENT_RE = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
+# Some analyzers pass a string as it is written in the source: "SELECT 1\nDELETE FROM t".
+_SQL_ESCAPED_SPACE_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\([nrt])")
+# A query that moves a sequence: NEXT VALUE FOR s, Db2's NEXTVAL FOR s, Oracle's s.NEXTVAL,
+# PostgreSQL's nextval('s') and setval('s', 5), Firebird's GEN_ID(s, 1). GEN_ID(s, 0) only
+# looks at the current value.
+_SQL_SEQUENCE_RE = re.compile(
+    r"\bNEXT\s+VALUE\s+FOR\b"
+    # not a column before a locking clause: `WHERE id = nextval FOR UPDATE`
+    r"|\bNEXTVAL\s+FOR\b(?!\s+(?:UPDATE|SHARE|READ|FETCH|XML|JSON)\b(?!\s*\.))"
+    r"|\.\s*(?P<oracle>NEXTVAL)\b(?!\s*\()"
+    r"|\b(?:NEXTVAL|SETVAL)\s*\("
+    r"|(?<![\w$#.])GEN_ID\s*\((?![^(),]*,\s*[+-]?0+\s*\))",
+    re.IGNORECASE,
+)
+_SQL_BEFORE_NEXTVAL_RE = re.compile(
+    r"""(?:"([A-Za-z_][\w$#]*)"|(?<![\w$#.'"\]])([A-Za-z_][\w$#]*(?:\.[A-Za-z_][\w$#]*){0,3}))\s*\Z"""
+)
+_SQL_SEQUENCE_NAME_RE = re.compile(
+    r"""\s*(?:'"?([A-Za-z_][\w$.]*)"?'(?=\s*(?:::|[,)]))|(?P<name>[A-Za-z_"`\[]))"""
+)
+_SQL_NOT_A_NAME_RE = re.compile(r"[\w.$]+(?:\s*\(|')")  # get_name('orders'), E'order_seq'
+# REPLACE(name, 'a', 'b') is a function, and INNER MERGE JOIN a hint.
+_SQL_NOT_A_WRITE_RE = re.compile(r"\s*(?:\(|JOIN\b)", re.IGNORECASE)
+_SQL_NAME_END_RE = re.compile(r"[^\[\]\n]{0,200}\]")
+# `USE shop` ends its line or has an upper-case keyword after it, unlike "Use the form to ...".
+_SQL_USE_RE = re.compile(rf"USE\s+{_SQL_PART}(?=[^\S\n]*\n|\s+(?-i:[A-Z]{{2}}))", re.IGNORECASE)
 # A stored procedure call, in `sql_code` output. "Call" and "execute" also start log
 # messages ("Execute order 66"), so a plain name counts only after an upper-case
 # keyword or with parentheses or @parameters, and what follows has to be arguments.
@@ -286,6 +317,28 @@ def sql_select_into(code: str) -> int:
     return match.start("target") if match else -1
 
 
+def sql_sequence(code: str) -> re.Match[str] | None:
+    """The first place in `sql_code` output that moves a sequence. It hands out the
+    next number, which a rollback doesn't take back, so such a query is a write."""
+    return _SQL_SEQUENCE_RE.search(code)
+
+
+def _sql_sequence_effect(statement: str, bracket_names: bool) -> tuple[str, str, str] | None:
+    code = sql_code(statement, bracket_names)
+    match = sql_sequence(code)
+    if not match:
+        return None
+    if match["oracle"]:
+        found = _SQL_BEFORE_NEXTVAL_RE.search(statement[max(0, match.start() - 200):match.start()])
+        name = (found.group(1) or found.group(2)) if found else ""
+    else:
+        found = _SQL_SEQUENCE_NAME_RE.match(statement, match.end())
+        name = found.group(1) if found else ""  # nextval('order_seq')
+        if found and found["name"] and not _SQL_NOT_A_NAME_RE.match(statement, found.start("name")):
+            name = _sql_name(statement, code, found.start("name"))
+    return "write", name or "NEXT VALUE", "NEXT VALUE"
+
+
 def _sql_name(sql: str, code: str, position: int) -> str:
     """The name at position without its quotes, or as much as is safe to show.
     code is the `sql_code` of sql, where comments are blank."""
@@ -314,9 +367,12 @@ def _sql_space_verb(statement: str) -> str:
 
 
 def _select_kind(statement: str, verb: str, bracket_names: bool) -> tuple[str, str]:
-    """(verb, op) of a query, which writes when it is a SELECT ... INTO."""
-    if sql_select_into(sql_code(statement, bracket_names)) >= 0:
+    """(verb, op) of a query, which writes when it is a SELECT ... INTO or moves a sequence."""
+    code = sql_code(statement, bracket_names)
+    if sql_select_into(code) >= 0:
         return "SELECT INTO", "write"
+    if sql_sequence(code):
+        return "NEXT VALUE", "write"
     return verb, "read"
 
 
@@ -371,19 +427,57 @@ def _sql_statement_effect(stripped: str, bracket_names: bool) -> tuple[str, str,
     if verb == "SELECT INTO":
         code = sql_code(stripped, bracket_names)
         return op, _sql_name(stripped, code, sql_select_into(code)) or verb, verb
+    if verb == "NEXT VALUE":
+        return _sql_sequence_effect(stripped, bracket_names)
     m = _SQL_TABLE_RE.search(stripped)
     return op, (m.group(1) if m else verb), verb
 
 
-def _tsql_unseparated(code: str) -> Iterator[tuple[int, int]]:
-    """(start, end) of each write, query or EXEC that follows a T-SQL SET or DECLARE in
-    `sql_code` output with only whitespace between them."""
-    if not _TSQL_OPENING_RE.match(code):
+def _starts_statement(sql: str, code: str, match: re.Match[str]) -> bool:
+    """Whether a `_TSQL_NEXT_RE` match after a query or USE begins a new statement. It has
+    to begin a line or be in upper case, as "Select rows to delete from the list" is prose."""
+    word, start, end = match.group().upper(), match.start(), match.end()
+    line = code[max(0, start - 200):start].rpartition("\n")[2]
+    if line.strip() and not match.group().isupper():
+        return False
+    before = _SQL_BEFORE_NAME_RE.search(code[max(0, start - 200):start])
+    if before and word != "SELECT":
+        # `code` leaves out strings and comments. After a string this is a statement again.
+        between = sql[start - len(before["gap"]):start]
+        if "'" not in _SQL_COMMENT_RE.sub("", between):
+            return False
+    if word not in {"SELECT", "EXEC", "EXECUTE"} and _SQL_NOT_A_WRITE_RE.match(code, end):
+        return False
+    if re.search(r"(?:^|\s)#\s", line):
+        return False  # a MySQL comment
+    # in a name: [To delete from list]
+    return line.rfind("[") <= line.rfind("]") or not _SQL_NAME_END_RE.match(code, end)
+
+
+def _tsql_unseparated(sql: str, code: str) -> Iterator[tuple[int, int]]:
+    """(start, end) of each write, query or EXEC that follows a T-SQL SET or DECLARE, a USE
+    or a query in code, the `sql_code` of sql, with only whitespace between them."""
+    use = _SQL_USE_RE.match(code)
+    batch = use or sql_statement_verb(code)[0] == "SELECT"
+    if not batch and not _TSQL_OPENING_RE.match(code):
         return
     outer = _sql_outer(code)
     routine = _TSQL_ROUTINE_RE.search(outer)
     end = routine.end() if routine else len(code)  # its body isn't run
-    starts = [match.start() for match in _TSQL_NEXT_RE.finditer(outer, 0, end)]
+    found = list(_TSQL_NEXT_RE.finditer(outer, use.end() if use else 0, end))
+    starts, past = [], 0
+    for index, match in enumerate(found):
+        if match.start() < past or (batch and not _starts_statement(sql, code, match)):
+            continue
+        if match.group().upper() not in {"SELECT", "EXEC", "EXECUTE"}:
+            # UPDATE has its SET, and INSERT its VALUES or SELECT, before the next statement.
+            # Looking further each time would take very long in a long text.
+            following = index + 1 < len(found) and match.group().upper() in {"INSERT", "UPDATE", "MERGE", "REPLACE", "UPSERT"}
+            write = _SQL_WRITE_RE.match(outer, match.start(), found[index + 1].end() if following else end)
+            if not write:
+                continue
+            past = write.end()
+        starts.append(match.start())
     yield from zip(starts, [*starts[1:], end])
 
 
@@ -400,7 +494,7 @@ def _sql_statements(sql: str, code: str) -> Iterator[tuple[str, str]]:
             start = begin.end()
         if start < end:
             yield sql[start:end].strip(), code[start:end].strip()
-            for first, last in _tsql_unseparated(code[start:end]):
+            for first, last in _tsql_unseparated(sql[start:end], code[start:end]):
                 yield sql[start + first:start + last].strip(), code[start + first:start + last].strip()
         if _SQL_ROUTINE_RE.match(code, start):
             return
@@ -417,8 +511,19 @@ def sql_effect(sql: str) -> tuple[str, str, str] | None:
     call can't be classified; its detail is the procedure's name.
 
     When the first statement isn't recognised (`BEGIN`, `SET ...`), a write after
-    it is still reported, also when T-SQL leaves out the `;` between them. A read is
-    not, as the first statement could do anything."""
+    it is still reported. A read is not, as the first statement could do anything.
+
+    T-SQL can leave out the `;` between statements. That is followed after SET, DECLARE,
+    USE and a query."""
+    unescaped = _SQL_ESCAPED_SPACE_RE.sub(lambda m: m[1] + {"n": "\n", "r": "\r", "t": "\t"}[m[2]], sql)
+    if unescaped != sql:
+        # or it is a path in a comment, C:\new, which hides nothing
+        return sql_effect(unescaped) or _sql_worst_effect(sql)
+    return _sql_worst_effect(sql)
+
+
+def _sql_worst_effect(sql: str) -> tuple[str, str, str] | None:
+    """The worse of the two ways to read brackets, see `sql_code`."""
     effect = _sql_effect(sql, bracket_names=False)
     if "[" not in sql:
         return effect
@@ -435,9 +540,10 @@ def _sql_effect(sql: str, bracket_names: bool) -> tuple[str, str, str] | None:
     lead = len(code) - len(code.lstrip())
     stripped = stripped[lead:]
     code = code[lead:]
-    if ";" not in code or _SQL_ROUTINE_RE.match(code):
+    routine = _SQL_ROUTINE_RE.match(code)
+    if ";" not in code or routine:
         first = _sql_statement_effect(stripped, bracket_names)
-        if first:
+        if first and (routine or sql_statement_verb(code)[0] != "SELECT"):
             return first
     else:
         first = _sql_statement_effect(stripped[:code.index(";")].strip(), bracket_names)
@@ -453,7 +559,7 @@ def _sql_effect(sql: str, bracket_names: bool) -> tuple[str, str, str] | None:
                 continue
             if effect[2] == "SELECT INTO":
                 # In a PL/SQL or T-SQL block, INTO can name a variable.
-                effect = ("unknown", effect[1], effect[2])
+                effect = _sql_sequence_effect(statement, bracket_names) or ("unknown", effect[1], effect[2])
         if worst is None or _sql_danger(effect) > _sql_danger(worst):
             worst = effect
     return worst
@@ -461,6 +567,6 @@ def _sql_effect(sql: str, bracket_names: bool) -> tuple[str, str, str] | None:
 
 def _sql_danger(effect: tuple[str, str, str]) -> int:
     op, _detail, verb = effect
-    if op == "write":
-        return 3 if verb in _SQL_DELETE_VERBS else 2
+    if op == "write":  # a table says more than the sequence that numbers its rows
+        return 4 if verb in _SQL_DELETE_VERBS else 2 if verb == "NEXT VALUE" else 3
     return 1 if op == "unknown" else 0

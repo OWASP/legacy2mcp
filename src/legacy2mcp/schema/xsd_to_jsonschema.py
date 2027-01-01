@@ -13,7 +13,8 @@ zeep represents WSDL types as a small class hierarchy:
     in the WSDL and derived from the builtin it restricts. zeep drops the
     enumeration values, so they come from schema/xsd_enumerations.py.
   - ListType / UnionType -- xsd:list and xsd:union.
-  - ComplexType -- has `.elements`, a list of (name, Element) pairs.
+  - ComplexType -- has `.elements`, a list of (name, Element) pairs, and
+    `.attributes`, the same for XML attributes (see schema/xsd_attributes.py).
   - An Element wraps a type and carries occurrence info (`max_occurs`,
     `is_optional`).
 
@@ -31,6 +32,7 @@ from typing import Any
 
 from zeep.xsd.types import AnySimpleType, ListType, UnionType
 
+from legacy2mcp.schema.xsd_attributes import InputAttributes, sendable_attributes
 from legacy2mcp.schema.xsd_enumerations import XsdEnumerations
 
 _MAX_DEPTH = 8
@@ -172,14 +174,17 @@ def _union_schema(
 
 
 def element_to_jsonschema(
-    element: Any, depth: int = 0, enumerations: XsdEnumerations | None = None
+    element: Any,
+    depth: int = 0,
+    enumerations: XsdEnumerations | None = None,
+    attributes: InputAttributes | None = None,
 ) -> dict[str, Any]:
     """
     Convert a single zeep Element (has .type, .is_optional, .max_occurs)
     into a JSON Schema fragment, applying array wrapping when the
     element can repeat (maxOccurs > 1 or "unbounded").
     """
-    base = type_to_jsonschema(element.type, depth, enumerations)
+    base = type_to_jsonschema(element.type, depth, enumerations, attributes)
 
     max_occurs = getattr(element, "max_occurs", 1)
     is_array = max_occurs == "unbounded" or (isinstance(max_occurs, int) and max_occurs > 1)
@@ -189,11 +194,16 @@ def element_to_jsonschema(
 
 
 def type_to_jsonschema(
-    type_obj: Any, depth: int = 0, enumerations: XsdEnumerations | None = None
+    type_obj: Any,
+    depth: int = 0,
+    enumerations: XsdEnumerations | None = None,
+    attributes: InputAttributes | None = None,
 ) -> dict[str, Any]:
     """
     Convert a zeep xsd type object (builtin or restricted simple type, list,
-    union or ComplexType) into a JSON Schema fragment.
+    union or ComplexType) into a JSON Schema fragment. `attributes` decides
+    which XML attributes an input accepts; without it they are all listed,
+    which is what describing a response needs.
     """
     if depth > _MAX_DEPTH:
         return {"type": "object", "description": "Nested type truncated (max depth reached)."}
@@ -212,8 +222,16 @@ def type_to_jsonschema(
         properties: dict[str, Any] = {}
         required: list[str] = []
         for name, el in elements:
-            properties[name] = element_to_jsonschema(el, depth + 1, enumerations)
+            properties[name] = element_to_jsonschema(el, depth + 1, enumerations, attributes)
             if not getattr(el, "is_optional", False):
+                required.append(name)
+        if attributes is not None:
+            accepted = attributes.arguments(type_obj)
+        else:
+            accepted = ((n, a, a.required) for n, a in sendable_attributes(type_obj))
+        for name, attribute, is_required in accepted:
+            properties[name] = type_to_jsonschema(attribute.type, depth + 1, enumerations)
+            if is_required:
                 required.append(name)
         schema: dict[str, Any] = {"type": "object", "properties": properties}
         if required:
@@ -228,7 +246,9 @@ def type_to_jsonschema(
 
 
 def operation_input_schema(
-    operation: Any, enumerations: XsdEnumerations | None = None
+    operation: Any,
+    enumerations: XsdEnumerations | None = None,
+    attributes: InputAttributes | None = None,
 ) -> dict[str, Any]:
     """
     Build the top-level JSON Schema for a WSDL operation's input
@@ -237,7 +257,7 @@ def operation_input_schema(
     with zeep.
     """
     body_type = operation.input.body.type
-    return type_to_jsonschema(body_type, enumerations=enumerations)
+    return type_to_jsonschema(body_type, enumerations=enumerations, attributes=attributes)
 
 
 def operation_output_schema(

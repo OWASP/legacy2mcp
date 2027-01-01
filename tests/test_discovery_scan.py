@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import socket
+import threading
 from pathlib import Path
 
 import pytest
+import uvicorn
 
+from legacy2mcp.adapters.rest.adapter import RestAdapter
+from legacy2mcp.config import RestAdapterSettings
 from legacy2mcp.discovery.classify import build_config
 from legacy2mcp.discovery.scan import scan_repo
 
@@ -156,7 +161,7 @@ def health(): ...
     assert routes == [
         "GET /api/users",
         "GET /api/users/{user_id}",
-        "GET /api/users/{user_id}/files/{name:path}",
+        "GET /api/users/{user_id}/files/{name}",
         "GET /health",
     ]
 
@@ -246,6 +251,57 @@ def health(): ...
 """)
     _, [todo] = _path_todos(tmp_path)
     assert "'list_users'" in todo and "couldn't be read" in todo
+
+
+CONVERTER_APP = """
+from fastapi import FastAPI
+app = FastAPI()
+
+@app.get("/files/{file_path:path}")
+def read_file(file_path: str):
+    return {"file_path": file_path}
+
+@app.get("/orders/{order_id:int}/{ratio:float}/{ref:uuid}")
+def read_order(order_id: int, ratio: float, ref: str):
+    return {"order_id": order_id}
+"""
+
+
+def test_scan_reads_starlette_path_converters(tmp_path):
+    (tmp_path / "app.py").write_text(CONVERTER_APP)
+    read_file, read_order = scan_repo(tmp_path).routes
+    assert read_file.path == "/files/{file_path}"
+    assert [(p.name, p.location, p.type) for p in read_file.params] == [("file_path", "path", "string")]
+    assert read_order.path == "/orders/{order_id}/{ratio}/{ref}"
+    assert [(p.name, p.location, p.type) for p in read_order.params] == [
+        ("order_id", "path", "integer"),
+        ("ratio", "path", "number"),
+        ("ref", "path", "string"),
+    ]
+
+
+@pytest.fixture
+def converter_app_url():
+    namespace: dict = {}
+    exec(CONVERTER_APP, namespace)
+    sock = socket.create_server(("127.0.0.1", 0))
+    server = uvicorn.Server(uvicorn.Config(namespace["app"], log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+async def test_init_config_calls_a_fastapi_path_converter_route(tmp_path, converter_app_url):
+    (tmp_path / "app.py").write_text(CONVERTER_APP)
+    config, _ = build_config(scan_repo(tmp_path))
+    settings = {**config["adapters"][0]["config"], "base_url": converter_app_url}
+    adapter = RestAdapter("legacy", RestAdapterSettings.model_validate(settings))
+    adapter.discover_tools()
+    # The adapter sends "/" as %2F. The server decodes it before FastAPI matches the route.
+    for value in ("a.txt", "docs/2024/a b.txt", "docs/", "50%2F.txt"):
+        assert await adapter.invoke("legacy_read_file", {"file_path": value}) == {"file_path": value}
 
 
 def test_scan_sqlalchemy_model(tmp_path):

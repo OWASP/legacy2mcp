@@ -1,0 +1,23 @@
+# A read-only MCP server over one Mastodon server. Change `instance`, then:
+#   legacy2mcp inspect --config examples/mastodon/config.template.yaml
+# Or skip this file: `legacy2mcp init https://<your server>` writes one for you.
+server:
+  name: mastodon-demo
+
+adapters:
+  - id: masto
+    type: mastodon
+    config:
+      # The server's https address alone. The model never chooses it.
+      instance: https://mastodon.social
+      # Optional: the NAME of an environment variable that holds an access
+      # token with only the read scope. Some servers only search posts, or
+      # only show their public timeline, with one. Never the token itself.
+      # token_env: MASTODON_TOKEN
+      # Leave out the tools you don't want; all six are on by default.
+      tools: [search, account, account_statuses, status_context, public_timeline, tag_timeline]
+      max_results: 40              # items per call (at most 200; pages of 40 are followed)
+      max_chars: 2000              # characters kept from one post or bio
+      # max_output_chars: 100000   # characters of JSON per call
+      # max_response_bytes: 5242880
+      # timeout_seconds: 15

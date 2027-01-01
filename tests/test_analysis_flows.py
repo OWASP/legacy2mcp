@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import textwrap
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from legacy2mcp.analysis.analyzers.javascript import analyzer as javascript
+from legacy2mcp.analysis.flows.trace import trace_flows
 from legacy2mcp.analysis.graph.build import resource_for
 from legacy2mcp.analysis.model import RISK_LEVELS, EntryPoint, SideEffect
 from legacy2mcp.analysis.pipeline import run_analysis
 from legacy2mcp.analysis.risk import rules
+from legacy2mcp.analysis.tools.propose import propose_tools
 
 FIXTURES = Path(__file__).parent / "fixtures" / "analyze"
 
@@ -1578,3 +1581,180 @@ def test_many_packages_importing_each_other(tmp_path):
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
     assert [e.name for e in run_analysis(tmp_path).entry_points] == ["cli list"]
+
+
+_WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+_INFO_REASON = "handler could not be resolved to a function in this repo"
+_WRITE_UNRESOLVED_REASON = "write route handler is unresolved; effects and risk are unverified"
+_RESIDUAL_UNRESOLVED_REASON = "route handler is unresolved; effects and risk are unverified"
+_UNAUTHENTICATED_WRITE_REASON = (
+    "writes data but no authentication middleware or check was detected -- verify access control"
+)
+
+
+def _expected_unresolved_reason(method):
+    if method == "DELETE":
+        return "high_risk", _WRITE_UNRESOLVED_REASON
+    if method in _WRITE_METHODS:
+        return "low_risk_write", _WRITE_UNRESOLVED_REASON
+    return "low_risk_write", _RESIDUAL_UNRESOLVED_REASON
+
+
+def _write_unresolved_app(tmp_path, extra="", rule="/missing"):
+    (tmp_path / "app.py").write_text(
+        "from flask import Flask\napp = Flask(__name__)\n"
+        f'app.add_url_rule("{rule}", view_func=missing_view{extra})\n'
+        'app.add_url_rule("/ok", view_func=ok_view)\n\n'
+        'def ok_view():\n    """Fine."""\n    return "fine"\n'
+    )
+
+
+def _traced_unresolved_get(tmp_path, rule="/missing", methods=None, middleware=None):
+    """Trace the unresolved route, optionally with a rewritten method or middleware."""
+    extra = f", methods={methods!r}" if methods else ""
+    _write_unresolved_app(tmp_path, extra=extra, rule=rule)
+    a = run_analysis(tmp_path)
+    entry = next(e for e in a.entry_points if e.path == rule)
+    if middleware is not None:
+        entry = replace(entry, middleware=middleware)
+        a.entry_points = [entry if e.path == rule else e for e in a.entry_points]
+        return entry, next(f for f in trace_flows(a) if f.handler == entry.handler)
+    return entry, next(f for f in a.flows if f.handler == entry.handler)
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS", "ANY", "QUERY", None, "PURGE", *_WRITE_METHODS])
+def test_unresolved_http_method_matrix(tmp_path, method):
+    if method == "ANY":
+        (tmp_path / "urls.py").write_text(
+            "from django.urls import path\nfrom thirdparty import views\n"
+            "urlpatterns = [path('hook/', views.webhook)]\n"
+        )
+        a = run_analysis(tmp_path)
+        entry = next(e for e in a.entry_points if e.kind == "http_route")
+        flow = a.flows[0]
+    elif method in {"QUERY", None, "PURGE"}:
+        # This route's declaration and its unresolved handler cannot produce
+        # QUERY, None or PURGE, so rewrite the route's method and trace again.
+        _write_unresolved_app(tmp_path)
+        a = run_analysis(tmp_path)
+        original = next(e for e in a.entry_points if e.path == "/missing")
+        entry = replace(original, method=method)
+        a.entry_points = [entry if e.path == "/missing" else e for e in a.entry_points]
+        flow = next(f for f in trace_flows(a) if f.handler == entry.handler)
+    else:
+        _write_unresolved_app(tmp_path, extra=f', methods=["{method}"]' if method != "GET" else "")
+        a = run_analysis(tmp_path)
+        entry = next(e for e in a.entry_points if e.path == "/missing")
+        flow = next(f for f in a.flows if f.handler == entry.handler)
+    where = f"{entry.file}:{entry.line}"
+    assert entry.method == method
+    risk, text = _expected_unresolved_reason(method)
+    expected = [("info", _INFO_REASON, where), (risk, text, where)]
+    if method in _WRITE_METHODS:
+        expected.append(("info", _UNAUTHENTICATED_WRITE_REASON, where))
+    assert flow.risk == risk
+    assert [(r.level, r.text, r.where) for r in flow.reasons] == expected
+    assert flow.steps == [] and flow.functions == [] and flow.resources == []
+
+
+def test_unresolved_get_auth_variants_keep_computed_authenticated(tmp_path):
+    for rule, middleware, expected in (
+        ("/missing", None, False),
+        ("/login", None, None),
+        ("/missing", ["src/middleware/auth.requireAuth"], True),
+    ):
+        entry, flow = _traced_unresolved_get(tmp_path, rule=rule, middleware=middleware)
+        where = f"{entry.file}:{entry.line}"
+        assert flow.authenticated is expected
+        assert [(r.level, r.text, r.where) for r in flow.reasons] == [
+            ("info", _INFO_REASON, where),
+            ("low_risk_write", _RESIDUAL_UNRESOLVED_REASON, where),
+        ]
+        assert not any("authentication" in r.text for r in flow.reasons)
+
+
+def test_unresolved_post_without_auth_keeps_its_write_and_auth_reasons(tmp_path):
+    _write_unresolved_app(tmp_path, extra=', methods=["POST"]')
+    a = run_analysis(tmp_path)
+    entry = a.entry_points[0]
+    flow = a.flows[0]
+    where = f"{entry.file}:{entry.line}"
+    assert [(r.level, r.text, r.where) for r in flow.reasons] == [
+        ("info", _INFO_REASON, where),
+        ("low_risk_write", _WRITE_UNRESOLVED_REASON, where),
+        ("info", _UNAUTHENTICATED_WRITE_REASON, where),
+    ]
+    assert flow.risk == "low_risk_write" and flow.authenticated is False
+
+
+def test_unresolved_non_http_entries_stay_read_only_with_no_rest_tool(tmp_path):
+    (tmp_path / "jobs.py").write_text(
+        "import schedule\nimport pika\n\n"
+        'schedule.every().day.at("10:00").do(missing_job)\n\n'
+        'channel.basic_consume(queue="tasks", on_message_callback=missing_callback)\n'
+    )
+    a = run_analysis(tmp_path)
+    by_kind = {f.entry_kind: f for f in a.flows}
+    job, consumer = by_kind["scheduled_job"], by_kind["message_handler"]
+    for flow in (job, consumer):
+        assert flow.risk == "read_only"
+        assert [(r.level, r.text) for r in flow.reasons] == [("info", _INFO_REASON)]
+        assert flow.steps == []
+    assert not {t.flow_id for t in a.tools} & {job.id, consumer.id}
+    # Nothing in jobs.py gives a cli_command or stored_procedure source, so
+    # rewrite the callback entry's kind for each of the four non-HTTP kinds
+    # and trace again.
+    entry = next(e for e in a.entry_points if e.kind == "message_handler")
+    for kind in ("scheduled_job", "message_handler", "cli_command", "stored_procedure"):
+        entry = replace(entry, kind=kind)
+        a.entry_points = [entry if e.handler == entry.handler else e for e in a.entry_points]
+        a.flows = trace_flows(a)
+        (flow,) = [f for f in a.flows if f.handler == entry.handler]
+        assert flow.risk == "read_only"
+        assert [(r.level, r.text) for r in flow.reasons] == [("info", _INFO_REASON)]
+        assert flow.steps == []
+        assert not any(t.flow_id == flow.id for t in a.tools)
+        # A non-HTTP flow is never proposed as a REST tool (one with a
+        # method or a path). A stored procedure is proposed as a db
+        # adapter tool, which carries no method or path, so only the other
+        # kinds expect no proposal at all.
+        proposals = propose_tools(a)
+        assert all(
+            t.method is None and t.path is None
+            for t in proposals
+            if t.flow_id == flow.id
+        )
+        if kind != "stored_procedure":
+            assert not any(t.flow_id == flow.id for t in proposals)
+
+
+def test_resolved_get_control_keeps_a_real_trace(tmp_path):
+    _write_unresolved_app(tmp_path)
+    resolved = _flow(run_analysis(tmp_path), "get-ok")
+    assert resolved.steps
+    assert not any("could not be resolved" in r.text or "unresolved" in r.text for r in resolved.reasons)
+
+
+def test_summary_counts_an_unresolved_get_as_low_risk_write(tmp_path):
+    (tmp_path / "app.py").write_text(
+        "from flask import Flask\napp = Flask(__name__)\n"
+        'app.add_url_rule("/missing", view_func=missing_view)\n'
+    )
+    a = run_analysis(tmp_path)
+    assert a.summary.flows == 1
+    assert a.summary.risk == {"read_only": 0, "low_risk_write": 1, "high_risk": 0}
+
+
+def test_missing_call_inside_a_resolved_handler_is_not_a_missing_handler(tmp_path):
+    (tmp_path / "app.py").write_text(textwrap.dedent('''
+        from flask import Flask
+        app = Flask(__name__)
+
+        @app.get("/ghosted")
+        def ghosted():
+            """Ghosted."""
+            ghost()
+    '''))
+    flow = _flow(run_analysis(tmp_path), "get-ghosted")
+    assert flow.steps
+    assert not any("could not be resolved" in r.text for r in flow.reasons)

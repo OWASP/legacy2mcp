@@ -27,8 +27,8 @@
     },
     "flows": 9,
     "risk": {
-      "read_only": 6,
-      "low_risk_write": 1,
+      "read_only": 5,
+      "low_risk_write": 2,
       "high_risk": 2
     }
   },
@@ -1620,11 +1620,16 @@
       "steps": [],
       "functions": [],
       "resources": [],
-      "risk": "read_only",
+      "risk": "low_risk_write",
       "reasons": [
         {
           "level": "info",
           "text": "handler could not be resolved to a function in this repo",
+          "where": "conf/routes:9"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "route handler is unresolved; effects and risk are unverified",
           "where": "conf/routes:9"
         }
       ],
@@ -2054,8 +2059,8 @@
       "name": "get_assets_by_file",
       "flow_id": "get-assets-file",
       "description": "GET /assets/{file...}.",
-      "risk": "read_only",
-      "safe": true,
+      "risk": "low_risk_write",
+      "safe": false,
       "include": false,
       "exposable": false,
       "method": "GET",
@@ -2075,7 +2080,8 @@
       },
       "notes": [
         "path contains optional or tailcard parameter; set a concrete path before exposing",
-        "handler not resolved; inputs may be incomplete"
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved"
       ],
       "source": "rules"
     },
@@ -2244,13 +2250,13 @@
         "id": "assets-agent",
         "name": "Assets agent",
         "role": "specialist",
-        "description": "Handles assets requests with 0 tools, all read-only.",
+        "description": "Handles assets requests with 0 tools; 1 changes data and needs approval.",
         "domain": "assets",
         "flows": [
           "get-assets-file"
         ],
         "tool_flows": [],
-        "risk": "read_only"
+        "risk": "low_risk_write"
       },
       {
         "id": "reports-agent",
@@ -2358,7 +2364,7 @@
         ],
         "prerequisites": [
           "Decide the approval policy (who approves, which writes are auto-approved)",
-          "Add authentication to 2 write flow(s) that showed none",
+          "Add authentication to 3 write flow(s) that showed none",
           "Write explicit body schemas for 1 tool(s) whose fields weren't inferred"
         ],
         "exit_criteria": [

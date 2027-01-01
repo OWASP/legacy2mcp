@@ -12,7 +12,10 @@ from __future__ import annotations
 import ssl
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from legacy2mcp.security.actions import ActionSpec
 
 
 @dataclass
@@ -28,14 +31,28 @@ class ToolDefinition:
     # `audit_log_arguments`, a list of argument names, marks a tool that handles
     # sensitive values: the audit log keeps only those arguments' values.
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Physical-world action declaration (#589). A write tool on a device
+    # adapter must carry one; the action guard uses it to classify the tool and
+    # config's `adapters[].actions` allowlists it.
+    action: ActionSpec | None = None
 
 
 class AdapterError(Exception):
     """Raised for adapter-level failures (connection, invocation, mapping)."""
 
-    def __init__(self, message: str, *, audit_message: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        audit_message: str | None = None,
+        outcome_unknown: bool = False,
+    ):
         super().__init__(message)
         self.audit_message = audit_message
+        # True when the request may have reached the device before the failure
+        # (for example a timeout after sending), so the action's outcome is
+        # unknown and it must not be retried automatically (#589).
+        self.outcome_unknown = outcome_unknown
 
 
 class BaseAdapter(ABC):
@@ -43,6 +60,13 @@ class BaseAdapter(ABC):
 
     #: short machine-readable adapter type, e.g. "soap"
     adapter_type: str = "base"
+
+    #: True for an adapter that can act on the physical world (#589). Once an
+    #: adapter declares an action surface, every mutating tool it discovers must
+    #: carry an `ActionSpec` and be allowlisted in `adapters[].actions`, or it
+    #: is not registered at all. Adapters that never declare one keep the old
+    #: `allow_write_operations` gate and are otherwise unchanged.
+    action_surface: bool = False
 
     def __init__(self, adapter_id: str, config: dict[str, Any]):
         self.adapter_id = adapter_id
