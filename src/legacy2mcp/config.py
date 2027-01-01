@@ -152,6 +152,7 @@ from legacy2mcp.adapters.opcua.settings import (
     OpcUaAdapterSettings,
     OpcUaNodeSettings,
 )
+from legacy2mcp.adapters.oura.settings import OuraAdapterSettings
 from legacy2mcp.adapters.pdf.settings import PdfAdapterSettings
 from legacy2mcp.adapters.psd.settings import PsdAdapterSettings
 from legacy2mcp.adapters.queue.settings import (
@@ -282,9 +283,7 @@ class ActionsConfig(BaseModel):
         if value is not None and not value.strip():
             raise ValueError("security.actions.emergency_stop_file must not be empty")
         if value is not None and "\x00" in value:
-            raise ValueError(
-                "security.actions.emergency_stop_file must not contain NUL characters"
-            )
+            raise ValueError("security.actions.emergency_stop_file must not contain NUL characters")
         return value
 
 
@@ -367,6 +366,7 @@ class AdapterConfig(BaseModel):
         "documents",
         "google_sheets",
         "mastodon",
+        "oura",
         "ims",
         "ibmi",
     ]
@@ -406,6 +406,8 @@ class AdapterConfig(BaseModel):
             self.com_settings()
         if self.type == "tn5250":
             self.tn5250_settings()
+        if self.type == "oura":
+            self.oura_settings()
         return self
 
     def corba_settings(self) -> CorbaAdapterSettings:
@@ -473,7 +475,6 @@ class AdapterConfig(BaseModel):
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'jms'.")
         return JmsAdapterSettings.model_validate(self.config)
 
-
     def edi_settings(self) -> EdiAdapterSettings:
         if self.type != "edi":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'edi'.")
@@ -519,6 +520,11 @@ class AdapterConfig(BaseModel):
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'mastodon'.")
         return MastodonAdapterSettings.model_validate(self.config)
 
+    def oura_settings(self) -> OuraAdapterSettings:
+        if self.type != "oura":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'oura'.")
+        return OuraAdapterSettings.model_validate(self.config)
+
     def swift_mt_settings(self) -> SwiftMtAdapterSettings:
         if self.type != "swift_mt":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'swift_mt'.")
@@ -553,6 +559,7 @@ class AdapterConfig(BaseModel):
         if self.type != "hl7":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'hl7'.")
         return Hl7AdapterSettings.model_validate(self.config)
+
     def grpc_settings(self) -> GrpcAdapterSettings:
         if self.type != "grpc":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'grpc'.")

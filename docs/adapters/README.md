@@ -26,6 +26,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | MongoDB | `mongodb` | [mongodb.md](mongodb.md) |
 | MQTT | `mqtt` | [mqtt.md](mqtt.md) |
 | ONC RPC (Sun RPC) | `oncrpc` | [oncrpc.md](oncrpc.md) |
+| Oura Ring | `oura` | [oura.md](oura.md) |
 | OPC UA | `opcua` | [opcua.md](opcua.md) |
 | Redis | `redis` | [redis.md](redis.md) |
 | REST APIs | `rest` | [rest.md](rest.md) |

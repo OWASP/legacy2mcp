@@ -137,9 +137,7 @@ def _google_sheets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str,
         sheet = {"title": "Orders", "gridProperties": {"rowCount": 2}}
         return {"properties": {"title": "Shop"}, "sheets": [{"properties": sheet}]}
 
-    monkeypatch.setattr(
-        "legacy2mcp.adapters.google_sheets.adapter.GoogleSheetsAdapter._get", get
-    )
+    monkeypatch.setattr("legacy2mcp.adapters.google_sheets.adapter.GoogleSheetsAdapter._get", get)
     return {
         "credentials_env": "READ_ONLY_TEST_KEY_FILE",
         "spreadsheets": [{"name": "shop", "spreadsheet_id": "sheet-id"}],
@@ -161,7 +159,10 @@ def _grpc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 def _rmi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    schema = {"input": {"type": "object", "additionalProperties": False}, "output": {"type": "string"}}
+    schema = {
+        "input": {"type": "object", "additionalProperties": False},
+        "output": {"type": "string"},
+    }
     monkeypatch.setattr(
         "legacy2mcp.adapters.rmi.adapter._request",
         lambda settings, methods, arguments: {method["tool"]: schema for method in methods},
@@ -206,7 +207,9 @@ def _soap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     path = tmp_path / "calculator.wsdl"
     path.write_text(
-        WSDL.replace("Divide", "DeleteEntry").replace("{ENDPOINT}", "http://127.0.0.1:1/calculator"),
+        WSDL.replace("Divide", "DeleteEntry").replace(
+            "{ENDPOINT}", "http://127.0.0.1:1/calculator"
+        ),
         encoding="utf-8",
     )
     return {"wsdl_url": str(path)}
@@ -227,6 +230,11 @@ def _jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 # --- one entry per adapter type -------------------------------------------------
 
 CASES: dict[str, Case] = {
+    "oura": Case(
+        lambda *_: {"token_env": "READ_ONLY_TEST_OURA_TOKEN"},
+        "create_workout",
+        can_write=False,
+    ),
     "cassandra": Case(_cassandra, "insert_orders", can_write=False),
     "com": Case(
         lambda *_: {
@@ -298,7 +306,12 @@ CASES: dict[str, Case] = {
             "username_env": "READ_ONLY_TEST_USER",
             "password_env": "READ_ONLY_TEST_PASSWORD",
             "programs": [
-                {"name": "get_customer", "library": "DATA", "program": "GETCUST", "read_only": True},
+                {
+                    "name": "get_customer",
+                    "library": "DATA",
+                    "program": "GETCUST",
+                    "read_only": True,
+                },
                 {"name": "update_customer", "library": "DATA", "program": "UPDCUST"},
             ],
         },
@@ -380,12 +393,8 @@ CASES: dict[str, Case] = {
         "write_boiler_temp",
         can_write=False,
     ),
-    "pdf": Case(
-        lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False
-    ),
-    "psd": Case(
-        lambda tmp_path, _: {"root": str(tmp_path)}, "delete_layer", can_write=False
-    ),
+    "pdf": Case(lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False),
+    "psd": Case(lambda tmp_path, _: {"root": str(tmp_path)}, "delete_layer", can_write=False),
     "documents": Case(
         lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False
     ),

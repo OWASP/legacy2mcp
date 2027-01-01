@@ -33,6 +33,7 @@ from legacy2mcp.adapters.mongodb.adapter import MongoAdapter
 from legacy2mcp.adapters.mqtt.adapter import MqttAdapter
 from legacy2mcp.adapters.oncrpc.adapter import OncRpcAdapter
 from legacy2mcp.adapters.opcua.adapter import OpcUaAdapter
+from legacy2mcp.adapters.oura.adapter import OuraAdapter
 from legacy2mcp.adapters.pdf.adapter import PdfAdapter
 from legacy2mcp.adapters.psd.adapter import PsdAdapter
 from legacy2mcp.adapters.queue.adapter import QueueAdapter
@@ -72,6 +73,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "mqtt": MqttAdapter,
     "oncrpc": OncRpcAdapter,
     "opcua": OpcUaAdapter,
+    "oura": OuraAdapter,
     "pdf": PdfAdapter,
     "psd": PsdAdapter,
     "queue": QueueAdapter,
