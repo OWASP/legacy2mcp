@@ -77,6 +77,10 @@ API, see [Connect openFDA](connecting/openfda.md).
 For free, keyless ICD-10-CM, LOINC, and RxNorm medical-code lookups via US NLM
 APIs, see [Look up ICD-10-CM, LOINC, and RxNorm codes](connecting/medical-terminology.md).
 
+For free, keyless clinical-study search and single-study lookup via the
+ClinicalTrials.gov public API v2, see
+[Connect ClinicalTrials.gov](connecting/clinicaltrials-gov.md).
+
 For MuleSoft APIs, see [Connect a MuleSoft API](connecting/mulesoft.md) for
 the OpenAPI discovery workflow, RAML limitations, and tested-system details.
 
