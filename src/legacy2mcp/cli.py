@@ -1280,6 +1280,18 @@ def _cmd_init(args: argparse.Namespace) -> None:
             config, todos = _jsonl_config(value)
             file_tools = config.pop("_jsonl_tools")
 
+        elif kind == "bluesky":
+            source_label = value
+            config = {
+                "server": {"name": "legacy-mcp"},
+                "adapters": [{
+                    "id": "bsky",
+                    "type": "bluesky",
+                    "config": {"service": value, "max_results": 25},
+                }],
+            }
+            todos = []
+
         elif kind == "google_sheets":
             source_label = f"https://docs.google.com/spreadsheets/d/{value}"
             config, todos = _google_sheets_config(value)
@@ -1365,6 +1377,8 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["queues"])
     elif adapter_type == "mongodb":
         tool_count = len(adapter_settings["collections"])
+    elif adapter_type == "bluesky":
+        tool_count = 4
     elif adapter_type == "spreadsheet":
         tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
     elif adapter_type in ("jsonl", "mastodon"):
@@ -1436,6 +1450,8 @@ def _config_is_runnable(config: dict) -> bool:
     adapter_type = adapter["type"]
     settings = adapter["config"]
 
+    if adapter_type == "bluesky":
+        return True
     if adapter_type == "rest":
         return not str(settings.get("base_url", "")).startswith("REPLACE_ME")
     if adapter_type == "soap":

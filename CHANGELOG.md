@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Bluesky adapter (`type: bluesky`)** (#599). Read-only tools for public
+  Bluesky posts, profiles, author feeds and threads over the AT Protocol, via
+  https://public.api.bsky.app by default with no sign-in. Pagination stops at
+  `max_results`, threads are capped in depth and size and say when they were
+  cut, and `bsky_thread` takes an `at://` URI or a bsky.app post URL.
+  `legacy2mcp init` picks it from a Bluesky URL. Tested offline against a
+  fake XRPC server.
+
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is

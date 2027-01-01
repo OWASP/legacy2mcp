@@ -37,6 +37,7 @@ from pydantic import (
     model_validator,
 )
 
+from legacy2mcp.adapters.bluesky.settings import BlueskyAdapterSettings
 from legacy2mcp.adapters.cassandra.settings import (
     CassandraAdapterSettings,
     CassandraTableSettings,
@@ -341,6 +342,7 @@ class AdapterConfig(BaseModel):
         "corba",
         "com",
         "graphql",
+        "bluesky",
         "elasticsearch",
         "redis",
         "cassandra",
@@ -452,6 +454,11 @@ class AdapterConfig(BaseModel):
         if self.type != "graphql":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'graphql'.")
         return GraphQLAdapterSettings.model_validate(self.config)
+
+    def bluesky_settings(self) -> BlueskyAdapterSettings:
+        if self.type != "bluesky":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'bluesky'.")
+        return BlueskyAdapterSettings.model_validate(self.config)
 
     def elasticsearch_settings(self) -> ElasticsearchAdapterSettings:
         if self.type != "elasticsearch":

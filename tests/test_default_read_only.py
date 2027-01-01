@@ -227,6 +227,7 @@ def _jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 # --- one entry per adapter type -------------------------------------------------
 
 CASES: dict[str, Case] = {
+    "bluesky": Case(lambda tmp_path, monkeypatch: {}, "create_post", can_write=False),
     "cassandra": Case(_cassandra, "insert_orders", can_write=False),
     "com": Case(
         lambda *_: {
