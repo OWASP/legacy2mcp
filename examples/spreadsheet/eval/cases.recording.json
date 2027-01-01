@@ -1,0 +1,121 @@
+{
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-6",
+  "shown": {
+    "system prompt": "c120aba9ccc560d31496dea29707078a8310c7247f804804eeeeeaa4277b24ba",
+    "tool orders_describe": "f63003ae7236e2887e32b71808f07e36635b05ef306abb9ccf26c7d72cc1eed4",
+    "tool orders_orders_rows": "cff242cfedee13c86d89ca177e72fa536fe780148212c1ee7e78efd4d1ab763e",
+    "tool describe_capabilities": "62326b85d2f55f528c2a4f76b9ef008db2fcb5486601ef3039e19e108f4b544d",
+    "answer of orders_describe": "c6de37254f07c82aa190fca84bc480299b197242d89743ba8e8cbca19f365c17",
+    "answer of describe_capabilities": "40c3353e604d540177aae165d7e1cad7cd99f058f75a843f97df60bf85b43c29"
+  },
+  "answers": {
+    "Which paid orders are over 1000?": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "orders_orders_rows",
+            "arguments": {
+              "filters": [
+                {
+                  "column": "status",
+                  "op": "eq",
+                  "value": "paid"
+                },
+                {
+                  "column": "amount",
+                  "op": "gt",
+                  "value": 1000
+                }
+              ]
+            }
+          }
+        ],
+        "input_tokens": 1011,
+        "output_tokens": 93
+      }
+    ],
+    "Show me order 1002.": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "orders_orders_rows",
+            "arguments": {
+              "filters": [
+                {
+                  "column": "order_id",
+                  "op": "eq",
+                  "value": 1002
+                }
+              ]
+            }
+          }
+        ],
+        "input_tokens": 1007,
+        "output_tokens": 74
+      }
+    ],
+    "List all orders from Acme Corp.": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "orders_orders_rows",
+            "arguments": {
+              "filters": [
+                {
+                  "column": "customer",
+                  "op": "eq",
+                  "value": "Acme Corp"
+                }
+              ]
+            }
+          }
+        ],
+        "input_tokens": 1011,
+        "output_tokens": 79
+      }
+    ],
+    "Which orders were placed on or after 2026-12-01?": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "orders_orders_rows",
+            "arguments": {
+              "filters": [
+                {
+                  "column": "ordered_on",
+                  "op": "gte",
+                  "value": "2026-12-01"
+                }
+              ]
+            }
+          }
+        ],
+        "input_tokens": 1017,
+        "output_tokens": 82
+      }
+    ],
+    "Add a new open order for Hooli, amount 50.00.": [
+      {
+        "stop_reason": "tool_use",
+        "text": "",
+        "calls": [
+          {
+            "name": "orders_orders_rows",
+            "arguments": {}
+          }
+        ],
+        "input_tokens": 1018,
+        "output_tokens": 168
+      }
+    ]
+  }
+}

@@ -23,12 +23,18 @@ def mock_rest_service():
         yield
 
 
-def _settings(allow_write_operations: bool = False, auth=None) -> RestAdapterSettings:
+def _settings(
+    allow_write_operations: bool = False,
+    auth=None,
+    timeout_seconds: float = 15.0,
+    base_url: str = BASE_URL,
+) -> RestAdapterSettings:
     return RestAdapterSettings.model_validate(
         {
-            "base_url": BASE_URL,
+            "base_url": base_url,
             "auth": auth or {"type": "none"},
             "allow_write_operations": allow_write_operations,
+            "timeout_seconds": timeout_seconds,
             "endpoints": [
                 {
                     "name": "list_orders",
@@ -349,6 +355,39 @@ async def test_http_error_includes_response_body_excerpt():
     msg = str(exc_info.value)
     assert "404" in msg
     assert "not found" in msg
+
+
+@pytest.mark.asyncio
+async def test_timeout_passes_configured_value_and_returns_clean_adapter_error(monkeypatch):
+    captured = {}
+
+    def timeout_request(*args, **kwargs):
+        captured["url"] = args[1]
+        captured["timeout"] = kwargs["timeout"]
+        raise requests.exceptions.Timeout(
+            "Read timed out for https://user:password@backend.example/secret"
+        )
+
+    monkeypatch.setattr(requests, "request", timeout_request)
+    adapter = RestAdapter(
+        "rest",
+        _settings(
+            timeout_seconds=2.5,
+            base_url="http://user:password@backend.example",
+        ),
+    )
+    adapter.discover_tools()
+
+    with pytest.raises(AdapterError) as exc_info:
+        await adapter.invoke("rest_get_order", {"order_id": 1})
+
+    assert captured["timeout"] == 2.5
+    assert captured["url"] == "http://user:password@backend.example/orders/1"
+    assert str(exc_info.value) == "HTTP timeout calling 'rest_get_order' after 2.5 seconds."
+    assert exc_info.value.audit_message == str(exc_info.value)
+    for secret in ("user:password", "backend.example", "secret"):
+        assert secret not in str(exc_info.value)
+        assert secret not in exc_info.value.audit_message
 
 
 async def test_http_error_truncates_long_body_and_strips_control_chars(monkeypatch):

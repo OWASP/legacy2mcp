@@ -94,7 +94,7 @@ A REST API or SOAP service is one command: `uvx legacy2mcp init <URL>`. Operatio
   <img alt="GraphQL" title="GraphQL" src="https://cdn.simpleicons.org/graphql" width="32">
   <img alt="OpenAPI / REST" title="OpenAPI / REST" src="https://cdn.simpleicons.org/openapiinitiative" width="32">
 </div>
-<p align="center"><sub>…plus SOAP/WSDL, IBM MQ, Amazon SQS, JMS, gRPC, ONC RPC, OPC UA, HL7 v2, SWIFT MT, ISO 8583, EDI, TN3270 mainframe screens, SFTP/FTP file drops and plain websites.</sub></p>
+<p align="center"><sub>…plus SOAP/WSDL, IBM MQ, Amazon SQS, JMS, gRPC, ONC RPC, OPC UA, HL7 v2, SWIFT MT, ISO 8583, EDI, IBM i TN5250 and mainframe TN3270 screens, SFTP/FTP file drops and plain websites.</sub></p>
 
 <p align="center"><strong>Understand the code behind them:</strong></p>
 <div class="flex" align="center">
@@ -112,7 +112,7 @@ A REST API or SOAP service is one command: `uvx legacy2mcp init <URL>`. Operatio
   <img alt="Fortran" title="Fortran" src="https://cdn.simpleicons.org/fortran" width="32">
   <img alt="PHP" title="PHP" src="https://cdn.simpleicons.org/php" width="32">
 </div>
-<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, VB6/VBA, Oracle PL/SQL, T-SQL (SQL Server), Classic ASP and Progress 4GL.</sub></p>
+<p align="center"><sub>…plus ColdFusion (CFML), VB.NET, VB6/VBA, Delphi, Oracle PL/SQL, T-SQL (SQL Server), Classic ASP and Progress 4GL.</sub></p>
 
 <p align="center"><strong>With your favorite AI client:</strong></p>
 <div class="flex" align="center">
@@ -137,7 +137,7 @@ legacy2mcp start
 
 `legacy2mcp start` asks what you have and runs the right command. No install? `uvx legacy2mcp start` runs it without installing anything. If something doesn't work, `legacy2mcp doctor` checks your install and prints the exact fix.
 
-Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, a Google Sheets URL, or the *name* of an env var holding a database connection string) and prints what it detected and why.
+Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (a WSDL or SOAP endpoint, a REST API with an OpenAPI spec, a plain website, a git repo, a source folder, a WSDL/OpenAPI/Postman/HAR file, an Excel/CSV spreadsheet, a JSON Lines file, a Google Sheets URL, a Mastodon server, or the *name* of an env var holding a database connection string) and prints what it detected and why.
 
 | You have | Run |
 |---|---|
@@ -148,7 +148,9 @@ Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (
 | A website or web app | `legacy2mcp init --webpage-url <url>` |
 | A database | `legacy2mcp init --db-dialect <dialect> --db-dsn-env <ENV_VAR>` |
 | An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` |
+| A JSON Lines file (`.jsonl`, `.ndjson`) | `legacy2mcp init export.jsonl` |
 | A Google Sheets spreadsheet | `legacy2mcp init "https://docs.google.com/spreadsheets/d/<id>/edit"` (needs `pip install "legacy2mcp[google-sheets]"`) |
+| A Mastodon (fediverse) server | `legacy2mcp init https://mastodon.social` |
 
 For a codebase, open `legacy2mcp-analysis/report.html`, tick the tools you want (read-only tools are ticked for you), export `selections.json`, then:
 
@@ -238,6 +240,7 @@ The full walkthrough is in the [analyze guide](docs/analyze.md) and the [CLI gui
 | **ColdFusion (CFML)** | `.cfm` pages, remote CFC methods, ColdBox, FW/1 |
 | **VB.NET** | ASP.NET MVC / Web API controllers, WebForms code-behind, `Web.config` authorization, ADO.NET, Entity Framework, typed DataSets, `HttpWebRequest`/`WebClient`/`HttpClient`, `SmtpClient`, MSMQ |
 | **VB6 / VBA** | Exported `.bas`, `.cls` and `.frm` files: form and workbook events, macros, ADO, DAO, Access `DoCmd` and saved queries, `FileSystemObject`, Outlook/CDO, `MSXML2`, `Shell`, DLL calls |
+| **Delphi / Object Pascal** | `.pas`, `.dpr` and Lazarus sources with `.dfm`, `.lfm` and `.fmx` forms: form events, actions, `message` methods, WebBroker routes, BDE, ADO, FireDAC, dbExpress, InterBase, Zeos, Indy, `TRESTRequest`, files, registry, `ShellExecute`, DLL calls |
 | **Oracle PL/SQL** | Packages, ORDS REST handlers, Oracle Scheduler, `DBMS_JOB` |
 | **T-SQL (SQL Server)** | Stored procedures, functions, triggers, SQL Server Agent jobs |
 | **Classic ASP** | `.asp` pages and `#include`d modules, ADO, CDO, `MSXML2` |

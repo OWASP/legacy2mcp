@@ -54,6 +54,51 @@ def _effects(result, qualname):
     return [(e.kind, e.op, e.detail) for e in _func(result, qualname).side_effects]
 
 
+def assert_unresolved(
+    analysis,
+    file,
+    flow_id="get-x",
+    route="GET /x",
+    h_calls=None,
+    info_level=None,
+    tool_path=None,
+):
+    # An unresolved handler reference registers no synthetic Function (its
+    # reads leak nowhere), keeps the route step-free with both reasons;
+    # with `tool_path` its proposal carries the unresolved-handler note
+    # and is unsafe and unselected.
+    if route is not None or h_calls is not None:
+        fns = {f.qualname: f for f in _mod(analysis, file).functions}
+    if route is not None:
+        assert _params(analysis, route) == []
+        assert f"<{route}>" not in fns
+    if h_calls is not None:
+        assert fns["h"].calls == h_calls
+    flows = {f.id: f for f in analysis.flows}
+    assert flows[flow_id].steps == []
+    if info_level is not None:
+        assert any(
+            r.level == info_level
+            and r.text == "handler could not be resolved to a function in this repo"
+            for r in flows[flow_id].reasons
+        )
+    else:
+        assert any(
+            r.text == "handler could not be resolved to a function in this repo"
+            for r in flows[flow_id].reasons
+        )
+    assert any(
+        r.level == "low_risk_write"
+        and r.text == "route handler is unresolved; effects and risk are unverified"
+        for r in flows[flow_id].reasons
+    )
+    if tool_path is not None:
+        tool = next(t for t in propose_tools(analysis) if t.path == tool_path)
+        assert "handler not resolved; inputs may be incomplete" in tool.notes
+        assert "route risk is unverified because its handler could not be resolved" in tool.notes
+        assert tool.safe is False and tool.include is False
+
+
 def test_package_imports_and_module_name():
     result = _analyze("src/main/kotlin/com/shop/OrderController.kt", '''
         package com.shop.controller
@@ -6280,22 +6325,15 @@ def test_ktor_handler_reference_to_a_local_function_is_unresolved(tmp_path):
             a.one()
         }
         ''')
-    analysis = run_analysis(tmp_path)
-    fns = {f.qualname: f for f in _mod(analysis, "Application.kt").functions}
-    assert _params(analysis, "GET /x") == []
     # No synthetic Function for the shadowed reference -- its
     # query read leaks nowhere.
-    assert "<GET /x>" not in fns
     # The top-level `h` keeps its own effects.
-    assert fns["h"].calls == ["a.one"]
-    flows = {f.id: f for f in analysis.flows}
-    assert flows["get-x"].steps == []
-    assert any(
-        r.text == "handler could not be resolved to a function in this repo"
-        for r in flows["get-x"].reasons
+    assert_unresolved(
+        run_analysis(tmp_path),
+        "Application.kt",
+        h_calls=["a.one"],
+        tool_path="/x",
     )
-    tool = next(t for t in propose_tools(analysis) if t.path == "/x")
-    assert "handler not resolved; inputs may be incomplete" in tool.notes
 
     # Control: only a top-level `h` exists -- the reference resolves as
     # before (the existing handler tests pin the exact key).
@@ -6413,16 +6451,7 @@ def test_ktor_handler_reference_to_a_local_function_is_unresolved(tmp_path):
             a.one()
         }
         ''')
-    analysis = run_analysis(tmp_path)
-    fns = {f.qualname: f for f in _mod(analysis, "Application.kt").functions}
-    assert _params(analysis, "GET /x") == []
-    assert "<GET /x>" not in fns
-    flows = {f.id: f for f in analysis.flows}
-    assert flows["get-x"].steps == []
-    assert any(
-        r.text == "handler could not be resolved to a function in this repo"
-        for r in flows["get-x"].reasons
-    )
+    assert_unresolved(run_analysis(tmp_path), "Application.kt")
 
     # An explicitly imported name outranks a
     # same-file declaration -- `import other.pkg.h` shadows the file's `h`.
@@ -6445,16 +6474,7 @@ def test_ktor_handler_reference_to_a_local_function_is_unresolved(tmp_path):
             }
         }
         ''')
-    analysis = run_analysis(tmp_path)
-    fns = {f.qualname: f for f in _mod(analysis, "Application.kt").functions}
-    assert _params(analysis, "GET /x") == []
-    assert "<GET /x>" not in fns
-    flows = {f.id: f for f in analysis.flows}
-    assert flows["get-x"].steps == []
-    assert any(
-        r.text == "handler could not be resolved to a function in this repo"
-        for r in flows["get-x"].reasons
-    )
+    assert_unresolved(run_analysis(tmp_path), "Application.kt")
 
     # ...but only an EXPLICIT import shadows: a star import (`import
     # other.pkg.*`) carries no simple name, so `::h` still resolves to the
@@ -6616,17 +6636,7 @@ def test_ktor_handler_reference_to_a_local_function_is_unresolved(tmp_path):
         "}",
     ]
     _write(tmp_path, "Application.kt", "\n".join(lines) + "\n")
-    analysis = run_analysis(tmp_path)
-    fns = {f.qualname: f for f in _mod(analysis, "Application.kt").functions}
-    assert _params(analysis, "GET /x") == []
-    assert "<GET /x>" not in fns
-    assert fns["h"].calls == ["a.one"]
-    flows = {f.id: f for f in analysis.flows}
-    assert flows["get-x"].steps == []
-    assert any(
-        r.text == "handler could not be resolved to a function in this repo"
-        for r in flows["get-x"].reasons
-    )
+    assert_unresolved(run_analysis(tmp_path), "Application.kt", h_calls=["a.one"])
 
     # Companion shape: an unqualified `::h` inside
     # `App` names `App.Companion.h` -- the companion's members are in the
@@ -6658,17 +6668,7 @@ def test_ktor_handler_reference_to_a_local_function_is_unresolved(tmp_path):
             }
         }
         ''')
-    analysis = run_analysis(tmp_path)
-    fns = {f.qualname: f for f in _mod(analysis, "Application.kt").functions}
-    assert _params(analysis, "GET /x") == []
-    assert "<GET /x>" not in fns
-    assert fns["h"].calls == ["a.one"]
-    flows = {f.id: f for f in analysis.flows}
-    assert flows["get-x"].steps == []
-    assert any(
-        r.text == "handler could not be resolved to a function in this repo"
-        for r in flows["get-x"].reasons
-    )
+    assert_unresolved(run_analysis(tmp_path), "Application.kt", h_calls=["a.one"])
 
     # A root INSIDE the companion sees the companion's own members too: the
     # companion's span is one of the enclosing spans, its bucket carries `h`.
@@ -6698,17 +6698,7 @@ def test_ktor_handler_reference_to_a_local_function_is_unresolved(tmp_path):
             }
         }
         ''')
-    analysis = run_analysis(tmp_path)
-    fns = {f.qualname: f for f in _mod(analysis, "Application.kt").functions}
-    assert _params(analysis, "GET /x") == []
-    assert "<GET /x>" not in fns
-    assert fns["h"].calls == ["a.one"]
-    flows = {f.id: f for f in analysis.flows}
-    assert flows["get-x"].steps == []
-    assert any(
-        r.text == "handler could not be resolved to a function in this repo"
-        for r in flows["get-x"].reasons
-    )
+    assert_unresolved(run_analysis(tmp_path), "Application.kt", h_calls=["a.one"])
 
     # Control: only an UNRELATED class's companion declares `h` -- its span
     # encloses no route, so `::h` resolves to the top-level namesake.
@@ -6776,28 +6766,16 @@ def test_ktor_handler_reference_to_a_local_function_is_unresolved(tmp_path):
         (tmp_path / "Application.kt").unlink(missing_ok=True)
         _write(tmp_path, "S.kt", "\n".join(lines) + "\n")
 
-    def assert_unresolved(analysis) -> None:
-        fns = {f.qualname: f for f in _mod(analysis, "S.kt").functions}
-        assert _params(analysis, "GET /x") == []
-        assert "<GET /x>" not in fns
-        assert fns["h"].calls == ["a.one"]
-        flows = {f.id: f for f in analysis.flows}
-        assert flows["get-x"].steps == []
-        assert any(
-            r.text == "handler could not be resolved to a function in this repo"
-            for r in flows["get-x"].reasons
-        )
-
     # 65 nested classes, the member `h` in the innermost, the root there:
     # before the sentinel this resolved to the FILE-LEVEL `h` -- the
     # innermost class's span was dropped at the cap.
     nested_chain(65, True)
-    assert_unresolved(run_analysis(tmp_path))
+    assert_unresolved(run_analysis(tmp_path), "S.kt", h_calls=["a.one"])
 
     # 65 nested classes, no member `h`: the sentinel is fail-closed even
     # though nothing in the recorded buckets shadows.
     nested_chain(65, False)
-    assert_unresolved(run_analysis(tmp_path))
+    assert_unresolved(run_analysis(tmp_path), "S.kt", h_calls=["a.one"])
 
     # 64 nested classes, no member `h`: the whole chain still fits under the
     # cap, so `::h` resolves to the top-level `h` (control).
@@ -6809,7 +6787,7 @@ def test_ktor_handler_reference_to_a_local_function_is_unresolved(tmp_path):
     # 64 nested classes with the member `h` in the innermost: all spans fit,
     # so the member shadow fires -- the cap itself is not the reason here.
     nested_chain(64, True)
-    assert_unresolved(run_analysis(tmp_path))
+    assert_unresolved(run_analysis(tmp_path), "S.kt", h_calls=["a.one"])
 
 
 def test_ktor_handler_member_shadow_scales(tmp_path):
@@ -6889,17 +6867,15 @@ def test_ktor_handler_unread_handler_registers_no_function(tmp_path):
     assert set(entries) == {"GET /v", "GET /nobody"}
     assert entries["GET /v"].params == []
     assert entries["GET /nobody"].params == []
-    flows = {f.id: f for f in analysis.flows}
-    for fid in ("get-v", "get-nobody"):
-        assert flows[fid].steps == []
-        assert any(
-            r.level == "info"
-            and r.text == "handler could not be resolved to a function in this repo"
-            for r in flows[fid].reasons
+    for fid, path in (("get-v", "/v"), ("get-nobody", "/nobody")):
+        assert_unresolved(
+            analysis,
+            "Application.kt",
+            flow_id=fid,
+            route=None,
+            info_level="info",
+            tool_path=path,
         )
-    tools = {t.path: t for t in propose_tools(analysis)}
-    assert "handler not resolved; inputs may be incomplete" in tools["/v"].notes
-    assert "handler not resolved; inputs may be incomplete" in tools["/nobody"].notes
 
 
 def test_ktor_inputs_overlong_receiver_chain_is_no_read():

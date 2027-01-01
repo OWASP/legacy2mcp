@@ -318,6 +318,10 @@ class RestAdapter(BaseAdapter):
             if api_key_auth and 300 <= response.status_code < 400:
                 raise AdapterError(f"HTTP {response.status_code} calling '{tool_name}': redirects are disabled for API key auth.")
             response.raise_for_status()
+        except requests.exceptions.Timeout:
+            timeout = f"{self.settings.timeout_seconds:g}"
+            audit_msg = f"HTTP timeout calling '{tool_name}' after {timeout} seconds."
+            raise AdapterError(audit_msg, audit_message=audit_msg) from None
         except requests.exceptions.RequestException as exc:
             if self._oauth_auth is not None and exc.request is not None:
                 # The OAuth2 token is added while sending, so only the sent request has it.

@@ -1873,13 +1873,40 @@ def test_snowflake_reads_procedures_and_functions_from_their_signatures():
     assert procs["PING"].params == []
 
 
+class FakeSnowflakeConnection:
+    def __init__(self, error: Exception | None):
+        self.error = error
+        self.executed: list[str] = []
+        self.closed = False
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql):
+        self.executed.append(sql)
+        if self.error:
+            raise self.error
+
+    def close(self):
+        self.closed = True
+
+
 class FakeSnowflakeConnector:
     def __init__(self):
         self.calls: list[dict] = []
+        self.connections: list[FakeSnowflakeConnection] = []
+        self.error: Exception | None = None
 
     def connect(self, **kwargs):
         self.calls.append(kwargs)
-        return object()
+        self.connections.append(FakeSnowflakeConnection(self.error))
+        return self.connections[-1]
 
 
 @pytest.fixture()
@@ -1914,6 +1941,23 @@ def test_snowflake_connect_reads_the_dsn_url(fake_snowflake):
             "session_parameters": {"QUERY_TAG": "legacy2mcp"},
         }
     ]
+
+
+def test_snowflake_connect_turns_secondary_roles_off(fake_snowflake):
+    conn = SnowflakeDialect().connect("snowflake://app:pw@acct/legacy?role=READER", 5)
+
+    assert conn is fake_snowflake.connections[0]
+    assert conn.executed == ["USE SECONDARY ROLES NONE"]
+    assert not conn.closed
+
+
+def test_snowflake_does_not_use_a_session_that_keeps_its_secondary_roles(fake_snowflake):
+    fake_snowflake.error = RuntimeError("not allowed")
+
+    with pytest.raises(RuntimeError, match="not allowed"):
+        SnowflakeDialect().connect("snowflake://app:pw@acct/legacy", 5)
+
+    assert fake_snowflake.connections[0].closed
 
 
 def test_snowflake_connect_takes_the_key_passphrase_from_the_named_environment_variable(fake_snowflake, monkeypatch):
