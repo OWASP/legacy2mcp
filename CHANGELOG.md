@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.18.0] - 2026-12-31
+## [0.18.0] - 2027-01-01
 
 ### Added
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
