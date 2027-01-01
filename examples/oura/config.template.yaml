@@ -1,0 +1,16 @@
+# legacy2mcp Oura adapter configuration.
+#
+# Set OURA_TOKEN in the environment before starting legacy2mcp.
+# Never put an actual OAuth token in this file.
+
+server:
+  name: oura-mcp
+
+adapters:
+  - id: oura
+    type: oura
+    config:
+      token_env: OURA_TOKEN
+      timeout_seconds: 30
+      max_pages: 10
+      max_records: 1000
