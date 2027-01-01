@@ -15,6 +15,106 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `max_files`, scan caps (`max_rows_scanned`, `timeout_seconds`), exact decimal
   strings, timezone-preserving ISO 8601 timestamps, binary omission notes, and
   JSON nested values. Install with `pip install "legacy2mcp[parquet]"`.
+
+- **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
+  become typed MCP tools with TLS by default, explicit write gating, hidden
+  field protection and environment-sourced credentials. The in-repo client is
+  limited to 24x80 / CCSID 37 and a fail-closed WTD subset: screens with
+  protected or numeric-only fields are refused for now. PUB400 IBM i 7.5 was
+  checked at the sign-on screen only; input and audited flow behavior were
+  tested offline against a loopback host.
+
+- **Mastodon adapter (`type: mastodon`)** (#600). Read-only tools for one
+  Mastodon (or Mastodon-API) server: search, account lookup, an account's
+  posts, a thread, and the public and hashtag timelines. The server is set in
+  the config, a next-page link to another server is not followed, posts come
+  back as text with their content warning kept separate, and results are
+  capped per post and per call. A token is optional, and a server that needs
+  one gets a message that says so instead of an empty list.
+  `legacy2mcp init <https URL>` picks it when `/api/v2/instance` describes a
+  Mastodon-API server.
+
+- **JSON Lines adapter (`type: jsonl`)** (#585). `legacy2mcp init export.jsonl`
+  turns a `.jsonl` or `.ndjson` file into two read-only tools: `<id>_describe` and
+  `<id>_rows`, with the spreadsheet adapter's filters. Nested fields are dotted
+  paths (`customer.country`), and a dot inside a key is written `\.`. A `.json` file
+  holding an array of objects works through config. Bad lines are skipped and
+  counted, and rows and bytes per call are capped. See
+  [docs/adapters/jsonl.md](docs/adapters/jsonl.md).
+
+- **HCL Notes / Domino adapter, read-only** (#102): a new `type: domino`
+  lists allowlisted views and reads allowlisted forms through the HCL Domino
+  REST API, as one service user. It refuses to start if the token belongs to
+  anyone but `expected_user`, checks that a document has the form the tool is
+  for, and never marks documents read or runs form formulas. No write tools, no
+  new dependency. Not yet tested against a live Domino server: it follows HCL's
+  `openapi.basis.json` 1.3.7.
+
+- **Photoshop adapter (`type: psd`)** (#632). A folder of `.psd`/`.psb` files
+  becomes read-only list, layer-tree, text and text-search tools, so an agent
+  can answer "which banners still say 2025" without opening Photoshop. No tool
+  renders or composites, and no channel data is decoded, so a large canvas
+  stays cheap; the layer tree and the text output are each capped per call and
+  a cut result says so. `legacy2mcp init ./campaign-assets` detects the folder,
+  and a file is recognised by extension or by its `8BPS` magic bytes. Install
+  with `pip install "legacy2mcp[psd]"`.
+
+- **`legacy2mcp eval`** (#587). Checks that a model picks the right generated tool
+  and arguments for the questions in a `cases.yaml`, without ever running a tool.
+  Replays recorded answers by default, so CI needs no API key; `--live` and
+  `--record` ask an Anthropic model. A recording fails once a tool's name,
+  description or schema changes. Starter cases for `examples/spreadsheet` and
+  `examples/rest`. See [docs/eval.md](docs/eval.md).
+
+- **`analyze` reads Delphi and Free Pascal** (#71): units, programs and form files
+  (`.dfm`, `.lfm`, `.fmx`, text or binary). Form events, `message` methods and
+  WebBroker actions become flows, and SQL is followed from the form file and through
+  the code. A stored procedure, SQL that can't be followed or a call into a missing
+  unit is reported for review. DataSnap and RAD Server are not covered yet.
+
+### Changed
+- **Snowflake sessions ignore secondary roles** (#94): the database adapter runs
+  `USE SECONDARY ROLES NONE` right after connecting, so a login's other roles can't
+  add write access. If a config relied on a grant from a secondary role, give that
+  grant to the role in the DSN.
+
+### Fixed
+- **`analyze` classifies kombu producer publishes as queue writes** (#677).
+  `producer.publish(...)` on a `Producer` variable, a `conn.Producer()` factory,
+  or a `producers[...].acquire()` pool now records a `queue` write, with the
+  routing key (or exchange) as the detail. An unrelated `publish` call stays
+  unclassified.
+- **`analyze` reads SQL in Ruby strings with their line breaks**. Escapes were dropped, so
+  `"SELECT 1; -- old\nDELETE FROM orders"` was a read and `"DELETE FROM orders\nWHERE ..."`
+  deleted from `ordersWHERE`. SQL in heredocs (`<<~SQL`, `<<~SQL.squish`) and in parts
+  (`"a" \ "b"`) was never read. In `execute(build("SELECT 1"))` the query is now unknown,
+  not a read. In JavaScript and Perl, a backslash at the end of a line no longer hides
+  the statement after it.
+- **An Excel file with a chart on its own sheet works.** `legacy2mcp init sales.xlsx`
+  stopped with an `AttributeError`, because the chart was read like a sheet of cells.
+  It is now left out, as in Google Sheets.
+- **CSV files keep leading zeros.** A ZIP code `02134` or an account number
+  `000123` was served as `2134` and `123`. A CSV column with a zero-padded number
+  is now text. A filter with a string compares text there, and one with a number
+  still compares numbers, now also for numbers stored as text in Excel and Google Sheets.
+- **`analyze`: an unresolved HTTP route is no longer read-only** (#279): extends
+  #272 to methods such as GET. These routes are marked with unverified risk and
+  excluded from default generation. An explicitly selected unresolved GET requires
+  review and write opt-in. After upgrading, re-run `analyze` before `generate`:
+  `generate` trusts the saved proposals, so such a route in an older analysis is
+  still generated as a read tool.
+- **Audit write failures now return MCP errors** (#484, #674). A start-log failure
+  blocks the backend call and keeps the generic audit-write error. If a backend
+  call succeeded but its success audit record could not be written, the caller is
+  told the call ran and not to retry it.
+- **Filters on large whole numbers are exact** in the spreadsheet and Google Sheets
+  adapters. A number over 2^53, such as a 64-bit id, was rounded before it was
+  compared, so `eq` missed its row.
+
+## [0.18.0] - 2027-01-01
+
+### Added
+>>>>>>> upstream/main
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
   (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
   read-only list/read/search tools. Word headings, tables and lists are kept

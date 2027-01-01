@@ -1,6 +1,6 @@
 # Command-line guide
 
-Everything the `legacy2mcp` command can do beyond the quick start in the [README](../README.md). For whole-codebase analysis, see [analyze.md](analyze.md).
+Everything the `legacy2mcp` command can do beyond the quick start in the [README](../README.md). For whole-codebase analysis, see [analyze.md](analyze.md); for testing tools against a model, see [eval.md](eval.md).
 
 ## Install
 
@@ -71,6 +71,9 @@ FHIR servers use a CapabilityStatement rather than OpenAPI by default. See
 [Connect a FHIR server](connecting/fhir.md) for a tested HAPI FHIR R4 example,
 the current discovery limitation, and a small read-only endpoint allowlist.
 
+For drug labels, adverse events and recalls from the free public openFDA
+API, see [Connect openFDA](connecting/openfda.md).
+
 For free, keyless ICD-10-CM, LOINC, and RxNorm medical-code lookups via US NLM
 APIs, see [Look up ICD-10-CM, LOINC, and RxNorm codes](connecting/medical-terminology.md).
 
@@ -92,6 +95,7 @@ OData CSDL rather than OpenAPI. See
 [Connect Microsoft Dynamics 365](connecting/dynamics.md) for converting it, the
 access token, and a tested read-only allowlist.
 For the ERP products, see [Connect Business Central / NAV and Finance & Operations / AX](connecting/dynamics-erp.md) for local-fixture-tested configurations and a live-tenant checklist.
+For HCL Domino, see [Connect HCL Notes / Domino](connecting/domino.md) for a fixture-tested Domino REST API allowlist, the parameters that make a read write, and a live-server checklist.
 
 A live database has a flag of its own (no menu entry): `--db-dialect`
 (`postgres`, `access`, `mssql`, `oracle`, `sqlite`, `mysql`, `db2`, `teradata`, `firebird`, `sqlanywhere`, `openedge`, `sybase`, `informix`, or `snowflake`) with `--db-dsn-env`, the environment
@@ -414,6 +418,10 @@ legacy2mcp inspect --config config.yaml > tools.json
 
 # Show only one exact tool name
 legacy2mcp inspect --config config.yaml --tool legacy_get_order
+
+# Check that a model picks the right tool for your questions -- replays recorded
+# answers, never runs a tool (see eval.md)
+legacy2mcp eval --config config.yaml --cases cases.yaml
 
 # Start the MCP server (stdio)
 legacy2mcp run --config config.yaml

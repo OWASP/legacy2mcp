@@ -729,6 +729,8 @@ def test_a_javascript_route_with_a_write_after_begin_or_set_is_not_exposed_by_de
     'trx("orders").where({ id: 1 }).del()',
     'db.deleteFrom("orders").execute()',
     'supabase.from("orders").delete().eq("id", 1)',
+    "prisma.$transaction(async (tx) => { await tx.order.delete({ where: { id: 1 } }); })",
+    "db.order.delete({ where: { id: 1 } })",
 ])
 def test_a_javascript_route_that_deletes_through_any_sql_library_is_not_exposed_by_default(tmp_path, call):
     pytest.importorskip("tree_sitter_javascript")

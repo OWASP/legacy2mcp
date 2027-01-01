@@ -126,6 +126,19 @@ def test_filters(events_parquet: Path, filters: list[dict], ids: list[int]):
     assert [r["id"] for r in out["rows"]] == ids
 
 
+def test_64bit_integer_id_filter_is_not_rounded(tmp_path: Path):
+    big_id_1 = 9_007_199_254_740_993  # 2**53 + 1; float() rounds this to 2**53
+    big_id_2 = 9_007_199_254_740_992  # 2**53
+    path = tmp_path / "ids.parquet"
+    pq.write_table(pa.table({"id": pa.array([big_id_1, big_id_2], type=pa.int64())}), path)
+    out = _call(
+        _adapter(path),
+        "events_rows",
+        {"filters": [{"column": "id", "op": "eq", "value": str(big_id_1)}]},
+    )
+    assert [r["id"] for r in out["rows"]] == [big_id_1]
+
+
 def test_refuses_filter_on_nested_and_binary_columns(events_parquet: Path):
     adapter = _adapter(events_parquet)
     for col in ("tags", "meta"):

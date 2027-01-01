@@ -1142,10 +1142,10 @@ class Body:
     def _add(self, kind: str, op: str, call: str, line: int, detail: str = "", verb: str = "") -> SideEffect | None:
         if not self.recording:
             return None
-        if _NOT_FOR_REPORT.search(detail):  # a connection string where a table was expected
+        if NOT_FOR_REPORT.search(detail):  # a connection string where a table was expected
             detail = ""
         elif "://" in detail:
-            detail = _host([detail])
+            detail = host_of([detail])
         effect = SideEffect(kind=kind, op=op, call=call, line=line, detail=detail, verb=verb)
         same = (kind, op, verb, detail, "" if detail else call)
         return self.effects.setdefault(same, effect)
@@ -1303,7 +1303,7 @@ class Body:
         elif kind == "load":
             texts = self._argument(args, 0)
             web = any(re.match(r"https?:", t, re.I) for t in texts)
-            self._add("http_out" if web else "file", "read", call, line, detail=_host(texts) if web else "")
+            self._add("http_out" if web else "file", "read", call, line, detail=host_of(texts) if web else "")
         elif kind == "opentext":
             position = 1 if segment.name == "opentextfile" else 0
             mode = self._argument_words(args, position, "iomode")
@@ -1432,7 +1432,7 @@ class Body:
             return
         call = f"SQL set in {self.proc.function.qualname}"
         effects = []
-        for op, detail, verb in (_sql_text(text, False) for text in texts or [GAP]):
+        for op, detail, verb in (sql_text(text, False) for text in texts or [GAP]):
             if op != "read":
                 effects.append(SideEffect(kind="db", op=op, call=call, line=1, detail=detail, verb=verb or "saved query"))
         queries.set_in_code(names, bool(names) and not any(GAP in name for name in names), texts, effects)
@@ -1487,7 +1487,7 @@ class Body:
             op = "write"
         elif methods and not any(GAP in m for m in methods):
             op = "read" if methods <= _READING_METHODS else "write"
-        self._add("http_out", op, call, line, detail=_host(self.values.known(f"{key}.url")))
+        self._add("http_out", op, call, line, detail=host_of(self.values.known(f"{key}.url")))
 
     def _finish(self, late: _Late) -> None:
         """A change to a record: of which table, unless the recordset was only built in memory."""
@@ -1694,7 +1694,7 @@ _MACRO_NAME = re.compile(r"(?:^'?|!)[\w.]+'?$")  # `Orders.Clean`, `'Orders.Clea
 _PLAIN_NAME = re.compile(r"\[[^\]]+\]|[\w ]+$")
 _TABLE_NAME = re.compile(r"(?:\[[^\]]+\]|\w+)(?:\.(?:\[[^\]]+\]|\w+))*")
 _NEW_OBJECT = re.compile(r"create|open|execute|add|clone|new")
-_NOT_FOR_REPORT = re.compile(r"[;=\"]|://")
+NOT_FOR_REPORT = re.compile(r"[;=\"]|://")
 _OPAQUE_COMMAND = re.compile(r"accmd(?:run|import|export|compact|convert|replicate|synchronize|sendto|output|makemde|append|delete\w*table)", re.I)
 _OFFICE_FILE = re.compile(r"\.(?:xl\w{1,2}|doc\w?|ppt\w?)$", re.I)
 _KINDS = {
@@ -1704,13 +1704,13 @@ _KINDS = {
 
 def _worst_sql(texts: list[str], reading: bool) -> tuple[str, str, str]:
     """(op, table, verb) of the most dangerous text; unknown when there is none to read."""
-    found = [_sql_text(text, reading) for text in texts if text.strip()]
+    found = [sql_text(text, reading) for text in texts if text.strip()]
     if not found:
         return "unknown", "", ""
     return max(found, key=_danger)
 
 
-def _sql_text(text: str, reading: bool) -> tuple[str, str, str]:
+def sql_text(text: str, reading: bool) -> tuple[str, str, str]:
     text = text.rstrip("\0").strip()
     if text[:10].upper() == "PARAMETERS" and ";" in text:  # Access: `PARAMETERS a Long; SELECT ...`
         text = text.partition(";")[2].strip()
@@ -1774,7 +1774,7 @@ def _clean(effect: tuple[str, str, str]) -> tuple[str, str, str]:
 
 def _table(texts: list[str]) -> str:
     """The table all of these texts name, if they name the same one."""
-    found = {_sql_text(text, True)[1] for text in texts if text != GAP}
+    found = {sql_text(text, True)[1] for text in texts if text != GAP}
     return found.pop() if len(found) == 1 else ""
 
 
@@ -1782,7 +1782,7 @@ def _name(texts: list[str]) -> str:
     return texts[0] if len(texts) == 1 and GAP not in texts[0] else ""
 
 
-def _host(texts: list[str]) -> str:
+def host_of(texts: list[str]) -> str:
     """Scheme and host only: a path or query can hold a key."""
     hosts = {m[1] for m in (_URL_HOST.match(t) for t in texts) if m and GAP not in m[1]}
     return hosts.pop() if len(hosts) == 1 else ""

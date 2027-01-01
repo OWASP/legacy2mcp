@@ -28,6 +28,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import time
 from datetime import date, datetime
 from datetime import time as dt_time
@@ -216,6 +217,10 @@ def _coerce_scalar(wanted: Any, field_name: str, arrow_type: Any, pa: Any, pa_ty
         if isinstance(wanted, bool):
             raise AdapterError(f"Invalid integer value for column '{field_name}': {wanted!r}.")
         try:
+            if isinstance(wanted, int):
+                return pa.scalar(wanted, type=arrow_type)
+            if isinstance(wanted, str) and re.fullmatch(r"[+-]?\d+", wanted.strip()):
+                return pa.scalar(int(wanted.strip()), type=arrow_type)
             num = float(wanted) if isinstance(wanted, str) else wanted
             if isinstance(num, float) and not num.is_integer():
                 raise ValueError("non-integer")

@@ -1,0 +1,3 @@
+{"id": 1, "subject": "Refund not received", "status": "open", "priority": 2, "opened_on": "2026-11-02", "customer": {"name": "Acme Corp", "country": "US"}, "tags": ["billing", "urgent"]}
+{"id": 2, "subject": "Cannot sign in", "status": "closed", "priority": 1, "opened_on": "2026-11-15", "customer": {"name": "Globex", "country": "DE"}, "tags": ["login"]}
+{"id": 3, "subject": "Invoice shows the wrong address", "status": "open", "priority": 3, "opened_on": "2026-12-01", "customer": {"name": "Initech", "country": "US"}, "tags": ["billing"]}

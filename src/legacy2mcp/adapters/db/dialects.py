@@ -1861,7 +1861,8 @@ class SnowflakeDialect(DbDialect):
     Snowflake has no read-only session like MySQL's, so read-only comes from
     the role: give the adapter a role with only USAGE on the warehouse,
     database and schema and SELECT on the tables, and name it in the DSN.
-    Each statement commits on its own (autocommit), and every query carries
+    connect() turns secondary roles off, so the login's other roles add
+    nothing to it. Each statement commits on its own (autocommit), and every query carries
     the tag `legacy2mcp`, so a DBA can find them in QUERY_HISTORY."""
 
     name = "snowflake"
@@ -1870,13 +1871,22 @@ class SnowflakeDialect(DbDialect):
     def connect(self, dsn: str, timeout_seconds: float) -> Any:
         import snowflake.connector
 
-        return snowflake.connector.connect(
+        conn = snowflake.connector.connect(
             **_snowflake_connect_args(dsn),
             login_timeout=max(1, math.ceil(timeout_seconds)),
             paramstyle="pyformat",
             autocommit=True,
             session_parameters={"QUERY_TAG": _SNOWFLAKE_QUERY_TAG},
         )
+        # A login's other roles can be active as secondary roles, and their write
+        # grants then apply too. If they can't be turned off, don't use the session.
+        try:
+            with conn.cursor() as cur:
+                cur.execute("USE SECONDARY ROLES NONE")
+        except Exception:
+            conn.close()
+            raise
+        return conn
 
     def is_closed(self, conn: Any) -> bool:
         # An idle session's token runs out after a few hours. The driver marks the

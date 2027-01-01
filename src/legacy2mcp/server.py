@@ -32,11 +32,33 @@ from legacy2mcp.capabilities import (
 )
 from legacy2mcp.config import LEGACY_TOKEN_LABEL, AdapterConfig, Legacy2McpConfig
 from legacy2mcp.http_auth import ROLE_STATE_KEY, BearerTokenMiddleware
-from legacy2mcp.security.audit import AuditLogger, redact_arguments
+from legacy2mcp.security.actions import (
+    CONFIRM_ACTION_TOOL,
+    ActionGuard,
+    ActionRefused,
+    is_mutating_tool,
+)
+from legacy2mcp.security.audit import AuditLogger, AuditWriteError, redact_arguments
 from legacy2mcp.security.authorization import ToolPolicy, short_tool_name
 from legacy2mcp.security.validation import ValidationError, validate_arguments
 
 logger = logging.getLogger("legacy2mcp.server")
+
+
+class _ConfirmActionAdapter(BaseAdapter):
+    """Placeholder adapter for the server-owned `confirm_action` meta-tool.
+
+    The tool is only registered when an action opts into `confirmation:
+    tool_call`; its work is done by `ActionGuard.handle_confirm`, not by
+    `invoke`."""
+
+    adapter_type = "actions"
+
+    def discover_tools(self) -> list[ToolDefinition]:
+        return []
+
+    async def invoke(self, tool_name: str, arguments: dict[str, Any]) -> Any:
+        raise RuntimeError("confirm_action is handled by the action guard")
 
 
 def build_adapter(adapter_config: AdapterConfig) -> BaseAdapter:
@@ -54,10 +76,21 @@ class NoToolsError(ValueError):
 class Legacy2McpApp:
     """Wires config -> adapters -> discovered tools -> MCP Server handlers."""
 
-    def __init__(self, config: Legacy2McpConfig, require_tools: bool = True):
+    def __init__(
+        self,
+        config: Legacy2McpConfig,
+        require_tools: bool = True,
+        *,
+        action_clock: Any = None,
+    ):
         self.config = config
         self.audit = AuditLogger(
             path=config.security.audit.path, enabled=config.security.audit.enabled
+        )
+        # Physical-world action safety layer (#589). The clock is injectable so
+        # tests can exercise token expiry without sleeping.
+        self.actions = ActionGuard(
+            config.security.actions, self.audit, clock=action_clock
         )
 
         self._adapters: dict[str, BaseAdapter] = {}
@@ -69,6 +102,7 @@ class Legacy2McpApp:
 
         try:
             self._load_adapters()
+            self._register_action_tools()
             self._check_tool_count(require_tools)
             self._register_capabilities_tool()
         except Exception:
@@ -97,7 +131,11 @@ class Legacy2McpApp:
             adapter = build_adapter(adapter_config)
             self._adapters[adapter_config.id] = adapter
 
-            tool_defs = self._authorized_tools(adapter_config, adapter.discover_tools())
+            tool_defs = self.actions.register_adapter(
+                adapter_config, adapter, adapter.discover_tools()
+            )
+            tool_defs = self._authorized_tools(adapter_config, tool_defs)
+            self.actions.note_served_tools(adapter_config.id, tool_defs)
             for tool_def in tool_defs:
                 if tool_def.name in self._tools:
                     raise ValueError(
@@ -125,6 +163,43 @@ class Legacy2McpApp:
                     "or write-looking with allow_write_operations: false).",
                     adapter_config.id,
                 )
+
+    def _register_action_tools(self) -> None:
+        """Register the server-owned `confirm_action` tool only when at least
+        one registered action opted into the two-call confirmation flow
+        (`confirmation: tool_call`). Off by default (#589)."""
+        if not self.actions.needs_confirm_tool():
+            return
+        if CONFIRM_ACTION_TOOL in self._tools:
+            raise ValueError(
+                f"An adapter already produced a tool literally named '{CONFIRM_ACTION_TOOL}' "
+                "-- rename it; the name is reserved for the action confirmation flow."
+            )
+        adapter = _ConfirmActionAdapter("_actions", {})
+        tool_def = ToolDefinition(
+            name=CONFIRM_ACTION_TOOL,
+            description=(
+                "Confirm a pending high-risk action prepared by an action tool. Pass the "
+                "single-use token returned with status 'confirmation_required'. The token "
+                "is bound to the tool, arguments, caller identity, device and expiry."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {"token": {"type": "string"}},
+                "required": ["token"],
+                "additionalProperties": False,
+            },
+            metadata={
+                "_meta_tool": True,
+                "adapter_type": "actions",
+                # The token is a credential: the audit log never records it.
+                "audit_log_arguments": [],
+            },
+        )
+        # The placeholder is stateless and deliberately kept out of
+        # `self._adapters`: an adapter configured with id `_actions` must not be
+        # overwritten and left unclosed.
+        self._tools[tool_def.name] = (adapter, tool_def)
 
     def _check_tool_count(self, require_tools: bool) -> None:
         """Whole-server zero tools (#241): fail startup when a SOAP
@@ -291,7 +366,9 @@ class Legacy2McpApp:
         arguments = params.arguments or {}
         identity, role = self._caller(ctx)
         try:
-            content = await self._dispatch(params.name, arguments, identity=identity, role=role)
+            content = await self._dispatch(
+                params.name, arguments, identity=identity, role=role, ctx=ctx
+            )
         except Exception as exc:
             # Tool-execution failures (bad args, adapter/transport errors)
             # are reported as an error *result*, not a JSON-RPC protocol
@@ -302,12 +379,25 @@ class Legacy2McpApp:
             )
         return types.CallToolResult(content=content)
 
+    def _emergency_stop_denial(self, name: str, identity: str) -> ActionRefused:
+        """Log and describe a write tool refused because the stop is active."""
+        try:
+            self.audit.log_call_denied(name, "emergency_stop", identity=identity)
+        except OSError as exc:
+            logger.error("Could not write the audit line for a refused tool call: %s", exc)
+        return ActionRefused(
+            "emergency_stop",
+            "Emergency stop is active: write actions are disabled; read tools remain usable.",
+        )
+
     async def _dispatch(
         self,
         name: str,
         arguments: dict[str, Any],
         identity: str = "unknown",
         role: str | None = None,
+        *,
+        ctx: Any = None,
     ) -> list[types.TextContent]:
         # A tool hidden by the allow/deny patterns was never registered, and
         # one the caller's role may not use fails _permits. Both get the same
@@ -318,11 +408,23 @@ class Legacy2McpApp:
                 self.audit.log_call_denied(name, reason, identity=identity)
             except OSError as exc:
                 # Nothing ran, so the refusal stands. The error names the audit
-                # path, which the caller must not see.
-                logger.error("Could not write the audit line for a refused tool call: %s", exc)
+                # path, which the caller must not see. AuditWriteError keeps the
+                # raw filesystem error as its cause for this operator-only log.
+                operator_error = exc.__cause__ or exc
+                logger.error(
+                    "Could not write the audit line for a refused tool call: %s",
+                    operator_error,
+                )
             raise ValueError(f"Unknown tool: '{name}'")
 
         adapter, tool_def = self._tools[name]
+        is_action = self.actions.is_action(name)
+
+        # Emergency stop disables every write tool, including non-device ones,
+        # immediately and without a restart; read tools stay usable.
+        if not is_action and is_mutating_tool(tool_def) and self.actions.is_emergency_stopped():
+            raise ValueError(str(self._emergency_stop_denial(name, identity)))
+
         # A tool that handles sensitive values names the only arguments whose
         # values may be logged; everything else is redacted.
         loggable = tool_def.metadata.get("audit_log_arguments")
@@ -330,32 +432,84 @@ class Legacy2McpApp:
             arguments if loggable is None
             else redact_arguments(arguments, tool_def.input_schema, loggable)
         )
-        started_at = self.audit.log_call_start(name, logged_arguments, identity=identity)
+        try:
+            started_at = self.audit.log_call_start(name, logged_arguments, identity=identity)
+        except OSError as exc:
+            if is_action:
+                # Pre-dispatch audit write failure refuses the action (#589).
+                logger.error("Could not write action audit start line: %s", exc)
+                raise ValueError(
+                    "Could not write the audit log; the action was not sent to the device."
+                ) from exc
+            raise
 
         try:
             validate_arguments(arguments, tool_def.input_schema, name)
             if name == META_TOOL_NAME:
                 # Summarizes only the tools this caller's role may see.
                 result = summarize_capabilities(self._visible_tools(role))
+            elif name == CONFIRM_ACTION_TOOL and isinstance(adapter, _ConfirmActionAdapter):
+                result = await self.actions.handle_confirm(
+                    arguments["token"],
+                    identity=identity,
+                    role=role,
+                    adapter_lookup=lambda tool_name: self._tools.get(tool_name),
+                    permitted=lambda tool_name: self._permits(tool_name, role),
+                )
+            elif is_action:
+                result = await self.actions.handle_call(
+                    adapter,
+                    tool_def,
+                    arguments,
+                    identity=identity,
+                    role=role,
+                    ctx=ctx,
+                    permitted=lambda tool_name: self._permits(tool_name, role),
+                )
             else:
+                # Re-check right before dispatch: a stop may have latched (the
+                # signal handler, or another thread touching the sentinel file)
+                # while the audit start line and validation ran.
+                if is_mutating_tool(tool_def) and self.actions.is_emergency_stopped():
+                    raise self._emergency_stop_denial(name, identity)
                 result = await adapter.invoke(name, arguments)
+        except ActionRefused as exc:
+            try:
+                self.audit.log_call_error(name, started_at, str(exc), identity=identity)
+            except OSError as audit_exc:
+                logger.error("Could not write the audit line for a refused action: %s", audit_exc)
+            raise ValueError(str(exc)) from exc
         except ValidationError as exc:
             # A schema message quotes the offending value, so a redacting tool
             # logs only that validation failed.
             logged = "Arguments failed schema validation." if loggable is not None else str(exc)
-            self.audit.log_call_error(name, started_at, logged, identity=identity)
+            try:
+                self.audit.log_call_error(name, started_at, logged, identity=identity)
+            except AuditWriteError:
+                raise ValueError(
+                    f"{exc} (This call couldn't be audit-logged.)"
+                ) from exc
             raise ValueError(str(exc)) from exc
         except AdapterError as exc:
-            self.audit.log_call_error(
-                name, started_at, exc.audit_message or str(exc), identity=identity
-            )
+            try:
+                self.audit.log_call_error(
+                    name, started_at, exc.audit_message or str(exc), identity=identity
+                )
+            except AuditWriteError:
+                raise ValueError(
+                    f"{exc} (This call couldn't be audit-logged.)"
+                ) from exc
             raise ValueError(str(exc)) from exc
         except Exception as exc:  # defensive catch-all
             # Any text could quote a value here, so a redacting tool logs only the type.
             detail = type(exc).__name__ if loggable is not None else str(exc)
-            self.audit.log_call_error(
-                name, started_at, f"Unexpected error: {detail}", identity=identity
-            )
+            try:
+                self.audit.log_call_error(
+                    name, started_at, f"Unexpected error: {detail}", identity=identity
+                )
+            except AuditWriteError as audit_exc:
+                exc.args = (f"{exc} (This call couldn't be audit-logged.)",)
+                raise exc from audit_exc
             raise
 
         self.audit.log_call_success(name, started_at, identity=identity)
@@ -383,6 +537,7 @@ class Legacy2McpApp:
     async def run_http(self) -> None:
         import uvicorn
 
+        self.actions.install_signal_handlers()
         server_config = self.config.server
         uvicorn_config = uvicorn.Config(
             self.http_app(),
@@ -394,6 +549,7 @@ class Legacy2McpApp:
         await uvicorn.Server(uvicorn_config).serve()
 
     async def run_stdio(self) -> None:
+        self.actions.install_signal_handlers()
         async with stdio_server() as (read_stream, write_stream):
             await self.mcp_server.run(
                 read_stream,

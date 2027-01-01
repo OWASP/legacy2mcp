@@ -104,6 +104,10 @@ Moved to [Java RMI](adapters/rmi.md#java-rmi).
 
 Moved to [SAP RFC / BAPI](adapters/sap_rfc.md#sap-rfc--bapi).
 
+## HCL Domino
+
+See [HCL Notes / Domino](adapters/domino.md#hcl-domino). Not yet tested against a live Domino server.
+
 ## Query an HL7 v2 (MLLP) endpoint
 
 Moved to [HL7 v2 (MLLP)](adapters/hl7.md#query-an-hl7-v2-mllp-endpoint).
@@ -119,7 +123,7 @@ Moved to [HL7 v2 (MLLP)](adapters/hl7.md#query-an-hl7-v2-mllp-endpoint).
 | `server.path` | `/mcp` | `http` only: the MCP endpoint's path |
 | `server.token_env` | — | `http` only: the environment variable holding the bearer token callers must send |
 | `adapters[].id` | — | prefix for this adapter's tool names |
-| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `rmi`, `corba`, `com`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, `ims`, `tn3270`, `file_drop`, `spreadsheet`, `pdf`, `documents`, `google_sheets`, or `email` |
+| `adapters[].type` | — | `soap`, `db`, `rest`, `queue` (RabbitMQ, IBM MQ, Kafka or SQS), `jms`, `graphql`, `sap_rfc`, `rmi`, `corba`, `com`, `elasticsearch`, `redis`, `cassandra`, `edi`, `mongodb`, `ldap`, `domino`, `mqtt`, `hl7`, `swift_mt`, `grpc`, `iso8583`, `ims`, `tn3270`, `tn5250`, `file_drop`, `spreadsheet`, `jsonl`, `psd`, `pdf`, `documents`, `google_sheets`, `mastodon`, or `email` |
 | `adapters[].authorization` | unset | allow/deny tool patterns and per-role patterns (see [Authorization](#authorization)) |
 | `authorization` | unset | caller roles (see [Authorization](#authorization)) |
 
@@ -149,6 +153,8 @@ Moved to [HL7 v2 (MLLP)](adapters/hl7.md#query-an-hl7-v2-mllp-endpoint).
 
 **SAP RFC adapter config:** see [SAP RFC / BAPI](adapters/sap_rfc.md#config-keys).
 
+**Domino adapter config:** see [HCL Notes / Domino](adapters/domino.md#config-keys).
+
 **MongoDB adapter config:** see [MongoDB](adapters/mongodb.md#config-keys).
 
 **gRPC adapter config:** see [gRPC](adapters/grpc.md#config-keys).
@@ -159,14 +165,74 @@ Moved to [HL7 v2 (MLLP)](adapters/hl7.md#query-an-hl7-v2-mllp-endpoint).
 
 **File drop adapter config:** see [SFTP / FTP file drops](adapters/file_drop.md#config-keys).
 
+**JSON Lines adapter config:** see [JSON Lines](adapters/jsonl.md#config-keys).
+
 **Google Sheets adapter config:** see [Google Sheets](adapters/google_sheets.md#config-keys).
+
+**Mastodon adapter config:** see [Mastodon](adapters/mastodon.md#config-keys).
 
 **Security config:**
 
 | Key | Default | Meaning |
 |---|---|---|
-| `security.audit.enabled` | `true` | write the audit log |
+| `security.audit.enabled` | `true` | write the audit log; must be `true` when an adapter declares a physical-world action surface |
 | `security.audit.path` | `./legacy2mcp-audit.log` | audit log location |
+| `security.actions.dry_run` | `false` | run the action gates and audit a dry run without calling the device |
+| `security.actions.emergency_stop` | `false` | disable every write action (read tools stay usable) |
+| `security.actions.emergency_stop_file` | — | path to a sentinel file; while it exists, write actions are disabled (checked per call, relative to the config file) |
+| `security.actions.default_confirmation_ttl_seconds` | `60` | lifetime of a `tool_call` confirmation token (1-3600) |
+| `adapters[].actions.<tool>.risk` | adapter's declared risk | may keep or raise the declared risk (`low`, `high`), never lower it; `critical` is a config error |
+| `adapters[].actions.<tool>.confirmation` | `elicitation` | how a `high` action is confirmed: MCP `elicitation`, or `tool_call` (opt-in two-call `confirm_action(token)` flow) |
+| `adapters[].actions.<tool>.confirmation_ttl_seconds` | `default_confirmation_ttl_seconds` | per-action token lifetime (1-3600) |
+| `adapters[].actions.<tool>.device_arg` | adapter's `ActionSpec.device_arg` | if set, must match the adapter's declared device argument |
+
+## Physical-world actions
+
+Adapters that can act on the physical world (a lock, a thermostat, a robot)
+opt into the action safety layer by declaring an action surface and an
+`ActionSpec` on each mutating tool; config then allowlists each action and
+may keep or raise its risk. Read [docs/security.md](security.md#physical-world-actions)
+first -- **this is not a functional-safety system, and it cannot recall an
+action already sent to a device.** `critical` actions are not registered in
+v1.
+
+```yaml
+security:
+  audit:
+    enabled: true                 # required for any action surface
+  actions:
+    dry_run: false
+    emergency_stop: false
+    emergency_stop_file: /run/legacy2mcp/STOP   # touching this file stops writes, no restart
+    default_confirmation_ttl_seconds: 60
+adapters:
+  - id: home
+    type: my_device_adapter       # an adapter with action_surface = True
+    config: {...}
+    actions:                      # allowlist: only listed actions are served
+      set_thermostat:
+        risk: low
+        # confirmation: elicitation   # default; only high risk asks
+      unlock_door:
+        risk: high                # may raise the declared risk, never lower it
+        confirmation: tool_call   # opt in to the two-call confirm_action(token) flow
+        confirmation_ttl_seconds: 90
+```
+
+A mutating tool of an action-surface adapter that is missing an `ActionSpec`
+or is not listed under `actions` is hidden at startup (fail-closed). A
+`high` action never runs on a direct call: with the default `elicitation` the
+server asks the client for a human confirmation on that request; with
+`confirmation: tool_call` the call returns `status: "confirmation_required"`
+and a single-use token bound to the tool, arguments, caller identity/role,
+device and expiry, which the caller then passes to the server-owned
+`confirm_action` tool. An action result is a JSON envelope with `status`
+`completed`, `confirmation_required`, `dry_run` or `unknown`; `unknown`
+means the command may have reached the device and is never retried
+automatically (read the device state with one of the listed `check_with`
+read tools). A timeout or connection error after sending is the typical
+`unknown` case. Every action is audit-logged with its risk, device, method
+and a token fingerprint, never the token itself.
 
 ## HTTP transport
 

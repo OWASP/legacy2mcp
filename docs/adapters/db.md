@@ -317,9 +317,11 @@ GRANT ROLE legacy2mcp_reader TO USER mcp_app;
 ALTER USER mcp_app SET DEFAULT_ROLE = legacy2mcp_reader, DEFAULT_SECONDARY_ROLES = ();
 ```
 
-Name the role in the DSN with `role=LEGACY2MCP_READER`. That alone isn't enough for a login that
-has other roles: Snowflake can turn those on as secondary roles, and their write grants then
-apply as well. The last statement turns that off.
+Name the role in the DSN with `role=LEGACY2MCP_READER`. Snowflake can also turn on a login's other
+roles as secondary roles, and their write grants then apply as well. The adapter runs
+`USE SECONDARY ROLES NONE` right after it connects, so only the role in the DSN (or the login's
+default role) counts, and it doesn't use the connection if that statement fails. The last statement
+above sets the same default for everything else that uses the login.
 
 Every query the adapter sends has the query tag `legacy2mcp`, so a DBA can audit them:
 

@@ -15,7 +15,7 @@ from collections.abc import Iterator
 
 from legacy2mcp.analysis.analyzers.base import FileResult
 from legacy2mcp.analysis.analyzers.vb6 import api
-from legacy2mcp.analysis.analyzers.vb6.body import Body, _sql_text, macro_name
+from legacy2mcp.analysis.analyzers.vb6.body import Body, macro_name, sql_text
 from legacy2mcp.analysis.analyzers.vb6.project import Proc, Project, Vb6Unit
 from legacy2mcp.analysis.analyzers.vb6.queries import (
     DESCRIPTION,
@@ -95,7 +95,7 @@ def link_vb6(results: list[FileResult]) -> None:
             Body(project, proc).run()
     vb6 = any(u.lists_controls for u in units)
     if saved:
-        link_queries(project.queries, lambda sql: _sql_text(sql, False))
+        link_queries(project.queries, lambda sql: sql_text(sql, False))
         calls = {proc.key: proc.function.calls for unit in units for proc in unit.procs.values()}
         entries = [e.handler for unit in units for e in _entry_points(project, unit, "vba")]
         entries += [proc.key for _, _, _, procs in project.jobs for proc in procs]
