@@ -245,6 +245,9 @@ CASES: dict[str, Case] = {
     ),
     "corba": Case(_corba, "set_stock"),
     "db": Case(_db, "insert_orders"),
+    "dicomweb": Case(
+        lambda *_: {"base_url": "http://127.0.0.1:1/dicom-web"}, "store_instances", can_write=False
+    ),
     "edi": Case(
         lambda tmp_path, _: {"folders": [{"name": "inbound", "path": str(tmp_path)}]},
         "delete_document",

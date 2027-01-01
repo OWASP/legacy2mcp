@@ -180,6 +180,9 @@ psd = ["psd-tools>=1.9,<2"]
 # Google Sheets adapter: signs in with a service account; the Sheets API is
 # called through `requests` (already core). Imported lazily.
 google-sheets = ["google-auth>=2.23,<3"]
+# DICOMweb adapter: HTTP and the DICOM JSON model need only `requests` (core).
+# pydicom is optional, imported lazily, for the full tag keyword dictionary.
+dicomweb = ["pydicom>=2.4,<4"]
 # LDAP / Active Directory adapter client, imported lazily when an LDAP tool is called.
 ldap = ["ldap3>=2.9,<3"]
 # MQTT adapter client, imported lazily when an MQTT tool is called.

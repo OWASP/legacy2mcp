@@ -752,7 +752,7 @@ def _detect_source(args: argparse.Namespace) -> tuple[str, str]:
 def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, str]:
     """Return (kind, value): kind is "wsdl" / "rest" / "webpage" / "html_file" / "db" / "github_url" / "local_path" /
     "from_contract", or, from a detected target, also "openapi_url" / "openapi_file" / "postman" / "har" /
-    "spreadsheet" / "jsonl" / "google_sheets" / "mastodon"."""
+    "spreadsheet" / "jsonl" / "google_sheets" / "mastodon" / "dicomweb"."""
     if getattr(args, "target", None):
         return _detect_source(args)
     if args.wsdl_url:
@@ -1097,6 +1097,41 @@ def _mastodon_tool_lines() -> list[str]:
     return [f"masto_{name}  (read-only)" for name in MASTODON_TOOLS]
 
 
+def _dicomweb_config(base_url: str) -> tuple[dict, list[str]]:
+    """A read-only `type: dicomweb` config for one PACS base URL. `detect`
+    already probed `<base_url>/studies?limit=1`; nothing else is fetched."""
+    from legacy2mcp.adapters.dicomweb.settings import DEFAULT_RETURN_TAGS, DICOMWEB_TOOLS
+
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{
+            "id": "imaging",
+            "type": "dicomweb",
+            "config": {
+                "base_url": base_url,
+                "return_tags": list(DEFAULT_RETURN_TAGS),
+                "max_results": 50,
+            },
+        }],
+    }
+    todos = [
+        "If the PACS needs a bearer token, put a read-only token in an environment variable and add "
+        "`token_env: <that variable's name>` here. Never put the token in this file.",
+        "`return_tags` is the PHI allowlist: only these DICOM tags come back and everything else is stripped. "
+        "For a de-identified view, keep identifying tags out (PatientName, PatientID, accession numbers, dates). "
+        "PixelData (7FE00010) is never returned.",
+        f"Tools: {', '.join(f'imaging_{name}' for name in DICOMWEB_TOOLS)}. There are no write tools, no "
+        "STOW-RS upload and no delete.",
+    ]
+    return config, todos
+
+
+def _dicomweb_tool_lines() -> list[str]:
+    from legacy2mcp.adapters.dicomweb.settings import DICOMWEB_TOOLS
+
+    return [f"imaging_{name}  (read-only)" for name in DICOMWEB_TOOLS]
+
+
 def _cmd_init(args: argparse.Namespace) -> None:
     """Point legacy2mcp at a WSDL URL, a REST API URL, a website, or a
     GitHub repo / local path, and write a starter config.yaml. The
@@ -1289,6 +1324,11 @@ def _cmd_init(args: argparse.Namespace) -> None:
             config, todos = _mastodon_config(value)
             file_tools = _mastodon_tool_lines()  # listed like the spreadsheet adapter's tools
 
+        elif kind == "dicomweb":
+            source_label = value
+            config, todos = _dicomweb_config(value)
+            file_tools = _dicomweb_tool_lines()
+
         elif kind in ("openapi_file", "postman", "har"):
             source_label = value
             if kind == "openapi_file":
@@ -1367,7 +1407,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["collections"])
     elif adapter_type == "spreadsheet":
         tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
-    elif adapter_type in ("jsonl", "mastodon"):
+    elif adapter_type in ("jsonl", "mastodon", "dicomweb"):
         tool_count = len(file_tools)
     else:
         tool_count = 1

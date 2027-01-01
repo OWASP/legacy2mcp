@@ -1,0 +1,23 @@
+# A read-only MCP server over one DICOMweb PACS. Change `base_url`, then:
+#   legacy2mcp inspect --config examples/dicomweb/config.template.yaml
+# Or skip this file: `legacy2mcp init https://<pacs>/dicom-web` writes one for you.
+server:
+  name: dicomweb-demo
+
+adapters:
+  - id: imaging
+    type: dicomweb
+    config:
+      # DICOMweb base URL (http or https, no user name or password in the URL).
+      base_url: https://pacs.example.org/dicom-web
+      # Optional: the NAME of an environment variable that holds a read-only
+      # bearer token. Never the token itself.
+      # token_env: PACS_TOKEN
+      # PHI allowlist: only these DICOM tags come back; everything else is
+      # stripped. PixelData (7FE00010) is never returned. For a de-identified
+      # view keep PatientName, PatientID, accession numbers and dates out.
+      return_tags: [PatientID, StudyDate, Modality, StudyDescription, SeriesDescription, NumberOfStudyRelatedInstances]
+      max_results: 50            # items per call (at most 500)
+      # max_output_chars: 100000 # characters of JSON per call
+      # max_response_bytes: 5242880
+      # timeout_seconds: 15

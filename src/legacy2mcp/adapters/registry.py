@@ -12,6 +12,7 @@ from legacy2mcp.adapters.cassandra.adapter import CassandraAdapter
 from legacy2mcp.adapters.com.adapter import ComAdapter
 from legacy2mcp.adapters.corba.adapter import CorbaAdapter
 from legacy2mcp.adapters.db.adapter import DbAdapter
+from legacy2mcp.adapters.dicomweb.adapter import DicomWebAdapter
 from legacy2mcp.adapters.documents.adapter import DocumentsAdapter
 from legacy2mcp.adapters.domino.adapter import DominoAdapter
 from legacy2mcp.adapters.edi.adapter import EdiAdapter
@@ -51,6 +52,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "corba": CorbaAdapter,
     "com": ComAdapter,
     "db": DbAdapter,
+    "dicomweb": DicomWebAdapter,
     "documents": DocumentsAdapter,
     "domino": DominoAdapter,
     "edi": EdiAdapter,
