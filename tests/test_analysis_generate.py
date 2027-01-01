@@ -394,3 +394,168 @@ def test_generate_tool_description_omits_outbound_url_userinfo(tmp_path, monkeyp
     assert tools[0]["metadata"]["write"] is True
     assert tools[0]["metadata"]["side_effect"] == "write"
     assert "example-user" not in stdout and "FAKE_PASSWORD" not in stdout and "[REDACTED]" not in stdout
+
+
+# ---------------------------------------------------------------- unresolved routes
+_UNRESOLVED_APP = textwrap.dedent('''
+    from flask import Flask
+    app = Flask(__name__)
+    app.add_url_rule("/missing", view_func=missing_view)
+    app.add_url_rule("/ok", view_func=ok_view)
+
+    def ok_view():
+        """Fine."""
+        return "fine"
+''')
+
+_ONLY_MISSING_APP = textwrap.dedent('''
+    from flask import Flask
+    app = Flask(__name__)
+    app.add_url_rule("/missing", view_func=missing_view)
+''')
+
+
+def _write_app(tmp_path, text):
+    src = tmp_path / "app"
+    src.mkdir(exist_ok=True)
+    (src / "app.py").write_text(text)
+    return src
+
+
+def _analyze_via_cli(tmp_path, monkeypatch, capsys, text=_UNRESOLVED_APP):
+    src = _write_app(tmp_path, text)
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["legacy2mcp", "analyze", str(src), "--no-ai", "--out", str(out)])
+    cli.main()
+    capsys.readouterr()
+    return out
+
+
+def _generate_via_cli(out, config_path, monkeypatch, extra=()):
+    monkeypatch.setattr(sys, "argv", ["legacy2mcp", "generate", str(out), "--base-url", "http://localhost:5000",
+                                      "--out", str(config_path), *extra])
+    cli.main()
+
+
+def test_default_generation_excludes_an_unresolved_get(tmp_path):
+    a = run_analysis(_write_app(tmp_path, _UNRESOLVED_APP))
+    result = build_config(a, base_url="http://localhost:5000")
+    assert set(_endpoints(result)) == {"get_ok"}
+    assert result.config["adapters"][0]["config"]["allow_write_operations"] is False
+    Legacy2McpConfig.model_validate(result.config)
+
+
+def test_cli_generate_summary_excludes_an_unresolved_get(tmp_path, monkeypatch, capsys):
+    out = _analyze_via_cli(tmp_path, monkeypatch, capsys)
+    config_path = tmp_path / "config.yaml"
+    _generate_via_cli(out, config_path, monkeypatch)
+    line = f"Wrote {config_path}: 1 tool(s) (1 read-only, 0 write, hidden until allow_write_operations: true)."
+    assert line in capsys.readouterr().out.splitlines()
+
+
+def test_an_analysis_with_only_an_unresolved_get_selects_nothing(tmp_path, monkeypatch, capsys):
+    a = run_analysis(_write_app(tmp_path, _ONLY_MISSING_APP))
+    with pytest.raises(GenerateError, match="no tools selected"):
+        build_config(a, base_url="http://localhost:5000")
+    out = _analyze_via_cli(tmp_path, monkeypatch, capsys, text=_ONLY_MISSING_APP)
+    config_path = tmp_path / "config.yaml"
+    with pytest.raises(SystemExit) as exc:
+        _generate_via_cli(out, config_path, monkeypatch)
+    assert exc.value.code == 1
+    assert capsys.readouterr().err.startswith("error: no tools selected")
+    assert not config_path.exists()
+
+
+def test_selected_unresolved_get_needs_write_opt_in(tmp_path):
+    a = run_analysis(_write_app(tmp_path, _UNRESOLVED_APP))
+    result = build_config(a, flows=["get-missing"], base_url="http://localhost:5000")
+    eps = _endpoints(result)
+    assert list(eps) == ["get_missing"]
+    assert eps["get_missing"]["method"] == "GET"
+    assert eps["get_missing"]["write"] is True and eps["get_missing"]["needs_review"] is True
+    assert result.config["adapters"][0]["config"]["allow_write_operations"] is False
+    assert any("write tool(s) are in the config but stay hidden" in t for t in result.todos)
+    allowed = build_config(a, flows=["get_missing"], allow_writes=True, base_url="http://localhost:5000")
+    assert allowed.config["adapters"][0]["config"]["allow_write_operations"] is True
+    assert not any("stay hidden" in t for t in allowed.todos)
+    ep = _endpoints(allowed)["get_missing"]
+    assert ep["write"] is True and ep["needs_review"] is True
+
+
+def test_selections_file_can_select_the_unresolved_get(tmp_path):
+    a = run_analysis(_write_app(tmp_path, _UNRESOLVED_APP))
+    sel = {"schema": "legacy2mcp-selections/1",
+           "tools": [{"name": "get_missing", "flow_id": "get-missing", "include": True}]}
+    path = tmp_path / "selections.json"
+    path.write_text(json.dumps(sel))
+    result = build_config(a, selections=load_selections(path), base_url="http://localhost:5000")
+    assert list(_endpoints(result)) == ["get_missing"]
+    ep = _endpoints(result)["get_missing"]
+    assert ep["method"] == "GET"
+    assert ep["write"] is True and ep["needs_review"] is True
+    assert result.config["adapters"][0]["config"]["allow_write_operations"] is False
+
+
+def test_cli_selected_unresolved_get_summary(tmp_path, monkeypatch, capsys):
+    out = _analyze_via_cli(tmp_path, monkeypatch, capsys)
+    config_path = tmp_path / "config.yaml"
+    _generate_via_cli(out, config_path, monkeypatch, extra=("--flows", "get-missing"))
+    hidden = f"Wrote {config_path}: 1 tool(s) (0 read-only, 1 write, hidden until allow_write_operations: true)."
+    assert hidden in capsys.readouterr().out.splitlines()
+    _generate_via_cli(out, config_path, monkeypatch, extra=("--flows", "get-missing", "--allow-writes"))
+    allowed = f"Wrote {config_path}: 1 tool(s) (0 read-only, 1 write)."
+    assert allowed in capsys.readouterr().out.splitlines()
+
+
+def test_non_exposable_unresolved_routes_are_never_endpoints(tmp_path):
+    a = run_analysis(_write_app(tmp_path, (
+        "from flask import Flask\napp = Flask(__name__)\n"
+        'app.add_url_rule("/files/<rest...>", view_func=missing_view)\n'
+        'app.add_url_rule("/hid", view_func=missing_view, methods=["HEAD"])\n'
+    )))
+    wanted = [(t.flow_id, t.name) for t in a.tools]
+    assert len(wanted) == 2
+    for flow_id, name in wanted:
+        with pytest.raises(GenerateError, match="no tools selected") as exc:
+            build_config(a, flows=[flow_id], allow_writes=True, base_url="http://localhost:5000")
+        assert name in str(exc.value)
+    sel = {"schema": "legacy2mcp-selections/1",
+           "tools": [{"name": name, "flow_id": flow_id, "include": True} for flow_id, name in wanted]}
+    path = tmp_path / "selections.json"
+    path.write_text(json.dumps(sel))
+    with pytest.raises(GenerateError, match="no tools selected"):
+        build_config(a, selections=load_selections(path), allow_writes=True, base_url="http://localhost:5000")
+
+
+def test_unresolved_get_is_hidden_from_discovery_until_allowed(tmp_path, monkeypatch, capsys):
+    out = _analyze_via_cli(tmp_path, monkeypatch, capsys)
+    default_path = tmp_path / "default.yaml"
+    allowed_path = tmp_path / "allowed.yaml"
+    selected_path = tmp_path / "selected.yaml"
+    _generate_via_cli(out, default_path, monkeypatch)
+    capsys.readouterr()
+    _generate_via_cli(out, allowed_path, monkeypatch, extra=("--flows", "get-missing", "--allow-writes"))
+    capsys.readouterr()
+    # Selected but writes still off: the endpoint lands in the config as a
+    # write tool, and the adapter keeps it out of discovery until writes are on.
+    _generate_via_cli(out, selected_path, monkeypatch, extra=("--flows", "get-missing"))
+    capsys.readouterr()
+    config = yaml.safe_load(selected_path.read_text())
+    adapter = config["adapters"][0]["config"]
+    assert [e["name"] for e in adapter["endpoints"]] == ["get_missing"]
+    ep = adapter["endpoints"][0]
+    assert ep["method"] == "GET" and ep["write"] is True and ep["needs_review"] is True
+    assert adapter["allow_write_operations"] is False
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["legacy2mcp", "inspect", "--config", str(selected_path)])
+    cli.main()
+    names = {t["name"] for t in json.loads(capsys.readouterr().out)}
+    assert "describe_capabilities" in names
+    assert not any("missing" in n for n in names)
+    monkeypatch.setattr(sys, "argv", ["legacy2mcp", "inspect", "--config", str(default_path)])
+    cli.main()
+    names = {t["name"] for t in json.loads(capsys.readouterr().out)}
+    assert "app_get_ok" in names and not any("missing" in n for n in names)
+    monkeypatch.setattr(sys, "argv", ["legacy2mcp", "inspect", "--config", str(allowed_path)])
+    cli.main()
+    assert any("missing" in n for n in {t["name"] for t in json.loads(capsys.readouterr().out)})

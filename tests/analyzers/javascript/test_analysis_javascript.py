@@ -283,6 +283,49 @@ def test_calls_that_only_look_like_a_query_builder_have_no_effect(call):
     assert _effects(result, "f") == []
 
 
+@pytest.mark.parametrize("params", ["(tx)", "tx", "(tx: Prisma.TransactionClient)", "(t)", "t"])
+def test_a_prisma_write_inside_a_transaction_is_seen(params):
+    client = "tx" if "tx" in params else "t"
+    result = _analyze("svc.ts", f"""
+        async function f(id) {{
+          await this.prisma.$transaction(async {params} => {{
+            const order = await {client}.order.findUnique({{ where: {{ id }} }});
+            if (order) await {client}.orderLine.deleteMany({{ where: {{ orderId: id }} }});
+          }});
+        }}
+    """)
+    assert _effects(result, "f") == [("db", "read", "order"), ("db", "write", "orderLine")]
+
+
+@pytest.mark.parametrize("call, op", [
+    ("tx.order.delete({ where: { id } })", "write"),  # a helper that is handed the transaction
+    ("db.order.update({ where: { id }, data: row })", "write"),
+    ("ctx.db.order.create({ data: row })", "write"),
+    ("ctx.db.order.create(args)", "write"),
+    ("prismaClient.order.upsert(args)", "write"),
+    ("this.prismaService.order.deleteMany()", "write"),
+    ("prisma.order.createManyAndReturn({ data: rows })", "write"),
+    ("prisma.order.updateManyAndReturn({ data: row })", "write"),
+    ("ctx.db.order.findMany()", "read"),
+    ("db.order.count({ where: { id } })", "read"),
+])
+def test_a_prisma_client_with_another_name_is_seen(call, op):
+    result = _analyze("svc.ts", f"async function f(ctx, db, tx, id, row, rows, args) {{ return {call}; }}")
+    assert _effects(result, "f") == [("db", op, "order")]
+
+
+@pytest.mark.parametrize("call", [
+    'db.cache.delete("key")',
+    "store.order.delete({ id })",
+    "ctx.cache.delete(id)",
+    "t.order.create({ id })",
+    "items.map(async (t) => t.order.create({ id }))",
+])
+def test_calls_that_only_look_like_prisma_have_no_effect(call):
+    result = _analyze("svc.ts", f"async function f(ctx, db, store, items, t, id) {{ return {call}; }}")
+    assert _effects(result, "f") == []
+
+
 def test_payment_sdk_packages_are_side_effects():
     result = _analyze("pay.js", """
         const Mollie = require("@mollie/api-client");

@@ -12,7 +12,7 @@ import time
 import pytest
 
 from legacy2mcp.analysis.analyzers.vb6.analyzer import Vb6Analyzer, link_vb6
-from legacy2mcp.analysis.analyzers.vb6.body import _sql_text
+from legacy2mcp.analysis.analyzers.vb6.body import sql_text
 from legacy2mcp.analysis.pipeline import run_analysis
 from legacy2mcp.analysis.walk import SourceFile
 
@@ -505,13 +505,13 @@ def test_a_statement_added_after_a_quoted_value(tmp_path):
 ])
 def test_a_long_sql_text_is_read_quickly(text):
     start = time.process_time()
-    _sql_text(text, True)
+    sql_text(text, True)
     assert time.process_time() - start < 5
 
 
 def test_the_worst_statement_counts_after_many_others():
-    assert _sql_text("SELECT 1 " + "update a set q = 1 " * 500 + "delete from b", True) == ("write", "b", "DELETE")
-    assert _sql_text("SELECT 1 " + "exec p " * 500 + "update a set q = 1", True)[0] == "write"
+    assert sql_text("SELECT 1 " + "update a set q = 1 " * 500 + "delete from b", True) == ("write", "b", "DELETE")
+    assert sql_text("SELECT 1 " + "exec p " * 500 + "update a set q = 1", True)[0] == "write"
 
 
 @pytest.mark.parametrize("sql", [
@@ -520,4 +520,4 @@ def test_the_worst_statement_counts_after_many_others():
     "SELECT 1\nUPDATE a SET q = 1 delete from b",
 ])
 def test_a_delete_after_a_query_and_another_statement_is_the_one_reported(sql):
-    assert _sql_text(sql, True) == ("write", "b", "DELETE")
+    assert sql_text(sql, True) == ("write", "b", "DELETE")

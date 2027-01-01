@@ -15,12 +15,14 @@ import asyncio
 import json
 from unittest.mock import AsyncMock
 
+import mcp.types as types
 import pytest
 from mcp.client.session import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.config import AdapterConfig, AuditConfig, Legacy2McpConfig, SecurityConfig, ServerConfig
+from legacy2mcp.security.audit import AuditWriteError
 from legacy2mcp.server import Legacy2McpApp
 from tests.mock_rest_service import create_app
 from tests.live_server import serve_app
@@ -185,3 +187,120 @@ async def test_failure_audit_events_are_exact_for_validation_adapter_and_unexpec
         if line["event"] == "tool_call_error"
     )
     assert invoke.await_count == 2
+ 
+
+@pytest.mark.asyncio
+async def test_start_audit_failure_prevents_backend_call_and_returns_safe_error(tmp_path, monkeypatch):
+    app = _build_app(tmp_path / "audit.log")
+    adapter, _ = app._tools["legacy_get_order"]
+    invoke = AsyncMock(return_value={"id": 1})
+    monkeypatch.setattr(adapter, "invoke", invoke)
+
+    def fail_start(*args, **kwargs):
+        raise AuditWriteError()
+
+    monkeypatch.setattr(app.audit, "log_call_start", fail_start)
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": 1})
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is True
+    assert result.content[0].text == "Audit log write failed."
+    invoke.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_success_audit_failure_after_backend_call_returns_safe_error(tmp_path, monkeypatch):
+    app = _build_app(tmp_path / "audit.log")
+    adapter, _ = app._tools["legacy_get_order"]
+    invoke = AsyncMock(return_value={"id": 1})
+    monkeypatch.setattr(adapter, "invoke", invoke)
+
+    real_write = app.audit._write
+
+    def fail_success(record):
+        if record["event"] == "tool_call_success":
+            raise AuditWriteError()
+        real_write(record)
+
+    monkeypatch.setattr(app.audit, "_write", fail_success)
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": 1})
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is True
+    assert result.content[0].text == "The call ran but couldn't be audit-logged; don't retry it."
+    invoke.assert_awaited_once_with("legacy_get_order", {"order_id": 1})
+
+
+@pytest.mark.asyncio
+async def test_error_audit_failure_after_backend_error_returns_safe_error(tmp_path, monkeypatch):
+    app = _build_app(tmp_path / "audit.log")
+    adapter, _ = app._tools["legacy_get_order"]
+    invoke = AsyncMock(
+        side_effect=AdapterError("backend failed", audit_message="safe adapter audit")
+    )
+    monkeypatch.setattr(adapter, "invoke", invoke)
+
+    def fail_error(*args, **kwargs):
+        raise AuditWriteError()
+
+    monkeypatch.setattr(app.audit, "log_call_error", fail_error)
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": 1})
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is True
+    assert result.content[0].text == "backend failed (This call couldn't be audit-logged.)"
+    invoke.assert_awaited_once_with("legacy_get_order", {"order_id": 1})
+
+
+@pytest.mark.asyncio
+async def test_validation_audit_failure_keeps_validation_message(tmp_path, monkeypatch):
+    app = _build_app(tmp_path / "audit.log")
+    adapter, _ = app._tools["legacy_get_order"]
+    invoke = AsyncMock(return_value={"id": 1})
+    monkeypatch.setattr(adapter, "invoke", invoke)
+
+    def fail_error(*args, **kwargs):
+        raise AuditWriteError()
+
+    monkeypatch.setattr(app.audit, "log_call_error", fail_error)
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": "bad"})
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is True
+    assert "bad" in result.content[0].text
+    assert result.content[0].text.endswith("(This call couldn't be audit-logged.)")
+    invoke.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unexpected_audit_failure_keeps_exception_message(tmp_path, monkeypatch):
+    app = _build_app(tmp_path / "audit.log")
+    adapter, _ = app._tools["legacy_get_order"]
+    invoke = AsyncMock(side_effect=RuntimeError("SECRET"))
+    monkeypatch.setattr(adapter, "invoke", invoke)
+
+    def fail_error(*args, **kwargs):
+        raise AuditWriteError()
+
+    monkeypatch.setattr(app.audit, "log_call_error", fail_error)
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": 1})
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is True
+    assert result.content[0].text == "SECRET (This call couldn't be audit-logged.)"
+    invoke.assert_awaited_once_with("legacy_get_order", {"order_id": 1})

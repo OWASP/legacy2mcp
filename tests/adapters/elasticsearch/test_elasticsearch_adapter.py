@@ -8,6 +8,8 @@ from pydantic import ValidationError
 from legacy2mcp.adapters.base import AdapterError
 from legacy2mcp.adapters.elasticsearch.adapter import ElasticsearchAdapter
 from legacy2mcp.config import AdapterConfig, ElasticsearchAdapterSettings
+from legacy2mcp.security.actions import ActionGuard
+from legacy2mcp.security.audit import AuditLogger
 from legacy2mcp.server import Legacy2McpApp, build_adapter
 
 
@@ -1060,6 +1062,10 @@ def test_build_adapter_and_server_discovery_flow():
     )
     app = Legacy2McpApp.__new__(Legacy2McpApp)
     app.config = app_config
+    app.audit = AuditLogger(
+        path=app_config.security.audit.path, enabled=app_config.security.audit.enabled
+    )
+    app.actions = ActionGuard(app_config.security.actions, app.audit)
     app._adapters, app._tools, app._role_rules = {}, {}, {}
     import legacy2mcp.server as server
 

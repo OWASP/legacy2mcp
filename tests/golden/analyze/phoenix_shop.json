@@ -24,8 +24,8 @@
     },
     "flows": 14,
     "risk": {
-      "read_only": 5,
-      "low_risk_write": 7,
+      "read_only": 1,
+      "low_risk_write": 11,
       "high_risk": 2
     }
   },
@@ -1303,11 +1303,16 @@
       "steps": [],
       "functions": [],
       "resources": [],
-      "risk": "read_only",
+      "risk": "low_risk_write",
       "reasons": [
         {
           "level": "info",
           "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "route handler is unresolved; effects and risk are unverified",
           "where": "lib/shop_web/router.ex:19"
         }
       ],
@@ -1394,11 +1399,16 @@
       "steps": [],
       "functions": [],
       "resources": [],
-      "risk": "read_only",
+      "risk": "low_risk_write",
       "reasons": [
         {
           "level": "info",
           "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "route handler is unresolved; effects and risk are unverified",
           "where": "lib/shop_web/router.ex:19"
         }
       ],
@@ -1485,11 +1495,16 @@
       "steps": [],
       "functions": [],
       "resources": [],
-      "risk": "read_only",
+      "risk": "low_risk_write",
       "reasons": [
         {
           "level": "info",
           "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "route handler is unresolved; effects and risk are unverified",
           "where": "lib/shop_web/router.ex:19"
         }
       ],
@@ -1512,11 +1527,16 @@
       "steps": [],
       "functions": [],
       "resources": [],
-      "risk": "read_only",
+      "risk": "low_risk_write",
       "reasons": [
         {
           "level": "info",
           "text": "handler could not be resolved to a function in this repo",
+          "where": "lib/shop_web/router.ex:19"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "route handler is unresolved; effects and risk are unverified",
           "where": "lib/shop_web/router.ex:19"
         }
       ],
@@ -1731,9 +1751,9 @@
       "name": "list_users",
       "flow_id": "get-api-users",
       "description": "GET /api/users.",
-      "risk": "read_only",
-      "safe": true,
-      "include": true,
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
       "exposable": true,
       "method": "GET",
       "path": "/api/users",
@@ -1743,7 +1763,8 @@
         "additionalProperties": false
       },
       "notes": [
-        "handler not resolved; inputs may be incomplete"
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved"
       ],
       "source": "rules"
     },
@@ -1801,9 +1822,9 @@
       "name": "get_users__id",
       "flow_id": "get-api-users-id",
       "description": "GET /api/users/:id.",
-      "risk": "read_only",
-      "safe": true,
-      "include": true,
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
       "exposable": true,
       "method": "GET",
       "path": "/api/users/:id",
@@ -1821,7 +1842,8 @@
         ]
       },
       "notes": [
-        "handler not resolved; inputs may be incomplete"
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved"
       ],
       "source": "rules"
     },
@@ -1887,9 +1909,9 @@
       "name": "get_users__id_edit",
       "flow_id": "get-api-users-id-edit",
       "description": "GET /api/users/:id/edit.",
-      "risk": "read_only",
-      "safe": true,
-      "include": true,
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
       "exposable": true,
       "method": "GET",
       "path": "/api/users/:id/edit",
@@ -1907,7 +1929,8 @@
         ]
       },
       "notes": [
-        "handler not resolved; inputs may be incomplete"
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved"
       ],
       "source": "rules"
     },
@@ -1915,9 +1938,9 @@
       "name": "get_users_new",
       "flow_id": "get-api-users-new",
       "description": "GET /api/users/new.",
-      "risk": "read_only",
-      "safe": true,
-      "include": true,
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
       "exposable": true,
       "method": "GET",
       "path": "/api/users/new",
@@ -1927,7 +1950,8 @@
         "additionalProperties": false
       },
       "notes": [
-        "handler not resolved; inputs may be incomplete"
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved"
       ],
       "source": "rules"
     },
@@ -1969,7 +1993,7 @@
         "id": "users-agent",
         "name": "Users agent",
         "role": "specialist",
-        "description": "Handles users requests with 8 tools; 4 change data and need approval.",
+        "description": "Handles users requests with 8 tools; 8 change data and need approval.",
         "domain": "users",
         "flows": [
           "delete-api-users-id",
@@ -2048,6 +2072,30 @@
         "reason": "write route handler is unresolved; effects and risk are unverified"
       },
       {
+        "flow_id": "get-api-users",
+        "agent": "users-agent",
+        "level": "policy",
+        "reason": "route handler is unresolved; effects and risk are unverified"
+      },
+      {
+        "flow_id": "get-api-users-id",
+        "agent": "users-agent",
+        "level": "policy",
+        "reason": "route handler is unresolved; effects and risk are unverified"
+      },
+      {
+        "flow_id": "get-api-users-id-edit",
+        "agent": "users-agent",
+        "level": "policy",
+        "reason": "route handler is unresolved; effects and risk are unverified"
+      },
+      {
+        "flow_id": "get-api-users-new",
+        "agent": "users-agent",
+        "level": "policy",
+        "reason": "route handler is unresolved; effects and risk are unverified"
+      },
+      {
         "flow_id": "patch-api-users-id",
         "agent": "users-agent",
         "level": "policy",
@@ -2123,16 +2171,12 @@
       {
         "id": "phase-1",
         "name": "Phase 1: Read-only tools",
-        "summary": "Expose 5 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "summary": "Expose 1 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
         "effort": "S",
-        "effort_days": 4,
+        "effort_days": 2,
         "risk": "read_only",
         "tool_flows": [
-          "get-api-orders",
-          "get-api-users",
-          "get-api-users-id",
-          "get-api-users-id-edit",
-          "get-api-users-new"
+          "get-api-orders"
         ],
         "prerequisites": [
           "Review each tool's description and input schema in the report",
@@ -2146,16 +2190,20 @@
       {
         "id": "phase-2",
         "name": "Phase 2: Low-risk writes with approval",
-        "summary": "Add 6 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "summary": "Add 10 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
         "effort": "M",
-        "effort_days": 8,
+        "effort_days": 12,
         "risk": "low_risk_write",
         "tool_flows": [
           "put-api-orders-id",
           "post-api-orders-quick",
+          "get-api-users",
           "post-api-users",
+          "get-api-users-id",
           "patch-api-users-id",
           "put-api-users-id",
+          "get-api-users-id-edit",
+          "get-api-users-new",
           "post-login"
         ],
         "prerequisites": [

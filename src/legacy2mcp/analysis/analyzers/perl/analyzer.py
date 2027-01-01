@@ -218,6 +218,10 @@ def _walk_outside_subs(node):
         stack.extend(reversed(n.children))
 
 
+# In Perl a backslash at the end of a line changes nothing.
+_LINE_END_RE = re.compile(r"(?<!\\)((?:\\\\)*)\\\r?\n")
+
+
 def _string_value(node) -> str | None:
     """Literal value of a string node; an interpolation becomes `{}`."""
     if node is None:
@@ -226,7 +230,7 @@ def _string_value(node) -> str | None:
         out = []
         for c in node.named_children:
             if c.type == "string_content":
-                out.append(_text(c))
+                out.append(_LINE_END_RE.sub(r"\1\n", _text(c)))
             elif c.type in ("scalar", "array", "hash", "escape_sequence"):
                 out.append("{}" if c.type != "escape_sequence" else _text(c))
         return "".join(out)

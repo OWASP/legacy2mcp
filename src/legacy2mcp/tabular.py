@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from legacy2mcp.adapters.base import AdapterError
@@ -18,7 +19,8 @@ FILTER_OPS = ("eq", "ne", "contains", "gt", "gte", "lt", "lte")
 MAX_TOOL_NAME = 64
 _BOOL_WORDS = {"true": True, "false": False, "yes": True, "no": False}
 _INT_RE = re.compile(r"^[+-]?\d+$")
-_NUM_RE = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$")
+_NUM_RE = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
+_PADDED_RE = re.compile(r"^[+-]?0\d")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$")
 
 
@@ -68,13 +70,14 @@ def cell_value(value: Any) -> Any:
 
 
 def text_type(text: str) -> str:
+    """A CSV cell's type. `padded` is a number with leading zeros, such as the ZIP code 02134."""
     low = text.lower()
     if low in _BOOL_WORDS:
         return "boolean"
-    if _INT_RE.match(text):
-        return "integer"
     if _NUM_RE.match(text):
-        return "number"
+        if _PADDED_RE.match(text):
+            return "padded"
+        return "integer" if _INT_RE.match(text) else "number"
     if _DATE_RE.match(text):
         return "date"
     return "string"
@@ -93,7 +96,7 @@ def value_type(value: Any) -> str:
 
 
 def column_type(kinds: set[str]) -> str:
-    if not kinds:
+    if not kinds or "padded" in kinds:  # as a number, 02134 would be 2134
         return "string"
     if len(kinds) == 1:
         return next(iter(kinds))
@@ -143,6 +146,10 @@ def finish_sheet(name: str, header: list[Any], body: list[list[Any]], from_text:
                 v = convert_text(v, types[col])
             row[col] = v
         rows.append(row)
+    padded = [c for c in columns if "padded" in kinds[c] and kinds[c] <= {"padded", "integer", "number"}]
+    if padded:
+        notes.append(f"Read as text to keep leading zeros: {', '.join(padded)}. Filter with a string to compare "
+                     f"text, or with a number to compare numbers.")
     if extra_cells:
         notes.append(f"{extra_cells} row(s) had cells past the last header column; those cells were left out.")
     if truncated:
@@ -169,9 +176,15 @@ def matches(value: Any, op: str, wanted: Any) -> bool:
     elif isinstance(value, bool) or isinstance(wanted, bool):
         a = value
         b = _BOOL_WORDS.get(wanted.lower(), wanted) if isinstance(wanted, str) else wanted
+    elif isinstance(value, str) and isinstance(wanted, (int, float)) and _NUM_RE.match(value):
+        try:
+            a, b = int(value) if _INT_RE.match(value) else float(value), wanted
+        except ValueError:  # more digits than int() reads
+            a, b = Decimal(value), wanted
     elif isinstance(value, (int, float)):
         try:
-            a, b = value, float(wanted)
+            whole = isinstance(wanted, int) or (isinstance(wanted, str) and _INT_RE.match(wanted))
+            a, b = value, int(wanted) if whole else float(wanted)  # float() would round a 64-bit id
         except (TypeError, ValueError):
             a, b = str(value), str(wanted)
     else:
@@ -189,7 +202,7 @@ def matches(value: Any, op: str, wanted: Any) -> bool:
             return a < b
         if op == "lte":
             return a <= b
-    except TypeError:
+    except (TypeError, InvalidOperation):  # InvalidOperation: a Decimal against NaN
         return False
     return False
 
