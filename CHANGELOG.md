@@ -71,6 +71,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   grant to the role in the DSN.
 
 ### Fixed
+- **SOAP tools handle `xsd:choice`** (#611). The tool description names the
+  options, and a call that gives none, several or an incomplete one is refused
+  before it's sent. An option made of several elements no longer makes them
+  required for every call. Operations with a repeated choice or sequence are no
+  longer skipped: they take a list. `0`, `false` and empty text are now sent
+  when they are the value of a choice.
 - **`analyze` classifies kombu producer publishes as queue writes** (#677).
   `producer.publish(...)` on a `Producer` variable, a `conn.Producer()` factory,
   or a `producers[...].acquire()` pool now records a `queue` write, with the

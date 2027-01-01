@@ -122,7 +122,7 @@ def _print_soap_operation_reports(app: Legacy2McpApp) -> None:
                     f"{', '.join(generate._comment_text(n) for n in names)}",
                     file=sys.stderr,
                 )
-        for name, notes in report["attribute_notes"].items():
+        for name, notes in report["input_notes"].items():
             for note in notes:
                 print(
                     f"  warning: operation '{generate._comment_text(name)}': "
@@ -881,7 +881,7 @@ def _introspect_soap_operations(
     wsdl_url: str, auth_file_path: str | None
 ) -> tuple[list[str] | None, list[str]]:
     """Operation names from a user-supplied WSDL, so `init` can pre-fill
-    the allowlist (#241), and TODOs for XML attributes that can't be sent.
+    the allowlist (#241), and TODOs for the parts of an input that can't be sent.
     Only ever called for a WSDL the user named directly -- a URL found by
     scanning a repo is not fetched. The names are None (with a warning) when
     the WSDL cannot be read; the generated config then falls back to the
@@ -894,7 +894,7 @@ def _introspect_soap_operations(
         names = adapter.operation_names()
         todos = [
             f"SOAP operation '{generate._comment_text(name)}': {generate._comment_text(note)}."
-            for name, notes in adapter.attribute_notes().items()
+            for name, notes in adapter.input_notes().items()
             for note in notes
         ]
         return names, todos

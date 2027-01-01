@@ -17,6 +17,8 @@ zeep represents WSDL types as a small class hierarchy:
     `.attributes`, the same for XML attributes (see schema/xsd_attributes.py).
   - An Element wraps a type and carries occurrence info (`max_occurs`,
     `is_optional`).
+  - Sequence / All / Group / Choice group the elements of a ComplexType.
+    See schema/xsd_choices.py for how a choice is handled.
 
 We walk that structure recursively and produce a plain JSON Schema
 dict. Recursion is depth-limited (`_MAX_DEPTH`) because some
@@ -30,9 +32,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from zeep.xsd.elements.indicators import Choice, Indicator
 from zeep.xsd.types import AnySimpleType, ListType, UnionType
 
 from legacy2mcp.schema.xsd_attributes import InputAttributes, sendable_attributes
+from legacy2mcp.schema.xsd_choices import choice_notes, members
 from legacy2mcp.schema.xsd_enumerations import XsdEnumerations
 
 _MAX_DEPTH = 8
@@ -216,15 +220,11 @@ def type_to_jsonschema(
     if simple is not None:
         return simple
 
-    # Complex type: has a `.elements` list of (name, Element) pairs.
-    elements = getattr(type_obj, "elements", None)
-    if elements is not None:
+    # Complex type, or the items of a repeated group: has `.elements`.
+    if getattr(type_obj, "elements", None) is not None:
         properties: dict[str, Any] = {}
         required: list[str] = []
-        for name, el in elements:
-            properties[name] = element_to_jsonschema(el, depth + 1, enumerations, attributes)
-            if not getattr(el, "is_optional", False):
-                required.append(name)
+        _add_members(type_obj, properties, required, depth, enumerations, attributes)
         if attributes is not None:
             accepted = attributes.arguments(type_obj)
         else:
@@ -234,6 +234,8 @@ def type_to_jsonschema(
             if is_required:
                 required.append(name)
         schema: dict[str, Any] = {"type": "object", "properties": properties}
+        if notes := choice_notes(type_obj):
+            schema["description"] = notes
         if required:
             schema["required"] = required
         schema["additionalProperties"] = False
@@ -243,6 +245,36 @@ def type_to_jsonschema(
     # types zeep couldn't fully resolve, etc.) -- accept any object
     # rather than silently dropping the field.
     return {"type": "object", "description": f"Unrecognized XSD type: {type(type_obj).__name__}"}
+
+
+def _add_members(
+    parent: Any,
+    properties: dict[str, Any],
+    required: list[str],
+    depth: int,
+    enumerations: XsdEnumerations | None,
+    attributes: InputAttributes | None,
+    in_choice: bool = False,
+) -> None:
+    """Add a property for each element of a complex type or group. The elements of a
+    choice are never required: which ones are needed depends on the option picked."""
+    in_choice = in_choice or isinstance(parent, Choice)
+    for name, member in members(parent):
+        if name is None:
+            _add_members(member, properties, required, depth, enumerations, attributes, in_choice)
+            continue
+        optional = getattr(member, "is_optional", False)
+        if isinstance(member, Indicator):  # maxOccurs above 1
+            optional = not member.min_occurs  # is_optional is always true for a choice
+            properties[name] = {"type": "array", "items": type_to_jsonschema(member, depth + 1, enumerations, attributes)}
+            if member.min_occurs:
+                properties[name]["minItems"] = member.min_occurs
+            if member.max_occurs != "unbounded":  # zeep leaves out the items above it
+                properties[name]["maxItems"] = member.max_occurs
+        else:
+            properties[name] = element_to_jsonschema(member, depth + 1, enumerations, attributes)
+        if not in_choice and not optional and name not in required:
+            required.append(name)
 
 
 def operation_input_schema(

@@ -261,7 +261,7 @@ def test_unsendable_name_is_reported(wsdl, make, tmp_path, capsys, use):
     adapter = make(attributes=attributes)
     tools = adapter.discover_tools()
     report = adapter.operation_report()
-    (note,) = report["attribute_notes"]["Find"]
+    (note,) = report["input_notes"]["Find"]
     assert f"'{UNSENDABLE}'" in note
     if use == "required":
         assert tools == []

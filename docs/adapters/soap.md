@@ -168,6 +168,25 @@ Property names may only use letters, digits, `_`, `.` and `-`, up to 64
 characters. An optional attribute with any other name is left out. If it is
 required, the operation isn't exposed. `inspect` and `init` print the reason.
 
+#### Choices
+
+The elements of an `xsd:choice` are optional arguments, and the tool description
+says what to give, for example "Give exactly one of: card and cvv; iban." A call
+with none, several or an incomplete option is refused before it is sent.
+
+| In the XSD | In the tool |
+|---|---|
+| `xsd:choice` | exactly one option, also when an element in it has `minOccurs="0"` |
+| `minOccurs="0"` on the choice | one option or none |
+| `maxOccurs` above 1 on a choice or sequence | a list named `_value_1`, for example `{"_value_1": [{"card": "1"}, {"iban": "2"}]}` |
+
+Two cases can't always be sent, and `inspect` and `init` print the reason:
+
+- When two options share an element, Zeep may pick the wrong one. A call that
+  needs the other option is refused.
+- When an option of a choice is itself a choice or sequence with `maxOccurs`
+  above 1, the operation isn't exposed.
+
 #### Which SOAP operations are exposed: `operation_policy`
 
 `operation_policy` decides which operations are candidates for exposure:

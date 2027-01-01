@@ -20,6 +20,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from zeep.xsd import AnyAttribute
+from zeep.xsd.elements.indicators import Indicator
+
+from legacy2mcp.schema.xsd_choices import arguments_of
 
 _XSD_NAMESPACE = "http://www.w3.org/2001/XMLSchema"
 _XSD = f"{{{_XSD_NAMESPACE}}}"
@@ -206,13 +209,13 @@ def fill_fixed(type_obj: Any, value: Any, declared: XsdAttributes) -> Any:
     one legal value, so they're sent for the caller instead of being arguments."""
     if isinstance(value, list):
         return [fill_fixed(type_obj, item, declared) for item in value]
-    elements = getattr(type_obj, "elements", None)
-    if not isinstance(value, dict) or elements is None:
+    if not isinstance(value, dict) or getattr(type_obj, "elements", None) is None:
         return value
     filled = dict(value)
-    for name, element in elements:
+    for name, item in arguments_of(type_obj):
         if name in filled:
-            filled[name] = fill_fixed(element.type, filled[name], declared)
+            inner = item if isinstance(item, Indicator) else getattr(item, "type", None)
+            filled[name] = fill_fixed(inner, filled[name], declared)
     uses = declared.uses(getattr(type_obj, "qname", None))
     for name, attribute in sendable_attributes(type_obj):
         use = uses.get(attribute.qname.text, AttributeUse())

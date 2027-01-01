@@ -36,7 +36,7 @@ def test_depth_limit_prevents_runaway_recursion():
             self.max_occurs = 1
 
     root = SelfRefType()
-    root.elements = [("child", FakeElement(root))]
+    root.elements = root.elements_nested = [("child", FakeElement(root))]
 
     schema = type_to_jsonschema(root, depth=0)
     # Should terminate rather than recurse forever, hitting the max-depth
