@@ -6,6 +6,23 @@ Everything about the `db` adapter on one page. Its code, tests and a short overv
 
 ## Setup
 
+### Start from a dbt project
+
+Run `legacy2mcp init ./analytics --out config.yaml` on a directory with
+`dbt_project.yml`. Generate `target/manifest.json` with `dbt parse` first.
+For warehouse columns missing from the manifest, run `dbt docs generate` to
+include `target/catalog.json`. Discovery reads the adapter type from the
+manifest and leaves a TODO for the DSN environment variable. It never loads
+`profiles.yml`.
+
+Review the generated tables before running the server. Models in `marts`
+and models with public access get select tools. Ephemeral models and models
+without known columns are skipped. Each table uses its dbt alias and schema.
+A column list such as `columns: [id, amount]` can also be written as a mapping
+to document the allowed columns. For example, `columns: {id: Order key, amount: Net USD}`
+adds the notes to the tool description and output schema. The adapter gets
+the SQL types from the database at startup.
+
 ### Point it at your own database
 
 ```bash

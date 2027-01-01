@@ -125,7 +125,7 @@ class DbAdapter(BaseAdapter):
             return tools
 
         by_name = {c.name: c for c in columns}
-        allowed_names = table.columns if table.columns is not None else list(by_name.keys())
+        allowed_names = list(table.columns) if table.columns is not None else list(by_name.keys())
         for name in allowed_names:
             if name not in by_name:
                 raise AdapterError(
@@ -150,6 +150,14 @@ class DbAdapter(BaseAdapter):
         return tools
 
     def _select_tool(self, table: DbTableSettings, by_name: dict, allowed_names: list[str]) -> ToolDefinition:
+        descriptions = table.columns if isinstance(table.columns, dict) else {}
+
+        def column_schema(name: str) -> dict:
+            schema = sql_type_to_jsonschema(by_name[name].sql_type)
+            if descriptions.get(name):
+                schema = {**schema, "description": descriptions[name]}
+            return schema
+
         properties: dict[str, Any] = {}
         for filt in table.filterable_columns:
             if filt not in by_name:
@@ -170,17 +178,22 @@ class DbAdapter(BaseAdapter):
                     f"filterable_columns, because select_{table.name} uses 'limit' for the number of rows. "
                     f"Use a named query under queries: to filter on it."
                 )
-            properties[filt] = sql_type_to_jsonschema(by_name[filt].sql_type)
+            properties[filt] = column_schema(filt)
         properties["limit"] = {"type": "integer", "minimum": 1, "maximum": table.max_rows}
+
+        description = table.description or (
+            f"Read rows from table '{table.name}' (adapter: {self.adapter_id}). "
+            f"Optional equality filters: {', '.join(table.filterable_columns) or 'none'}."
+        )
+        notes = [f"{name}: {note}" for name, note in descriptions.items() if note]
+        if notes:
+            description += "\nColumns: " + ", ".join(notes)
 
         tool_name = self._tool_name(f"select_{table.name}")
         self._tool_index[tool_name] = ("table_select", (table, allowed_names))
         return ToolDefinition(
             name=tool_name,
-            description=(
-                f"Read rows from table '{table.name}' (adapter: {self.adapter_id}). "
-                f"Optional equality filters: {', '.join(table.filterable_columns) or 'none'}."
-            ),
+            description=description,
             input_schema={
                 "type": "object",
                 "properties": properties,
@@ -190,7 +203,7 @@ class DbAdapter(BaseAdapter):
                 "type": "array",
                 "items": {
                     "type": "object",
-                    "properties": {n: sql_type_to_jsonschema(by_name[n].sql_type) for n in allowed_names},
+                    "properties": {n: column_schema(n) for n in allowed_names},
                 },
             },
             metadata={

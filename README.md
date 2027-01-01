@@ -147,6 +147,7 @@ Or skip the choosing: `legacy2mcp init <anything>` works out what it was given (
 | A REST API | `legacy2mcp init --rest-url <url>` |
 | A website or web app | `legacy2mcp init --webpage-url <url>` |
 | A database | `legacy2mcp init --db-dialect <dialect> --db-dsn-env <ENV_VAR>` |
+| A dbt project | `legacy2mcp init ./analytics` reads `target/manifest.json` from `dbt parse` and optional `target/catalog.json` from `dbt docs generate`. Review the marts and public models, then set the named DSN environment variable. |
 | An Excel workbook or CSV file | `legacy2mcp init sales.xlsx` |
 | A JSON Lines file (`.jsonl`, `.ndjson`) | `legacy2mcp init export.jsonl` |
 | A Google Sheets spreadsheet | `legacy2mcp init "https://docs.google.com/spreadsheets/d/<id>/edit"` (needs `pip install "legacy2mcp[google-sheets]"`) |

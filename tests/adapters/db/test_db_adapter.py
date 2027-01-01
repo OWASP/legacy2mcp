@@ -391,3 +391,15 @@ async def test_select_rejects_filter_name_outside_allowed_columns(db_path):
     with pytest.raises(AdapterError):
         await adapter.invoke("db_select_orders", {"status = 1 OR 1": "x"})
     adapter.close()
+
+
+def test_documented_table_allowlist(db_path):
+    table = DbTableSettings(name="orders", description="Paid orders", columns={"id": "Order key"})
+    adapter = DbAdapter("db", _settings(db_path, tables=[table]), dialect=SqliteTestDialect())
+    try:
+        tool, = adapter.discover_tools()
+        assert tool.description == "Paid orders\nColumns: id: Order key"
+        columns = tool.output_schema["items"]["properties"]
+        assert columns == {"id": {"type": "integer", "description": "Order key"}}
+    finally:
+        adapter.close()
