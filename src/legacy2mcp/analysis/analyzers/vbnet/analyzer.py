@@ -1641,8 +1641,9 @@ class _Parser:
         if i + 1 >= len(self.tokens) or self.tokens[i + 1].kind == "nl" or self.tokens[i + 1].value in {*_OPEN_PARENS, ":="}:
             return False
         name, after = self.tokens[i + 1], self.tokens[i + 2:i + 3]
-        if name.kind == "word" and name.value.lower() not in _CONTROL_WORDS and after and after[0].value in _OPEN_PARENS:
-            return not _is_word(self.tokens[i - 1], "exit")  # `Sub Name(` is never a lambda
+        named = name.kind == "word" and (name.escaped or name.value.lower() not in _CONTROL_WORDS - {"new"})
+        if named and after and after[0].value in _OPEN_PARENS:  # `Sub Name(` is never a lambda
+            return not (_is_word(self.tokens[i - 1], "exit") or _is_word(self.tokens[i - 1], "end"))
         first = i
         while self.tokens[first - 1].kind == "word" and self.tokens[first - 1].value.lower() in _MODIFIERS:
             first -= 1
@@ -1666,12 +1667,12 @@ class _Parser:
     def _collect_body(self, expected_kind: str, name: str, line: int) -> tuple[list[_Token], int]:
         start = self.pos
         i = start
-        opened: list[bool] = []  # blocks inside the body, True for a method in XML text
+        extra = 0
         n = len(self.tokens)
         while i < n:
             tok = self.tokens[i]
-            # In XML text, `End Sub` can be anywhere on a line.
-            if tok.kind == "word" and tok.value.lower() == "end" and (self._starts_statement(i) or opened[-1:] == [True]):
+            # In the text of an XML literal, the `End Sub` of an inner block can be anywhere on a line.
+            if tok.kind == "word" and tok.value.lower() == "end" and (self._starts_statement(i) or extra > 0):
                 j = i + 1
                 while j < n and self.tokens[j].kind == "nl":
                     j += 1
@@ -1679,17 +1680,15 @@ class _Parser:
                     "sub", "function", "operator",
                 }:
                     ending = self.tokens[j].value.lower()
-                    if ending == expected_kind and not opened:
+                    if ending == expected_kind and extra == 0:
                         self.pos = j + 1
                         return self.tokens[start:i], tok.line
-                    if opened:
-                        opened.pop()
+                    if extra > 0:
+                        extra -= 1
                     i = j + 1
                     continue
-            if self._is_block_word(i):
-                method = self._starts_method(i)
-                if method or self._opens_lambda_block(i):
-                    opened.append(method)
+            if self._is_block_word(i) and (self._starts_method(i) or self._opens_lambda_block(i)):
+                extra += 1
             i += 1
         raise _ParseError(f"unterminated {expected_kind} {name} at line {line}")
 
