@@ -170,6 +170,7 @@ redis = ["redis>=5.0,<9"]
 # Kept so `pip install "legacy2mcp[spreadsheet]"` from older docs still works;
 # openpyxl is a core dependency now.
 spreadsheet = ["openpyxl>=3.1,<4"]
+parquet = ["pyarrow>=15,<25"]
 pdf = ["pypdf>=5.0,<7"]
 documents = ["python-docx>=1.1,<2"]
 # Google Sheets adapter: signs in with a service account; the Sheets API is

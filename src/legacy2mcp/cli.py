@@ -888,6 +888,38 @@ def _spreadsheet_config(path: str) -> tuple[dict, list[str]]:
     return config, todos
 
 
+def _parquet_config(path: str) -> tuple[dict, list[str]]:
+    """A read-only `type: parquet` config for a Parquet/Arrow/Feather file or
+    directory dataset, validated before writing config.yaml."""
+    from legacy2mcp.adapters.base import AdapterError
+    from legacy2mcp.adapters.parquet.adapter import ParquetAdapter
+    from legacy2mcp.config import ParquetAdapterSettings
+
+    resolved = Path(path).resolve()
+    adapter_id = re.sub(r"[^a-z0-9]+", "_", resolved.stem.lower()).strip("_") or "dataset"
+    if adapter_id[0].isdigit():
+        adapter_id = f"d_{adapter_id}"
+    try:
+        adapter = ParquetAdapter(adapter_id, ParquetAdapterSettings(path=str(resolved)))
+        described = adapter._describe()
+    except (AdapterError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    row_count = described["row_count"]
+    row_text = f"{row_count} row{'' if row_count == 1 else 's'}" if row_count is not None else "unknown rows"
+    file_count = len(described["files"])
+    file_text = f"{file_count} file{'' if file_count == 1 else 's'}"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{"id": adapter_id, "type": "parquet", "config": {"path": str(resolved)}}],
+        "_parquet_tools": [
+            f"{adapter_id}_describe  (schema, row count and {file_text})",
+            f"{adapter_id}_rows  ({row_text}, filterable with column/filter pushdown)",
+        ],
+    }
+    return config, []
+
+
 def _pdf_config(path: str) -> tuple[dict, list[str]]:
     import glob as _glob
 
@@ -1040,6 +1072,7 @@ def _cmd_init(args: argparse.Namespace) -> None:
     cloned_path = None
     spreadsheet_sheets: list[str] = []
     spreadsheet_tools: list[str] = []
+    parquet_tools: list[str] = []
     try:
         if kind == "wsdl":
             operations, attribute_todos = _introspect_soap_operations(value, auth_file_path)
@@ -1130,6 +1163,11 @@ def _cmd_init(args: argparse.Namespace) -> None:
             spreadsheet_sheets = config.pop("_spreadsheet_sheets")
             spreadsheet_tools = config.pop("_spreadsheet_tools")
 
+        elif kind == "parquet":
+            source_label = value
+            config, todos = _parquet_config(value)
+            parquet_tools = config.pop("_parquet_tools")
+
         elif kind == "google_sheets":
             source_label = f"https://docs.google.com/spreadsheets/d/{value}"
             config, todos = _google_sheets_config(value)
@@ -1212,13 +1250,19 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["collections"])
     elif adapter_type == "spreadsheet":
         tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
+    elif adapter_type == "parquet":
+        tool_count = 2  # describe + rows
     else:
         tool_count = 1
 
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
-    tool_lines = spreadsheet_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
+    tool_lines = (
+        spreadsheet_tools
+        or parquet_tools
+        or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
+    )
     if tool_lines:
         all_reads = not any(line.endswith("(write)") for line in tool_lines)
         print("Read-only tools:" if all_reads else "Tools it serves:", file=sys.stderr)

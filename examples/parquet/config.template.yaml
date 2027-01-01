@@ -1,0 +1,19 @@
+# A read-only MCP server over Parquet, Arrow, or Feather files.
+# Requires: pip install "legacy2mcp[parquet]"
+# Or skip this file and run: legacy2mcp init your-file.parquet
+server:
+  name: parquet-demo
+
+adapters:
+  - id: events
+    type: parquet
+    config:
+      # A single .parquet / .arrow / .feather / .ipc file, or a directory
+      # containing files with the same schema.
+      path: ./data/events.parquet
+      # format: parquet            # optional; inferred from extension when omitted
+      max_files: 100
+      max_rows_per_call: 200
+      max_rows_scanned: 100000
+      timeout_seconds: 10
+      max_bytes_per_call: 1000000

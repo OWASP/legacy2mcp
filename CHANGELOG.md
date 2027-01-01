@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Parquet / Arrow / Feather adapter (`type: parquet`)** (#584). A `.parquet`,
+  `.arrow`, `.feather`, or `.ipc` file — or a directory of files with the same
+  schema — becomes read-only `<id>_describe` and `<id>_rows` tools backed by
+  `pyarrow.dataset` with filter/column pushdown, symlink confinement,
+  `max_files`, scan caps (`max_rows_scanned`, `timeout_seconds`), exact decimal
+  strings, timezone-preserving ISO 8601 timestamps, binary omission notes, and
+  JSON nested values. Install with `pip install "legacy2mcp[parquet]"`.
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
   (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
   read-only list/read/search tools. Word headings, tables and lists are kept
