@@ -29,9 +29,9 @@ from legacy2mcp.analysis.risk import rules
 
 MAX_DEPTH = 8
 MAX_STEPS = 150
-# PHP, VB6, VBA and OpenEdge ABL: a flow whose handler is unresolved, or that is too long to follow to its
+# PHP, VB6, VBA, OpenEdge ABL and Delphi: a flow whose handler is unresolved, or that is too long to follow to its
 # end, is not read-only, whatever its method.
-_UNRESOLVED_NEVER_READ = {"laravel", "symfony", "php", "vb6", "vba", "pasoe", "openedge-abl"}
+_UNRESOLVED_NEVER_READ = {"laravel", "symfony", "php", "vb6", "vba", "pasoe", "openedge-abl", "delphi", "webbroker"}
 _OP_RANK = {"read": 0, "unknown": 1, "write": 2}
 _EFFECT_VERB = {
     ("db", "read"): "reads", ("db", "write"): "writes", ("db", "unknown"): "queries",
@@ -93,19 +93,24 @@ class _Tracer:
         if handler is None:
             where = f"{entry.file}:{entry.line}"
             flow.reasons.append(RiskReason("info", "handler could not be resolved to a function in this repo", where))
-            if entry.kind == "http_route" and entry.method in {"POST", "PUT", "PATCH", "DELETE"}:
-                # An unresolved write endpoint cannot be certified read-only.
+            write_method = entry.method in {"POST", "PUT", "PATCH", "DELETE"}
+            if entry.kind == "http_route":
+                # No handler means no effects were seen, so the route cannot be
+                # certified read-only whatever method it claims.
                 flow.risk = rules.HIGH if entry.method == "DELETE" else rules.LOW
-                flow.reasons.append(RiskReason(
-                    flow.risk, "write route handler is unresolved; effects and risk are unverified", where
-                ))
+                reason = (
+                    "write route handler is unresolved; effects and risk are unverified"
+                    if write_method
+                    else "route handler is unresolved; effects and risk are unverified"
+                )
+                flow.reasons.append(RiskReason(flow.risk, reason, where))
             elif entry.framework in _UNRESOLVED_NEVER_READ:
                 flow.risk = rules.LOW
                 flow.reasons.append(RiskReason(
                     flow.risk, "handler is unresolved; effects and risk are unverified", where
                 ))
             flow.authenticated = rules.is_authenticated(entry, False)
-            if flow.authenticated is False and entry.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            if flow.authenticated is False and write_method:
                 flow.reasons.append(RiskReason(
                     "info", "writes data but no authentication middleware or check was detected -- verify access control", where
                 ))

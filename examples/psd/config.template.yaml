@@ -1,0 +1,24 @@
+# Photoshop (.psd/.psb) files as read-only MCP tools.
+# Install the client with: pip install "legacy2mcp[psd]"
+server:
+  name: legacy-mcp
+
+adapters:
+  - id: assets
+    type: psd
+    config:
+      # The only folder that can be read. Every path is resolved under it.
+      root: ./campaign-assets
+      include:
+        - "**/*.[pP][sS][dD]"
+        - "**/*.[pP][sS][bB]"
+      # A file over this size is refused rather than opened.
+      max_file_bytes: 209715200
+      # One call returns at most this many layers, and says when it cut the tree.
+      max_layers_per_call: 500
+      # One call returns at most this many bytes of text.
+      max_bytes_per_call: 200000
+      # Files one call lists, or searches.
+      max_documents_per_call: 20
+      max_search_results: 20
+      timeout_seconds: 10

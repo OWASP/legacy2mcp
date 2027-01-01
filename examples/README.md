@@ -61,6 +61,7 @@ legacy2mcp inspect --config config.orders.public-wsdl.yaml
 |------|---------------|
 | [`rest/config.template.yaml`](rest/config.template.yaml) | **Production-shaped template**: a REST API with bearer auth, an explicit endpoint allowlist, and audit logging |
 | [`rest/config.petstore.yaml`](rest/config.petstore.yaml) | Zero-setup demo against the public Swagger Petstore -- no API key, nothing to run locally |
+| [`rest/eval/cases.yaml`](rest/eval/cases.yaml) | Questions for `legacy2mcp eval` over the Petstore tools (see [docs/eval.md](../docs/eval.md)); [`spreadsheet/eval/cases.yaml`](spreadsheet/eval/cases.yaml) has the same for the spreadsheet example |
 
 There's no live schema to introspect a plain REST API from the way there is
 a WSDL or a DB catalog, so either write `rest/config.template.yaml` by hand,
@@ -166,6 +167,16 @@ export PARTNER_SFTP_KNOWN_HOSTS=$HOME/.ssh/known_hosts
 legacy2mcp inspect --config examples/file_drop/config.template.yaml
 ```
 
+## JSON Lines
+
+| File | What it shows |
+|------|---------------|
+| [`jsonl/config.template.yaml`](jsonl/config.template.yaml) | A read-only server over the bundled `tickets.jsonl`, with nested fields and the row and byte limits. Needs no network |
+
+```bash
+legacy2mcp inspect --config examples/jsonl/config.template.yaml
+```
+
 ## Google Sheets
 
 | File | What it shows |
@@ -179,6 +190,18 @@ legacy2mcp inspect --config examples/google_sheets/config.template.yaml
 ```
 
 The adapter's tests use a fake Google server, not the real Sheets API.
+
+## Mastodon
+
+| File | What it shows |
+|------|---------------|
+| [`mastodon/config.template.yaml`](mastodon/config.template.yaml) | A template for one server with every tool listed, the optional token and the size limits |
+
+```bash
+legacy2mcp inspect --config examples/mastodon/config.template.yaml
+```
+
+The adapter's tests use a fake Mastodon server with made-up accounts, not a real one.
 
 ## Healthcare messages (HL7 v2)
 
@@ -356,3 +379,14 @@ legacy2mcp inspect --config examples/ims/config.template.yaml
 > **Note:** Not verified against a live IMS Connect instance. Tested offline with
 > IBM-documented `HWSIMSCB`/`CSM`/`RSM` byte vectors and an in-process fake
 > server.
+
+## TN5250 (IBM i screens)
+
+| File | Contents |
+| --- | --- |
+| [`tn5250/config.template.yaml`](tn5250/config.template.yaml) | An allowlisted IBM i screen flow with environment-sourced sign-on values and named output regions |
+
+The built-in TN5250 client uses Python's standard library; no client extra is
+needed. It currently supports 24x80 screens, CCSID 37 (`cp037`) and a limited,
+fail-closed subset of 5250 WTD orders. Read [the adapter guide](../docs/adapters/tn5250.md)
+before connecting it to a host.

@@ -10,6 +10,7 @@ from legacy2mcp.analysis.walk import SourceFile
 
 if TYPE_CHECKING:
     from legacy2mcp.analysis.analyzers.abl.analyzer import AblUnit
+    from legacy2mcp.analysis.analyzers.delphi.project import Form, Unit
     from legacy2mcp.analysis.analyzers.php.analyzer import PhpUnit
     from legacy2mcp.analysis.analyzers.vb6.project import Vb6Unit
     from legacy2mcp.analysis.analyzers.vb6.queries import SavedQuery
@@ -107,6 +108,8 @@ class FileResult:
     vb6: Vb6Unit | None = None
     # A saved Access query, until then too.
     saved_query: SavedQuery | None = None
+    # Delphi: a unit or a form file, until `link_delphi`.
+    delphi: Unit | Form | None = None
 
 
 class Analyzer(Protocol):

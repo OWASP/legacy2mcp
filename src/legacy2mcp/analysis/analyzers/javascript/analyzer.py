@@ -100,7 +100,12 @@ _EMAIL_PACKAGES = ("nodemailer", "@sendgrid/mail", "resend", "postmark", "mailgu
 _EMAIL_CALLS = {"sendMail", "sendEmail", "sendmail", "sendTemplate", "sendTransacEmail"}
 _QUEUE_CALLS = {"sendToQueue", "sendMessage", "publishMessage", "enqueue"}
 _PRISMA_READ = {"findMany", "findUnique", "findUniqueOrThrow", "findFirst", "findFirstOrThrow", "count", "aggregate", "groupBy"}
-_PRISMA_WRITE = {"create", "createMany", "update", "updateMany", "upsert", "delete", "deleteMany"}
+_PRISMA_WRITE = {
+    "create", "createMany", "createManyAndReturn", "update", "updateMany", "updateManyAndReturn",
+    "upsert", "delete", "deleteMany",
+}
+# Names a Prisma client goes by besides `prisma`: ctx.db.order.create(), tx.order.delete()
+_PRISMA_HANDLE_RE = re.compile(r"\w*[pP]risma\w*|db|database|tx|trx|\w+(?:Db|DB|Database|Tx|Trx)")
 _ORM_READ = {"find", "findOne", "findById", "findAll", "findByPk", "findAndCountAll", "countDocuments", "aggregate", "findOneBy", "findBy"}
 _ORM_WRITE = {
     "create", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "findByIdAndUpdate",
@@ -163,12 +168,18 @@ def _line(node) -> int:
     return node.start_point[0] + 1
 
 
+def _fragment(node) -> str:
+    """Part of a string as written. A backslash at the end of a line only continues the string."""
+    text = _text(node)
+    return "" if text in ("\\\n", "\\\r\n") else text
+
+
 def _string_value(node) -> str | None:
     """Literal value of a string / template string without substitutions."""
     if node is None:
         return None
     if node.type == "string":
-        return "".join(_text(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
+        return "".join(_fragment(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
     if node.type == "template_string":
         if any(c.type == "template_substitution" for c in node.named_children):
             # `/api/${version}/x` -> "/api/{}/x": still useful for hosts and SQL tables.
@@ -177,9 +188,9 @@ def _string_value(node) -> str | None:
                 if c.type == "template_substitution":
                     out.append("{}")
                 elif c.type in ("string_fragment", "escape_sequence"):
-                    out.append(_text(c))
+                    out.append(_fragment(c))
             return "".join(out)
-        return "".join(_text(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
+        return "".join(_fragment(c) for c in node.named_children if c.type in ("string_fragment", "escape_sequence"))
     return None
 
 
@@ -388,6 +399,40 @@ def _table_arg(args: list | None) -> str:
         return _text(args[0].child_by_field_name("property"))
     text = _text(args[0]) if args[0].type == "identifier" else _string_value(args[0]) or ""
     return text.split()[0] if text.strip() else ""
+
+
+def _is_transaction_client(call, name: str) -> bool:
+    """True when `name` is the client a surrounding prisma.$transaction(async (name) => ...) passes in."""
+    node = call.parent
+    while node is not None:
+        if node.type in _FUNCTION_TYPES and node.parent is not None and node.parent.type == "arguments":
+            outer = node.parent.parent
+            fn = outer.child_by_field_name("function") if outer is not None else None
+            if (_dotted(fn) or "").endswith(".$transaction"):
+                param = node.child_by_field_name("parameter")  # tx => ...
+                params = node.child_by_field_name("parameters")
+                if param is None and params is not None and params.named_children:
+                    param = params.named_children[0]
+                    param = param.child_by_field_name("pattern") or param  # (tx: Prisma.TransactionClient)
+                if _text(param) == name:
+                    return True
+        node = node.parent
+    return False
+
+
+def _prisma_model(call, name: str, args: list) -> str | None:
+    """`order` in tx.order.delete({ where }), for a client that isn't called `prisma`."""
+    parts = name.split(".")
+    if len(parts) < 3 or parts[-1] not in _PRISMA_READ | _PRISMA_WRITE:
+        return None
+    handle, model = parts[-3], parts[-2]
+    if not model.isidentifier():  # db.collection("orders").deleteMany()
+        return None
+    if _is_transaction_client(call, handle):
+        return model
+    # Prisma takes an object, maybe in a variable, so db.cache.delete("key") is something else
+    takes_object = not args or args[0].type in ("object", "identifier")
+    return model if takes_object and _PRISMA_HANDLE_RE.fullmatch(handle) else None
 
 
 def _query_builder_effect(call, qualified: str) -> tuple[str, str, str] | None:
@@ -637,6 +682,9 @@ def classify_js_call(call, name: str, qualified: str, base_url: str | None = Non
         if last in _PRISMA_READ or last in _PRISMA_WRITE:
             model = segs[-2] if len(segs) >= 2 else ""
             return effect("db", "read" if last in _PRISMA_READ else "write", model)
+    model = _prisma_model(call, name, args)
+    if model:
+        return effect("db", "read" if last in _PRISMA_READ else "write", model)
     if last in _PRISMA_RAW:  # also on the `tx` of a transaction
         sql = first if tagged is None else tagged
         parsed = sql_effect(sql) if sql else None

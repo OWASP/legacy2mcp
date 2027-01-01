@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "legacy2mcp"
-version = "0.17.0"
+version = "0.18.0"
 description = "OWASP legacy2mcp: understand any Python, JS/TS or Java codebase and turn its business flows, SOAP/WSDL services, databases, and REST APIs into safe, typed, audit-logged MCP servers for AI agents."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -97,6 +97,8 @@ dev = [
     "paramiko>=5.1,<6",
     "pypdf>=5.0,<7",
     "python-docx>=1.1,<2",
+    # The PSD adapter's tests build their own Photoshop files with psd-tools.
+    "psd-tools>=1.9,<2",
     # The TN3270 adapter's tests drive tnz against an in-process host.
     "tnz>=0.6.8,<0.7",
     # The Google Sheets adapter's tests sign in to a fake Google with a throwaway key.
@@ -172,6 +174,9 @@ redis = ["redis>=5.0,<9"]
 spreadsheet = ["openpyxl>=3.1,<4"]
 pdf = ["pypdf>=5.0,<7"]
 documents = ["python-docx>=1.1,<2"]
+# Photoshop (.psd/.psb) adapter: psd-tools parses the header, layer records and
+# text engine data. Imported lazily, and it never decodes channel data here.
+psd = ["psd-tools>=1.9,<2"]
 # Google Sheets adapter: signs in with a service account; the Sheets API is
 # called through `requests` (already core). Imported lazily.
 google-sheets = ["google-auth>=2.23,<3"]

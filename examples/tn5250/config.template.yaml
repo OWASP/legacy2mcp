@@ -1,0 +1,40 @@
+# Example IBM i screen flow. Replace host, text and coordinates with the
+# system's actual screens. `read_only: true` is a promise by the config author.
+
+server:
+  name: "ibmi-tn5250"
+
+adapters:
+  - id: ibmi
+    type: tn5250
+    config:
+      host: ibmi.example.internal
+      port: 992
+      tls: true
+      # ca_file_env: IBMI_CA_BUNDLE
+      code_page: cp037                 # IBM CCSID 37 only
+      timeout_seconds: 30
+      settle_ms: 300
+      allow_write_operations: false
+      flows:
+        - name: account_balance
+          description: Read one account balance.
+          read_only: true
+          params:
+            - {name: account, max_length: 10, pattern: "[0-9]+"}
+          steps:
+            - wait: "Sign On"
+            - type: {row: 5, col: 25, env: IBMI_USER}
+            - type: {row: 6, col: 25, env: IBMI_PASSWORD}
+            - press: enter
+            - wait: "ACCOUNT INQUIRY"
+            - type: {row: 8, col: 20, param: account}
+            - press: enter
+            - wait: "BALANCE"
+          outputs:
+            - {name: balance, row: 10, col: 20, length: 12}
+
+security:
+  audit:
+    enabled: true
+    path: "./legacy2mcp-audit.log"

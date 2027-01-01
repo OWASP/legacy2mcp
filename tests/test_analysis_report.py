@@ -352,6 +352,43 @@ def test_cli_analyze_writes_html_and_report_regenerates(monkeypatch, tmp_path, c
     assert "Wrote" in capsys.readouterr().out
 
 
+def test_cli_analyze_counts_an_unresolved_get_as_low_risk_write(monkeypatch, tmp_path, capsys):
+    src = tmp_path / "app"
+    src.mkdir()
+    (src / "app.py").write_text(
+        "from flask import Flask\napp = Flask(__name__)\n"
+        'app.add_url_rule("/missing", view_func=missing_view)\n'
+        'app.add_url_rule("/ok", view_func=ok_view)\n\n'
+        'def ok_view():\n    """Fine."""\n    return "fine"\n'
+    )
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["legacy2mcp", "analyze", str(src), "--no-ai", "--out", str(out)])
+    cli.main()
+    assert "Flows: 2  (read-only 1, low-risk write 1, high-risk 0)" in capsys.readouterr().out.splitlines()
+    payloads = [
+        json.loads((out / "analysis.json").read_text(encoding="utf-8")),
+        _embedded((out / "report.html").read_text(encoding="utf-8")),
+    ]
+    for data in payloads:
+        flow = next(f for f in data["flows"] if f["id"] == "get-missing")
+        assert flow["risk"] == "low_risk_write"
+        assert [(r["level"], r["text"]) for r in flow["reasons"]] == [
+            ("info", "handler could not be resolved to a function in this repo"),
+            ("low_risk_write", "route handler is unresolved; effects and risk are unverified"),
+        ]
+        tool = next(t for t in data["tools"] if t["flow_id"] == "get-missing")
+        assert tool["risk"] == "low_risk_write"
+        assert tool["safe"] is False and tool["include"] is False
+        assert tool["notes"] == [
+            "handler not resolved; inputs may be incomplete",
+            "route risk is unverified because its handler could not be resolved",
+        ]
+        resolved = next(f for f in data["flows"] if f["id"] == "get-ok")
+        assert resolved["risk"] == "read_only"
+        resolved_tool = next(t for t in data["tools"] if t["flow_id"] == "get-ok")
+        assert resolved_tool["safe"] is True and resolved_tool["include"] is True
+
+
 def test_cli_report_missing_file(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(sys, "argv", ["legacy2mcp", "report", str(tmp_path)])
     with pytest.raises(SystemExit) as exc:

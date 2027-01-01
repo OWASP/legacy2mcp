@@ -2762,7 +2762,7 @@
         },
         {
           "level": "low_risk_write",
-          "text": "handler is unresolved; effects and risk are unverified",
+          "text": "route handler is unresolved; effects and risk are unverified",
           "where": "routes/api.php:30"
         }
       ],
@@ -3180,8 +3180,8 @@
         "additionalProperties": false
       },
       "notes": [
-        "no authentication detected on this write",
-        "handler not resolved; inputs may be incomplete"
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved"
       ],
       "source": "rules"
     }
@@ -3331,7 +3331,7 @@
         "flow_id": "get-api-reports-legacy",
         "agent": "reports-agent",
         "level": "policy",
-        "reason": "handler is unresolved; effects and risk are unverified"
+        "reason": "route handler is unresolved; effects and risk are unverified"
       }
     ],
     "notes": ""

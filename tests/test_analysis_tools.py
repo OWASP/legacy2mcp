@@ -4,6 +4,7 @@ import itertools
 import random
 import textwrap
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from legacy2mcp.analysis.tools.propose import (
     _strip_placeholder_markers,
     input_schema,
     json_type,
+    propose_tools,
     tool_name,
 )
 
@@ -240,3 +242,117 @@ def test_placeholder_marker_strip_matches_the_regex():
     start = time.perf_counter()
     assert _strip_placeholder_markers(long) == long
     assert time.perf_counter() - start < 1.0
+
+
+def _unresolved_tools(tmp_path, extra="", rule="/missing"):
+    (tmp_path / "app.py").write_text(
+        "from flask import Flask\napp = Flask(__name__)\n"
+        f'app.add_url_rule("{rule}", view_func=missing_view{extra})\n'
+        'app.add_url_rule("/ok", view_func=ok_view)\n\n'
+        'def ok_view():\n    """Fine."""\n    return "fine"\n'
+    )
+    return run_analysis(tmp_path)
+
+
+def _unresolved_tool(analysis, method, path="/missing"):
+    return next(t for t in analysis.tools if t.method == method and t.path == path)
+
+
+def test_concrete_unresolved_get_is_not_safe_or_included(tmp_path):
+    (tool,) = [t for t in _unresolved_tools(tmp_path).tools if t.path == "/missing"]
+    assert (tool.risk, tool.safe, tool.include, tool.exposable) == ("low_risk_write", False, False, True)
+    assert tool.method == "GET" and tool.path == "/missing" and tool.flow_id == "get-missing"
+    assert tool.notes == [
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved",
+    ]
+
+
+@pytest.mark.parametrize(
+    "extra, rule, method, first_note",
+    [
+        pytest.param(', methods=["HEAD"]', "/hid", "HEAD",
+                     "method HEAD isn't concrete; `generate` can't wire it without review", id="head"),
+        pytest.param("", "/files/{rest...}", "GET",
+                     "path contains optional or tailcard parameter; set a concrete path before exposing",
+                     id="tailcard"),
+    ],
+)
+def test_non_exposable_unresolved_get_keeps_its_method_and_path_notes(tmp_path, extra, rule, method, first_note):
+    tool = _unresolved_tool(_unresolved_tools(tmp_path, extra=extra, rule=rule), method, path=rule)
+    assert (tool.risk, tool.safe, tool.include, tool.exposable) == ("low_risk_write", False, False, False)
+    assert tool.notes == [
+        first_note,
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved",
+    ]
+    assert not any("no authentication detected on this write" in note for note in tool.notes)
+
+
+@pytest.mark.parametrize("extra, risk", [
+    pytest.param(', methods=["POST"]', "low_risk_write", id="post"),
+    pytest.param(', methods=["DELETE"]', "high_risk", id="delete"),
+])
+def test_unresolved_write_controls_keep_their_notes(tmp_path, extra, risk):
+    a = _unresolved_tools(tmp_path, extra=extra)
+    tool = next(t for t in a.tools if t.method in ("POST", "DELETE"))
+    assert tool.risk == risk
+    assert tool.safe is False and tool.include is False and tool.exposable is True
+    assert tool.notes == [
+        "no authentication detected on this write",
+        "handler not resolved; inputs may be incomplete",
+        "write route risk is unverified because its handler could not be resolved",
+    ]
+
+
+def test_resolved_get_control_stays_safe_and_included(tmp_path):
+    a = _unresolved_tools(tmp_path)
+    (tool,) = [t for t in a.tools if t.path == "/ok"]
+    assert tool.safe is True and tool.include is True and tool.exposable is True
+    assert tool.notes == []
+
+
+def test_resolved_handler_calling_a_missing_function_gets_no_unresolved_note(tmp_path):
+    (tmp_path / "app.py").write_text(textwrap.dedent('''
+        from flask import Flask
+        app = Flask(__name__)
+
+        @app.get("/ghosted")
+        def ghosted():
+            """Ghosted."""
+            ghost()
+    '''))
+    (tool,) = run_analysis(tmp_path).tools
+    assert tool.safe is True and tool.include is True
+    assert not any("not resolved" in note or "unresolved" in note for note in tool.notes)
+
+
+def test_resolved_get_with_a_write_effect_keeps_the_unauthenticated_write_note(tmp_path):
+    (tmp_path / "app.py").write_text(textwrap.dedent('''
+        import requests
+        from flask import Flask
+        app = Flask(__name__)
+
+        @app.get("/charge")
+        def charge_card():
+            """Charges an order."""
+            requests.post("https://payments.example.com/charge", json={"order": 7})
+    '''))
+    a = run_analysis(tmp_path)
+    (flow,) = [f for f in a.flows if f.path == "/charge"]
+    assert flow.steps
+    assert flow.risk != "read_only"
+    assert flow.authenticated is False
+    (tool,) = [t for t in a.tools if t.flow_id == flow.id]
+    assert (tool.safe, tool.include, tool.exposable) == (False, False, True)
+    assert tool.notes == ["no authentication detected on this write"]
+    # The auth note is withheld only for an empty trace: re-propose with a
+    # traceless copy of the flow and the unresolved notes come back instead.
+    traceless = replace(flow, steps=[])
+    assert flow.steps
+    a.flows = [traceless if f.id == flow.id else f for f in a.flows]
+    (traceless_tool,) = [t for t in propose_tools(a) if t.flow_id == flow.id]
+    assert traceless_tool.notes == [
+        "handler not resolved; inputs may be incomplete",
+        "route risk is unverified because its handler could not be resolved",
+    ]
