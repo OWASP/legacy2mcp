@@ -44,6 +44,7 @@ class _Token:
     kind: str  # "word", "string", "number", "op", "nl"
     value: str
     line: int
+    escaped: bool = False  # written as `[Sub]`, so a name and never a keyword
 
 
 @dataclass
@@ -143,6 +144,15 @@ _HTTP_WRITE_WEB_METHODS = {
 }
 
 
+# Characters VB.NET reads as their ASCII form outside a string.
+_SAME_AS = {
+    **{chr(ord(ch) + 0xFEE0): ch for ch in "().:!'"},  # full-width
+    "\u2018": "'", "\u2019": "'", "\u0085": "\n", "\u2028": "\n", "\u2029": "\n",
+}
+_LINE_ENDS = "\r\n\u0085\u2028\u2029"
+_CURLY_STRING = re.compile("[\u201c\u201d]([^\"\u201c\u201d\r\n]*)[\u201c\u201d]")
+
+
 def _is_word_start(ch: str) -> bool:
     return ch.isalpha() or ch == "_"
 
@@ -152,13 +162,14 @@ def _is_word_char(ch: str) -> bool:
 
 
 def _tokenize(text: str) -> list[_Token]:
+    text = text.replace("\u200b", " ")
     tokens: list[_Token] = []
     i = 0
     line = 1
     n = len(text)
     line_start = True
     while i < n:
-        ch = text[i]
+        ch = _SAME_AS.get(text[i], text[i])
         if ch == "\r":
             i += 1
             continue
@@ -168,34 +179,43 @@ def _tokenize(text: str) -> list[_Token]:
             i += 1
             line_start = True
             continue
-        if ch in " \t\f\v":
+        if ch.isspace():
             i += 1
             continue
         if line_start and ch == "#":
-            while i < n and text[i] not in "\r\n":
+            while i < n and text[i] not in _LINE_ENDS:
                 i += 1
             continue
         if line_start and text[i:i + 3].lower() == "rem":
             j = i + 3
             if j >= n or not _is_word_char(text[j]):
-                while i < n and text[i] not in "\r\n":
+                while i < n and text[i] not in _LINE_ENDS:
                     i += 1
                 continue
-        if ch == "'":
-            while i < n and text[i] not in "\r\n":
+        if ch == "'" and (text[i] == "'" or not text[i - 1:i].isalpha()):  # not an apostrophe in a word
+            while i < n and text[i] not in _LINE_ENDS:
                 i += 1
             continue
         if ch == "_" and (i + 1 >= n or not _is_word_char(text[i + 1])):
             j = i + 1
-            while j < n and text[j] in " \t":
+            while j < n and text[j].isspace() and text[j] not in _LINE_ENDS:
                 j += 1
+            if j < n and _SAME_AS.get(text[j], text[j]) == "'":  # VB 16 allows a comment after the `_`
+                while j < n and text[j] not in _LINE_ENDS:
+                    j += 1
             if j < n and text[j] == "\r":
                 j += 1
-            if j < n and text[j] == "\n":
+            if j < n and _SAME_AS.get(text[j], text[j]) == "\n":
                 i = j + 1
                 line += 1
                 line_start = False
                 continue
+        curly = _CURLY_STRING.match(text, i)
+        if curly:
+            tokens.append(_Token("string", curly[1], line))
+            i = curly.end()
+            line_start = False
+            continue
         if ch == '"' or (ch == "$" and i + 1 < n and text[i + 1] == '"'):
             start_line = line
             i += 2 if ch == "$" else 1
@@ -226,6 +246,10 @@ def _tokenize(text: str) -> list[_Token]:
             start = i
             while i < n and _is_word_char(text[i]):
                 i += 1
+            if text[start:i].lower() == "rem" and not (text[start - 1:start].isalnum() or text[start - 1:start] in {".", "!"}):
+                while i < n and text[i] not in _LINE_ENDS:
+                    i += 1
+                continue
             tokens.append(_Token("word", text[start:i], line))
             line_start = False
             continue
@@ -234,7 +258,7 @@ def _tokenize(text: str) -> list[_Token]:
             while j < n and _is_word_char(text[j]):
                 j += 1
             if j > i + 1 and j < n and text[j] == "]":
-                tokens.append(_Token("word", text[i + 1:j], line))
+                tokens.append(_Token("word", text[i + 1:j], line, escaped=True))
                 i = j + 1
                 line_start = False
                 continue
@@ -1599,6 +1623,36 @@ class _Parser:
             i += 1
         raise _ParseError(f"unterminated property at line {line}")
 
+    def _starts_statement(self, i: int) -> bool:
+        before = self.tokens[i - 1]
+        return before.kind == "nl" or (before.kind == "op" and before.value == ":")
+
+    def _starts_method(self, i: int) -> bool:
+        """Whether the keyword at `i` is in the first line of another method."""
+        if i + 1 >= len(self.tokens) or self.tokens[i + 1].kind == "nl" or self.tokens[i + 1].value in {"(", ":="}:
+            return False
+        first = i
+        while self.tokens[first - 1].kind == "word" and self.tokens[first - 1].value.lower() in _MODIFIERS:
+            first -= 1
+        return self._starts_statement(first) or self.tokens[first - 1].value == ">"  # `<HttpPost> Sub`
+
+    def _is_block_word(self, i: int) -> bool:
+        """Whether the word at `i` is the keyword `Sub`, `Function` or `Operator`, not a
+        name (`[Sub]`, `sheet.Function`)."""
+        tok = self.tokens[i]
+        if tok.kind != "word" or tok.escaped or tok.value.lower() not in {"sub", "function", "operator"}:
+            return False
+        before = self.tokens[i - 1]
+        return not (before.kind == "op" and before.value in {".", "!"})
+
+    def _opens_lambda_block(self, i: int) -> bool:
+        """Whether the keyword at `i` starts a lambda with its own `End Sub`/`End Function`.
+        A one-line lambda, such as `Function(o) o.Id`, has none."""
+        if i + 1 >= len(self.tokens) or self.tokens[i + 1].kind != "op" or self.tokens[i + 1].value != "(":
+            return False
+        _, end = _paren_inner(self.tokens, i + 1)
+        return end < len(self.tokens) and (self.tokens[end].kind == "nl" or (_is_word(self.tokens[end], "as") and not self.tokens[end].escaped))
+
     def _collect_body(self, expected_kind: str, name: str, line: int) -> tuple[list[_Token], int]:
         start = self.pos
         i = start
@@ -1606,7 +1660,7 @@ class _Parser:
         n = len(self.tokens)
         while i < n:
             tok = self.tokens[i]
-            if tok.kind == "word" and tok.value.lower() == "end":
+            if tok.kind == "word" and tok.value.lower() == "end" and self._starts_statement(i):
                 j = i + 1
                 while j < n and self.tokens[j].kind == "nl":
                     j += 1
@@ -1621,8 +1675,11 @@ class _Parser:
                         extra -= 1
                     i = j + 1
                     continue
-            if tok.kind == "word" and tok.value.lower() in {"sub", "function", "operator"}:
-                extra += 1
+            if self._is_block_word(i):
+                if self._starts_method(i):
+                    break  # the next method starts, so this one has no end
+                if self._opens_lambda_block(i):
+                    extra += 1
             i += 1
         raise _ParseError(f"unterminated {expected_kind} {name} at line {line}")
 
@@ -2077,6 +2134,8 @@ class VBnetAnalyzer:
             parser.parse()
         except _ParseError as exc:
             parser.errors.append(str(exc))
+        except RecursionError:
+            parser.errors.append("nested too deeply")
         parser.finalize()
         if parser.errors:
             module.parse_error = "; ".join(parser.errors[:3])

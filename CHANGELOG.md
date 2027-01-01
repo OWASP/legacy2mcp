@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   README's images use absolute URLs so they also show on PyPI.
 
 ### Fixed
+- **`analyze` reads the rest of a VB.NET file after `Exit Sub` or a one-line lambda**.
+  `If done Then Exit Sub` or `orders.Select(Function(o) o.Id)` was taken for the start
+  of a block, so the methods after it, and their routes and SQL, were missing.
 - **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
   was detected as SQLite and then failed with `OperationalError`, because the URL was
   opened as a file path. `sqlite:////abs.db`, `sqlite:///relative.db` and
