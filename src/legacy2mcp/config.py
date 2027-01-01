@@ -37,6 +37,7 @@ from pydantic import (
     model_validator,
 )
 
+from legacy2mcp.adapters.apple_health.settings import AppleHealthAdapterSettings
 from legacy2mcp.adapters.cassandra.settings import (
     CassandraAdapterSettings,
     CassandraTableSettings,
@@ -51,7 +52,6 @@ from legacy2mcp.adapters.db.settings import (
     DbQuerySettings,
     DbTableSettings,
 )
-from legacy2mcp.adapters.apple_health.settings import AppleHealthAdapterSettings
 from legacy2mcp.adapters.documents.settings import DocumentsAdapterSettings
 from legacy2mcp.adapters.domino.settings import DominoAdapterSettings
 from legacy2mcp.adapters.edi.settings import (
