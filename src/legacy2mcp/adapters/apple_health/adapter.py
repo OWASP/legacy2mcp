@@ -112,10 +112,19 @@ class AppleHealthAdapter(BaseAdapter):
                 input_schema={
                     "type": "object",
                     "properties": {
-                        "type": {"type": "string", "description": "Record type, e.g. HKQuantityTypeIdentifierStepCount."},
-                        "start": {"type": "string", "description": "Earliest start date, YYYY-MM-DD."},
+                        "type": {
+                            "type": "string",
+                            "description": "Record type, e.g. HKQuantityTypeIdentifierStepCount.",
+                        },
+                        "start": {
+                            "type": "string",
+                            "description": "Earliest start date, YYYY-MM-DD.",
+                        },
                         "end": {"type": "string", "description": "Latest start date, YYYY-MM-DD."},
-                        "source": {"type": "string", "description": "Only records from this source name."},
+                        "source": {
+                            "type": "string",
+                            "description": "Only records from this source name.",
+                        },
                         "limit": {"type": "integer", "minimum": 1},
                     },
                     "required": ["type"],
@@ -132,7 +141,10 @@ class AppleHealthAdapter(BaseAdapter):
                     "type": "object",
                     "properties": {
                         "type": {"type": "string"},
-                        "start": {"type": "string", "description": "Earliest start date, YYYY-MM-DD."},
+                        "start": {
+                            "type": "string",
+                            "description": "Earliest start date, YYYY-MM-DD.",
+                        },
                         "end": {"type": "string", "description": "Latest start date, YYYY-MM-DD."},
                     },
                     "required": ["type"],
@@ -142,7 +154,11 @@ class AppleHealthAdapter(BaseAdapter):
         ]
 
     async def invoke(self, tool_name: str, arguments: dict[str, Any]) -> Any:
-        name = tool_name[len(f"{self.adapter_id}_") :] if tool_name.startswith(f"{self.adapter_id}_") else tool_name
+        name = (
+            tool_name[len(f"{self.adapter_id}_") :]
+            if tool_name.startswith(f"{self.adapter_id}_")
+            else tool_name
+        )
         if name == "describe":
             return self._describe()
         if name == "records":
@@ -192,7 +208,10 @@ class AppleHealthAdapter(BaseAdapter):
         start = _parse_date(arguments.get("start"))
         end = _parse_date(arguments.get("end"))
         source = arguments.get("source")
-        limit = min(int(arguments.get("limit") or self.settings.max_records_per_call), self.settings.max_records_per_call)
+        limit = min(
+            int(arguments.get("limit") or self.settings.max_records_per_call),
+            self.settings.max_records_per_call,
+        )
         found: list[dict[str, Any]] = []
         matched = 0
         for record in self._records():
