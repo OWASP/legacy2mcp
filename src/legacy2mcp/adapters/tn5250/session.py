@@ -9,6 +9,7 @@ from __future__ import annotations
 import select
 import socket
 import ssl
+import string
 import time
 from dataclasses import dataclass
 
@@ -27,7 +28,14 @@ _CLEAR_FORMAT_TABLE = 0x50
 _WTD = 0x11
 _READ_MDT = 0x52
 _SBA, _SF, _RA, _IC, _MC, _SOH = 0x11, 0x1D, 0x02, 0x13, 0x14, 0x01
-_SUPPORTED_FFW = {0x4000, 0x4020}
+# Field-format word bits.
+_BYPASS, _MDT, _NUMERIC_ONLY, _MONOCASE = 0x2000, 0x0800, 0x0300, 0x0020
+_SHIFT_MASK, _MANDATORY_ENTER, _ADJUST_MASK = 0x0700, 0x0008, 0x0007
+_RESERVED_SHIFT, _RESERVED_BIT, _RESERVED_ADJUST = 0x0500, 0x0010, {1, 2, 3, 4}
+_SUPPORTED_INPUT_FFW = {0x4000, 0x4000 | _MONOCASE}
+_SUPPORTED_INPUT_FFW |= {word | _NUMERIC_ONLY for word in _SUPPORTED_INPUT_FFW}
+_NUMERIC_ONLY_CHARACTERS = frozenset("0123456789+,.- ")
+_TO_UPPERCASE = str.maketrans(string.ascii_lowercase, string.ascii_uppercase)
 _HIDDEN_ATTRIBUTES = {0x27, 0x2F, 0x37, 0x3F}
 _NORMAL_ATTRIBUTE = 0x20
 _AID_CODES = {
@@ -50,8 +58,26 @@ _QUERY_REPLY = bytes.fromhex(
 class _Field:
     start: int
     length: int
+    format_word: int
     # The typed value while the field's modified data tag (MDT) is on.
     modified: str | None = None
+
+    @property
+    def protected(self) -> bool:
+        return bool(self.format_word & _BYPASS)
+
+
+def _supported_format(word: int) -> bool:
+    if not word & _BYPASS:
+        return word in _SUPPORTED_INPUT_FFW
+    # Nothing can be typed into a protected (bypass) field, so its entry rules have
+    # no effect. A tag set by the host would send it, and is not supported.
+    return (
+        word & 0xC000 == 0x4000
+        and not word & (_MDT | _RESERVED_BIT | _MANDATORY_ENTER)
+        and word & _SHIFT_MASK != _RESERVED_SHIFT
+        and word & _ADJUST_MASK not in _RESERVED_ADJUST
+    )
 
 
 def _gds_record(opcode: int, data: bytes = b"", flags: int = 0) -> bytes:
@@ -205,8 +231,16 @@ class Session:
         )
         if field is None:
             raise ClientError(ClientErrorReason.FIELD_UNAVAILABLE)
+        if field.protected:
+            raise ClientError(ClientErrorReason.FIELD_PROTECTED)
         if len(encoded) > field.length:
             raise ClientError(ClientErrorReason.VALUE_TOO_LONG)
+        if field.format_word & _SHIFT_MASK == _NUMERIC_ONLY and not (
+            _NUMERIC_ONLY_CHARACTERS.issuperset(value)
+        ):
+            raise ClientError(ClientErrorReason.NOT_NUMERIC)
+        if field.format_word & _MONOCASE:
+            value = value.translate(_TO_UPPERCASE)
         field.modified = value
         # A value typed into a non-display field is never kept on the screen, so
         # a later attribute change cannot reveal it.
@@ -443,6 +477,8 @@ class Session:
         if action:
             self._keyboard_locked = True
         for field in self._fields:
+            if field.protected:
+                continue  # never holds a typed value, and the host's text stays
             if action in (5, 7) or (action in (4, 6) and field.modified is not None):
                 self._screen[field.start : field.start + field.length] = " " * field.length
                 if field.modified is not None:
@@ -460,7 +496,7 @@ class Session:
         if self._insert_cursor is not None:
             self._cursor = self._insert_cursor
         else:
-            self._cursor = self._fields[0].start if self._fields else 0
+            self._cursor = next((item.start for item in self._fields if not item.protected), 0)
 
     def _parse_wtd(self, data: bytes, i: int) -> int:
         address = 0
@@ -527,7 +563,7 @@ class Session:
         if address < 0 or i + 5 >= len(data):
             raise ClientError(ClientErrorReason.INVALID_DATA)
         format_word = int.from_bytes(data[i + 1 : i + 3], "big")
-        if format_word not in _SUPPORTED_FFW:
+        if not _supported_format(format_word):
             raise ClientError(
                 ClientErrorReason.UNSUPPORTED_FIELD_FORMAT,
                 code=format_word,
@@ -555,6 +591,7 @@ class Session:
             if field.start == start:
                 # Redefining a field replaces its format word (and so its MDT) and
                 # attribute. It keeps its length and its ending attribute.
+                field.format_word = format_word
                 field.modified = None
                 self._write(address, attribute)
                 return i + 3, start, start + field.length
@@ -567,7 +604,7 @@ class Session:
         end = start + length
         if end < ROWS * COLS:
             self._write(end, _NORMAL_ATTRIBUTE)
-        self._fields.append(_Field(start, length))
+        self._fields.append(_Field(start, length, format_word))
         return i + 3, start, end
 
     def _decode_byte(self, value: int) -> str:

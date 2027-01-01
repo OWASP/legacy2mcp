@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is
-  limited to 24x80 / CCSID 37 and a fail-closed WTD subset: screens with
-  protected or numeric-only fields are refused for now. PUB400 IBM i 7.5 was
+  limited to 24x80 / CCSID 37 and a fail-closed WTD subset. Protected and
+  numeric-only fields are supported; other field formats, such as signed numeric
+  and right-adjusted fields, are refused for now. PUB400 IBM i 7.5 was
   checked at the sign-on screen only; input and audited flow behavior were
   tested offline against a loopback host.
 

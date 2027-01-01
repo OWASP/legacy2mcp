@@ -182,8 +182,8 @@ def _text(value: str) -> bytes:
     return value.encode("cp037")
 
 
-def _field(length: int, attribute: int = 0x20) -> bytes:
-    return b"\x1d\x40\x00" + bytes((attribute,)) + length.to_bytes(2, "big")
+def _field(length: int, attribute: int = 0x20, *, ffw: int = 0x4000) -> bytes:
+    return b"\x1d" + ffw.to_bytes(2, "big") + bytes((attribute,)) + length.to_bytes(2, "big")
 
 
 def _screen(data: bytes) -> Session:
@@ -214,7 +214,9 @@ def test_recorded_screen_puts_every_label_in_its_column():
     assert client.read(24, 41, 13) == "(C) COPYRIGHT"
     # The host's own "last position" for the password field is where it ends.
     for row, col in ((6, 25), (7, 72)):
-        _client_error(lambda r=row, c=col: client.read(r, c, 1), ClientErrorReason.FIELD_UNAVAILABLE)
+        _client_error(
+            lambda r=row, c=col: client.read(r, c, 1), ClientErrorReason.FIELD_UNAVAILABLE
+        )
 
 
 def test_an_attribute_takes_up_one_blank_position():
@@ -294,9 +296,7 @@ def test_only_the_documented_control_bits_lock_the_keyboard():
     assert not client._keyboard_locked
     client._parse_stream(b"\x04\x11\x20\x00" + _text("C"))
     assert client._keyboard_locked
-    _client_error(
-        lambda: client._parse_stream(b"\x04\x11\x01\x08"), ClientErrorReason.INVALID_DATA
-    )
+    _client_error(lambda: client._parse_stream(b"\x04\x11\x01\x08"), ClientErrorReason.INVALID_DATA)
 
 
 def test_control_character_after_a_read_command_unlocks_the_keyboard():
@@ -368,6 +368,117 @@ def test_unsupported_field_format_fails_closed_and_names_the_format():
     data = b"\x04\x11\x00\x08\x11\x01\x01\x1d\x40\x01\x20\x00\x01"
     with pytest.raises(ClientError, match="field format 0x4001"):
         client._parse_stream(data)
+
+
+PROTECTED, NUMERIC_ONLY, MONOCASE = 0x6000, 0x4300, 0x4020
+
+
+def test_protected_field_can_be_read_but_not_typed_into():
+    client = _screen(
+        WTD + _sba(3, 1) + _field(5, ffw=PROTECTED) + _sba(3, 2) + _text("10.50") + _sba(4, 1)
+        + _field(3)
+    )  # fmt: skip
+    assert client.read(3, 2, 5) == "10.50"
+    for col in (2, 6):
+        _client_error(lambda c=col: client.type_text(3, c, "9"), ClientErrorReason.FIELD_PROTECTED)
+    assert client.read(3, 2, 5) == "10.50"
+    client.type_text(4, 2, "ABC")
+    assert _pressed(client, "enter")[3:] == _sba(4, 2) + _text("ABC")
+
+
+def test_protected_non_display_field_stays_hidden():
+    client = _screen(
+        WTD + _sba(3, 1) + _field(6, 0x27, ffw=PROTECTED) + _sba(3, 2) + _text("SECRET")
+    )
+    _client_error(lambda: client.read(3, 2, 6), ClientErrorReason.FIELD_UNAVAILABLE)
+    assert "SECRET" not in client._screen_text()
+
+
+def test_cursor_defaults_to_the_first_field_that_is_not_protected():
+    client = _screen(WTD + _sba(3, 1) + _field(4, ffw=PROTECTED) + _sba(5, 1) + _field(4))
+    assert _pressed(client, "enter") == bytes((5, 2, 0xF1))
+    client = _screen(WTD + _sba(3, 1) + _field(4, ffw=PROTECTED))
+    assert _pressed(client, "enter") == bytes((1, 1, 0xF1))
+
+
+@pytest.mark.parametrize("cc1", [0x80, 0xA0, 0xC0, 0xE0])
+def test_host_clearing_input_fields_keeps_protected_text(cc1):
+    client = _screen(
+        WTD + _sba(3, 1) + _field(4, ffw=PROTECTED) + _sba(3, 2) + _text("KEEP") + _sba(4, 1)
+        + _field(3)
+    )  # fmt: skip
+    client.type_text(4, 2, "ABC")
+    client._parse_stream(bytes((0x04, 0x11, cc1, 0x08)))
+    assert client.read(3, 2, 4) == "KEEP"
+    assert client.read(4, 2, 3) == "   "
+
+
+def test_redefining_a_field_as_protected_drops_its_typed_value_and_back_again():
+    client = _screen(WTD + _sba(3, 1) + _field(3))
+    client.type_text(3, 2, "OLD")
+    client._parse_stream(WTD + _sba(3, 1) + _field(3, ffw=PROTECTED))
+    _client_error(lambda: client.type_text(3, 2, "NEW"), ClientErrorReason.FIELD_PROTECTED)
+    assert _pressed(client, "enter")[3:] == b""
+    client._parse_stream(WTD + _sba(3, 1) + _field(3))
+    client.type_text(3, 2, "NEW")
+    assert _pressed(client, "enter")[3:] == _sba(3, 2) + _text("NEW")
+
+
+@pytest.mark.parametrize("ffw", [0x6020, 0x6300, 0x6320, 0x6700, 0x7000, 0x6006, 0x6040])
+def test_entry_rules_of_a_protected_field_do_not_matter(ffw):
+    client = _screen(WTD + _sba(3, 1) + _field(4, ffw=ffw))
+    _client_error(lambda: client.type_text(3, 2, "1"), ClientErrorReason.FIELD_PROTECTED)
+
+
+@pytest.mark.parametrize("value", ["0123456789", "-1,234.50", "+7", "1 2"])
+def test_numeric_only_field_sends_digits_and_its_symbols_as_typed(value):
+    client = _screen(WTD + _sba(3, 1) + _field(10, ffw=NUMERIC_ONLY))
+    client.type_text(3, 2, value)
+    assert client.read(3, 2, 10) == value.ljust(10)
+    assert _pressed(client, "enter")[3:] == _sba(3, 2) + _text(value)
+
+
+@pytest.mark.parametrize("value", ["12A", "$5", "1/2", "1e3", "(5)", "\u00b2"])
+def test_numeric_only_field_refuses_other_characters_and_keeps_its_value(value):
+    client = _screen(WTD + _sba(3, 1) + _field(5, ffw=NUMERIC_ONLY))
+    client.type_text(3, 2, "42")
+    with pytest.raises(ClientError) as error:
+        client.type_text(3, 2, value)
+    assert error.value.reason is ClientErrorReason.NOT_NUMERIC
+    assert value not in str(error.value)
+    assert _pressed(client, "enter")[3:] == _sba(3, 2) + _text("42")
+
+
+def test_monocase_field_sends_and_shows_uppercase_letters():
+    client = _screen(WTD + _sba(3, 1) + _field(8, ffw=MONOCASE) + _sba(4, 1) + _field(8))
+    client.type_text(3, 2, "abc\u00e91")
+    client.type_text(4, 2, "abc")
+    assert client.read(3, 2, 5) == "ABC\u00e91"
+    sent = _sba(3, 2) + _text("ABC\u00e91") + _sba(4, 2) + _text("abc")
+    assert _pressed(client, "enter")[3:] == sent
+
+
+@pytest.mark.parametrize(
+    "ffw",
+    [
+        0x4100,  # alphabetic only
+        0x4200,  # numeric shift
+        0x4700,  # signed numeric
+        0x4800,  # modified data tag set by the host
+        0x4306,  # numeric only, right adjust
+        0x4308,  # numeric only, mandatory enter
+        0x4340,  # numeric only, field exit required
+        0x6800,  # protected, modified data tag set by the host
+        0x6008,  # protected, mandatory enter
+        0x6500,  # protected, reserved shift
+        0x6010,  # protected, reserved bit
+        0x6001,  # protected, reserved adjust
+    ],
+    ids=hex,
+)
+def test_other_field_formats_are_refused_and_named(ffw):
+    with pytest.raises(ClientError, match=f"field format 0x{ffw:04X}"):
+        _screen(WTD + _sba(3, 1) + _field(4, ffw=ffw))
 
 
 def test_invalid_gds_length_is_rejected():

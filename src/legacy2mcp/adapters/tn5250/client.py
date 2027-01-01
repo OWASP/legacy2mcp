@@ -17,6 +17,8 @@ class ClientErrorReason(str, Enum):
     UNSUPPORTED_FIELD_CONTROL_WORD = "the host sent an unsupported 5250 field-control word"
     KEYBOARD_LOCKED = "the host keyboard is locked"
     FIELD_UNAVAILABLE = "the requested input field is unavailable"
+    FIELD_PROTECTED = "the input field is protected"
+    NOT_NUMERIC = "the value contains a character a numeric-only field does not accept"
     VALUE_TOO_LONG = "the value does not fit in the input field"
     CHARACTER_UNAVAILABLE = "the value contains a character the code page cannot encode"
     TIMED_OUT = "timed out"
