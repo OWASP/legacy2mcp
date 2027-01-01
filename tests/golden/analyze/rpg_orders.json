@@ -1,0 +1,1207 @@
+{
+  "schema_version": "1",
+  "project": "rpg_orders",
+  "summary": {
+    "files": 4,
+    "lines": 64,
+    "languages": {
+      "rpg": {
+        "files": 4,
+        "lines": 64
+      }
+    },
+    "frameworks": [
+      "ibmi_cl",
+      "ibmi_rpg",
+      "ibmi_scheduler"
+    ],
+    "entry_points": 6,
+    "functions": 7,
+    "side_effects": {
+      "db": 7,
+      "http_out": 1,
+      "process": 2
+    },
+    "flows": 6,
+    "risk": {
+      "read_only": 1,
+      "low_risk_write": 4,
+      "high_risk": 1
+    }
+  },
+  "scan": {
+    "included_files": 4,
+    "excluded": {},
+    "ignore_files": [],
+    "exclude_patterns": [],
+    "notes": []
+  },
+  "modules": [
+    {
+      "path": "nightly.clle",
+      "language": "rpg",
+      "name": "nightly",
+      "lines": 5,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "nightly",
+          "line": 1,
+          "end_line": 5,
+          "params": [
+            {
+              "name": "MODE",
+              "type": null,
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [
+            "NIGHTLY",
+            "ORDPROC"
+          ],
+          "side_effects": [
+            {
+              "kind": "process",
+              "op": "write",
+              "call": "CALL PGM(ORDPROC)",
+              "line": 3,
+              "detail": "ORDPROC",
+              "verb": "call"
+            },
+            {
+              "kind": "process",
+              "op": "write",
+              "call": "CALL PGM(NIGHTLY)",
+              "line": 4,
+              "detail": "NIGHTLY",
+              "verb": "call"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "ORDPROC": 3,
+            "NIGHTLY": 4
+          },
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "orders_dsp.rpg",
+      "language": "rpg",
+      "name": "orders_dsp",
+      "lines": 9,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "orders_dsp",
+          "line": 1,
+          "end_line": 9,
+          "params": [],
+          "decorators": [],
+          "calls": [
+            "SAVEORD"
+          ],
+          "side_effects": [],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "SAVEORD": 4
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "SAVEORD",
+          "line": 6,
+          "end_line": 9,
+          "params": [],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "CHAIN ORDKEY",
+              "line": 7,
+              "detail": "ORDKEY",
+              "verb": "chain"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "WRITE ORDREC",
+              "line": 8,
+              "detail": "ORDREC",
+              "verb": "write"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "orders_inq.rpgle",
+      "language": "rpg",
+      "name": "orders_inq",
+      "lines": 13,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "get_order",
+          "line": 6,
+          "end_line": 13,
+          "params": [
+            {
+              "name": "order_id",
+              "type": "char(10)",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "export"
+          ],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "CHAIN ORDERS",
+              "line": 11,
+              "detail": "ORDERS",
+              "verb": "chain"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    },
+    {
+      "path": "orders_srv.sqlrpgle",
+      "language": "rpg",
+      "name": "orders_srv",
+      "lines": 37,
+      "imports": {},
+      "exports": {},
+      "functions": [
+        {
+          "qualname": "create_order",
+          "line": 6,
+          "end_line": 16,
+          "params": [
+            {
+              "name": "order_id",
+              "type": "char(10)",
+              "required": true,
+              "location": null
+            },
+            {
+              "name": "amount",
+              "type": "packed(9",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "export"
+          ],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "WRITE ORDREC",
+              "line": 12,
+              "detail": "ORDREC",
+              "verb": "write"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "EXEC SQL INSERT",
+              "line": 13,
+              "detail": "order_audit",
+              "verb": "insert"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        },
+        {
+          "qualname": "cancel_order",
+          "line": 18,
+          "end_line": 26,
+          "params": [
+            {
+              "name": "order_id",
+              "type": "char(10)",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [
+            "export"
+          ],
+          "calls": [
+            "notify_webhook"
+          ],
+          "side_effects": [
+            {
+              "kind": "db",
+              "op": "read",
+              "call": "CHAIN ORDERS",
+              "line": 23,
+              "detail": "ORDERS",
+              "verb": "chain"
+            },
+            {
+              "kind": "db",
+              "op": "write",
+              "call": "DELETE ORDREC",
+              "line": 24,
+              "detail": "ORDREC",
+              "verb": "delete"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {
+            "notify_webhook": 25
+          },
+          "method_branches": []
+        },
+        {
+          "qualname": "notify_webhook",
+          "line": 28,
+          "end_line": 37,
+          "params": [
+            {
+              "name": "order_id",
+              "type": "char(10)",
+              "required": true,
+              "location": null
+            }
+          ],
+          "decorators": [],
+          "calls": [],
+          "side_effects": [
+            {
+              "kind": "http_out",
+              "op": "write",
+              "call": "QSYS2.HTTP_POST",
+              "line": 33,
+              "detail": "https://hooks.example.com/orders",
+              "verb": "http_post"
+            }
+          ],
+          "docstring": "",
+          "is_async": false,
+          "http_methods": [],
+          "call_sites": {},
+          "method_branches": []
+        }
+      ],
+      "classes": [],
+      "parse_error": null
+    }
+  ],
+  "entry_points": [
+    {
+      "kind": "cli_command",
+      "framework": "ibmi_cl",
+      "handler": "nightly.clle::nightly",
+      "file": "nightly.clle",
+      "line": 1,
+      "name": "nightly",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "MODE",
+          "type": null,
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "cli_command",
+      "framework": "ibmi_dspf",
+      "handler": "orders_dsp.rpg::orders_dsp",
+      "file": "orders_dsp.rpg",
+      "line": 1,
+      "name": "orders_dsp",
+      "method": null,
+      "path": null,
+      "params": [],
+      "middleware": []
+    },
+    {
+      "kind": "scheduled_job",
+      "framework": "ibmi_scheduler",
+      "handler": "nightly.clle::nightly",
+      "file": "nightly.clle",
+      "line": 4,
+      "name": "nightly_job",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "MODE",
+          "type": null,
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "stored_procedure",
+      "framework": "ibmi_rpg",
+      "handler": "orders_srv.sqlrpgle::cancel_order",
+      "file": "orders_srv.sqlrpgle",
+      "line": 18,
+      "name": "cancel_order",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "order_id",
+          "type": "char(10)",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "stored_procedure",
+      "framework": "ibmi_rpg",
+      "handler": "orders_srv.sqlrpgle::create_order",
+      "file": "orders_srv.sqlrpgle",
+      "line": 6,
+      "name": "create_order",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "order_id",
+          "type": "char(10)",
+          "required": true,
+          "location": null
+        },
+        {
+          "name": "amount",
+          "type": "packed(9",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    },
+    {
+      "kind": "stored_procedure",
+      "framework": "ibmi_rpg",
+      "handler": "orders_inq.rpgle::get_order",
+      "file": "orders_inq.rpgle",
+      "line": 6,
+      "name": "get_order",
+      "method": null,
+      "path": null,
+      "params": [
+        {
+          "name": "order_id",
+          "type": "char(10)",
+          "required": true,
+          "location": null
+        }
+      ],
+      "middleware": []
+    }
+  ],
+  "graph": {
+    "call_edges": [
+      {
+        "source": "orders_dsp.rpg::orders_dsp",
+        "target": "orders_dsp.rpg::SAVEORD",
+        "kind": "call",
+        "line": 4
+      },
+      {
+        "source": "orders_srv.sqlrpgle::cancel_order",
+        "target": "orders_srv.sqlrpgle::notify_webhook",
+        "kind": "call",
+        "line": 25
+      }
+    ],
+    "module_edges": [],
+    "resources": [
+      {
+        "id": "db:ORDERS",
+        "kind": "db",
+        "label": "ORDERS"
+      },
+      {
+        "id": "db:ORDKEY",
+        "kind": "db",
+        "label": "ORDKEY"
+      },
+      {
+        "id": "db:ORDREC",
+        "kind": "db",
+        "label": "ORDREC"
+      },
+      {
+        "id": "db:order_audit",
+        "kind": "db",
+        "label": "order_audit"
+      },
+      {
+        "id": "http:hooks.example.com",
+        "kind": "http_out",
+        "label": "hooks.example.com"
+      },
+      {
+        "id": "process:NIGHTLY",
+        "kind": "process",
+        "label": "NIGHTLY"
+      },
+      {
+        "id": "process:ORDPROC",
+        "kind": "process",
+        "label": "ORDPROC"
+      }
+    ],
+    "data_edges": [
+      {
+        "function": "nightly.clle::nightly",
+        "resource": "process:NIGHTLY",
+        "op": "write"
+      },
+      {
+        "function": "nightly.clle::nightly",
+        "resource": "process:ORDPROC",
+        "op": "write"
+      },
+      {
+        "function": "orders_dsp.rpg::SAVEORD",
+        "resource": "db:ORDKEY",
+        "op": "read"
+      },
+      {
+        "function": "orders_dsp.rpg::SAVEORD",
+        "resource": "db:ORDREC",
+        "op": "write"
+      },
+      {
+        "function": "orders_inq.rpgle::get_order",
+        "resource": "db:ORDERS",
+        "op": "read"
+      },
+      {
+        "function": "orders_srv.sqlrpgle::cancel_order",
+        "resource": "db:ORDERS",
+        "op": "read"
+      },
+      {
+        "function": "orders_srv.sqlrpgle::cancel_order",
+        "resource": "db:ORDREC",
+        "op": "write"
+      },
+      {
+        "function": "orders_srv.sqlrpgle::create_order",
+        "resource": "db:ORDREC",
+        "op": "write"
+      },
+      {
+        "function": "orders_srv.sqlrpgle::create_order",
+        "resource": "db:order_audit",
+        "op": "write"
+      },
+      {
+        "function": "orders_srv.sqlrpgle::notify_webhook",
+        "resource": "http:hooks.example.com",
+        "op": "write"
+      }
+    ],
+    "stats": {
+      "internal_calls": 2,
+      "unresolved_calls": 2,
+      "external_packages": []
+    }
+  },
+  "flows": [
+    {
+      "id": "nightly",
+      "name": "nightly",
+      "entry_kind": "cli_command",
+      "entry_name": "nightly",
+      "handler": "nightly.clle::nightly",
+      "framework": "ibmi_cl",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "nightly.clle::nightly",
+          "line": 1,
+          "label": "nightly -> nightly",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "nightly.clle::nightly",
+          "line": 3,
+          "label": "runs ORDPROC",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process:ORDPROC",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "nightly.clle::nightly",
+          "line": 4,
+          "label": "runs NIGHTLY",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process:NIGHTLY",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "nightly.clle::nightly"
+      ],
+      "resources": [
+        {
+          "resource": "process:NIGHTLY",
+          "op": "write"
+        },
+        {
+          "resource": "process:ORDPROC",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "runs a program outside the analyzed code; verify its effects",
+          "where": "nightly.clle:3"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "orders-dsp",
+      "name": "orders_dsp",
+      "entry_kind": "cli_command",
+      "entry_name": "orders_dsp",
+      "handler": "orders_dsp.rpg::orders_dsp",
+      "framework": "ibmi_dspf",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "orders_dsp.rpg::orders_dsp",
+          "line": 1,
+          "label": "orders_dsp -> orders_dsp",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 1,
+          "kind": "call",
+          "function": "orders_dsp.rpg::SAVEORD",
+          "line": 4,
+          "label": "calls SAVEORD",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 1,
+          "kind": "effect",
+          "function": "orders_dsp.rpg::SAVEORD",
+          "line": 7,
+          "label": "reads ORDKEY",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:ORDKEY",
+          "risk": "read_only"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "effect",
+          "function": "orders_dsp.rpg::SAVEORD",
+          "line": 8,
+          "label": "writes ORDREC",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:ORDREC",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "orders_dsp.rpg::SAVEORD",
+        "orders_dsp.rpg::orders_dsp"
+      ],
+      "resources": [
+        {
+          "resource": "db:ORDKEY",
+          "op": "read"
+        },
+        {
+          "resource": "db:ORDREC",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes ORDREC",
+          "where": "orders_dsp.rpg:8"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "nightly-job",
+      "name": "nightly_job",
+      "entry_kind": "scheduled_job",
+      "entry_name": "nightly_job",
+      "handler": "nightly.clle::nightly",
+      "framework": "ibmi_scheduler",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "nightly.clle::nightly",
+          "line": 1,
+          "label": "nightly_job -> nightly",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "nightly.clle::nightly",
+          "line": 3,
+          "label": "runs ORDPROC",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process:ORDPROC",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "nightly.clle::nightly",
+          "line": 4,
+          "label": "runs NIGHTLY",
+          "effect_kind": "process",
+          "op": "write",
+          "resource": "process:NIGHTLY",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "nightly.clle::nightly"
+      ],
+      "resources": [
+        {
+          "resource": "process:NIGHTLY",
+          "op": "write"
+        },
+        {
+          "resource": "process:ORDPROC",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "runs a program outside the analyzed code; verify its effects",
+          "where": "nightly.clle:3"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "cancel-order",
+      "name": "cancel_order",
+      "entry_kind": "stored_procedure",
+      "entry_name": "cancel_order",
+      "handler": "orders_srv.sqlrpgle::cancel_order",
+      "framework": "ibmi_rpg",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "orders_srv.sqlrpgle::cancel_order",
+          "line": 18,
+          "label": "cancel_order -> cancel_order",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "orders_srv.sqlrpgle::cancel_order",
+          "line": 23,
+          "label": "reads ORDERS",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:ORDERS",
+          "risk": "read_only"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "orders_srv.sqlrpgle::cancel_order",
+          "line": 24,
+          "label": "writes ORDREC",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:ORDREC",
+          "risk": "high_risk"
+        },
+        {
+          "order": 4,
+          "depth": 1,
+          "kind": "call",
+          "function": "orders_srv.sqlrpgle::notify_webhook",
+          "line": 25,
+          "label": "calls notify_webhook",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 5,
+          "depth": 1,
+          "kind": "effect",
+          "function": "orders_srv.sqlrpgle::notify_webhook",
+          "line": 33,
+          "label": "sends to hooks.example.com",
+          "effect_kind": "http_out",
+          "op": "write",
+          "resource": "http:hooks.example.com",
+          "risk": "high_risk"
+        }
+      ],
+      "functions": [
+        "orders_srv.sqlrpgle::cancel_order",
+        "orders_srv.sqlrpgle::notify_webhook"
+      ],
+      "resources": [
+        {
+          "resource": "db:ORDERS",
+          "op": "read"
+        },
+        {
+          "resource": "db:ORDREC",
+          "op": "write"
+        },
+        {
+          "resource": "http:hooks.example.com",
+          "op": "write"
+        }
+      ],
+      "risk": "high_risk",
+      "reasons": [
+        {
+          "level": "high_risk",
+          "text": "deletes ORDREC records",
+          "where": "orders_srv.sqlrpgle:24"
+        },
+        {
+          "level": "high_risk",
+          "text": "sends data to an external service (hooks.example.com)",
+          "where": "orders_srv.sqlrpgle:33"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "create-order",
+      "name": "create_order",
+      "entry_kind": "stored_procedure",
+      "entry_name": "create_order",
+      "handler": "orders_srv.sqlrpgle::create_order",
+      "framework": "ibmi_rpg",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "orders_srv.sqlrpgle::create_order",
+          "line": 6,
+          "label": "create_order -> create_order",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "orders_srv.sqlrpgle::create_order",
+          "line": 12,
+          "label": "writes ORDREC",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:ORDREC",
+          "risk": "low_risk_write"
+        },
+        {
+          "order": 3,
+          "depth": 0,
+          "kind": "effect",
+          "function": "orders_srv.sqlrpgle::create_order",
+          "line": 13,
+          "label": "writes order_audit",
+          "effect_kind": "db",
+          "op": "write",
+          "resource": "db:order_audit",
+          "risk": "low_risk_write"
+        }
+      ],
+      "functions": [
+        "orders_srv.sqlrpgle::create_order"
+      ],
+      "resources": [
+        {
+          "resource": "db:ORDREC",
+          "op": "write"
+        },
+        {
+          "resource": "db:order_audit",
+          "op": "write"
+        }
+      ],
+      "risk": "low_risk_write",
+      "reasons": [
+        {
+          "level": "low_risk_write",
+          "text": "writes ORDREC",
+          "where": "orders_srv.sqlrpgle:12"
+        },
+        {
+          "level": "low_risk_write",
+          "text": "writes order_audit",
+          "where": "orders_srv.sqlrpgle:13"
+        }
+      ],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    },
+    {
+      "id": "get-order",
+      "name": "get_order",
+      "entry_kind": "stored_procedure",
+      "entry_name": "get_order",
+      "handler": "orders_inq.rpgle::get_order",
+      "framework": "ibmi_rpg",
+      "method": null,
+      "path": null,
+      "description": "",
+      "steps": [
+        {
+          "order": 1,
+          "depth": 0,
+          "kind": "enter",
+          "function": "orders_inq.rpgle::get_order",
+          "line": 6,
+          "label": "get_order -> get_order",
+          "effect_kind": null,
+          "op": null,
+          "resource": null,
+          "risk": "read_only"
+        },
+        {
+          "order": 2,
+          "depth": 0,
+          "kind": "effect",
+          "function": "orders_inq.rpgle::get_order",
+          "line": 11,
+          "label": "reads ORDERS",
+          "effect_kind": "db",
+          "op": "read",
+          "resource": "db:ORDERS",
+          "risk": "read_only"
+        }
+      ],
+      "functions": [
+        "orders_inq.rpgle::get_order"
+      ],
+      "resources": [
+        {
+          "resource": "db:ORDERS",
+          "op": "read"
+        }
+      ],
+      "risk": "read_only",
+      "reasons": [],
+      "authenticated": null,
+      "middleware": [],
+      "truncated": false
+    }
+  ],
+  "tools": [
+    {
+      "name": "cancel_order",
+      "flow_id": "cancel-order",
+      "description": "Stored procedure cancel_order.",
+      "risk": "high_risk",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order_id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "create_order",
+      "flow_id": "create-order",
+      "description": "Stored procedure create_order.",
+      "risk": "low_risk_write",
+      "safe": false,
+      "include": false,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "description": "TODO: check type packed(9"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order_id",
+          "amount"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    },
+    {
+      "name": "get_order",
+      "flow_id": "get-order",
+      "description": "Stored procedure get_order.",
+      "risk": "read_only",
+      "safe": true,
+      "include": true,
+      "exposable": true,
+      "method": null,
+      "path": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "order_id"
+        ]
+      },
+      "notes": [],
+      "source": "rules"
+    }
+  ],
+  "orchestration": {
+    "coordinator": {
+      "id": "coordinator",
+      "name": "Coordinator",
+      "role": "coordinator",
+      "description": "Understands the user's goal, routes it to the right specialist, and gathers approvals before any write. It holds no tools itself, so every data change goes through an approval point.",
+      "domain": "",
+      "flows": [],
+      "tool_flows": [],
+      "risk": "read_only"
+    },
+    "agents": [
+      {
+        "id": "operations-agent",
+        "name": "Operations agent",
+        "role": "operations",
+        "description": "Knows the 6 background flow(s) (scheduled jobs, queue consumers, CLI commands) so other agents can explain delayed effects. It has no tools; these flows aren't exposed directly.",
+        "domain": "operations",
+        "flows": [
+          "cancel-order",
+          "create-order",
+          "get-order",
+          "nightly",
+          "nightly-job",
+          "orders-dsp"
+        ],
+        "tool_flows": [],
+        "risk": "high_risk"
+      }
+    ],
+    "approvals": [],
+    "notes": ""
+  },
+  "multimodal": [],
+  "roadmap": {
+    "phases": [
+      {
+        "id": "phase-1",
+        "name": "Phase 1: Read-only tools",
+        "summary": "Expose 1 read-only tool(s) through `legacy2mcp generate`. Agents can look things up but change nothing; every call is schema-validated and audit-logged.",
+        "effort": "S",
+        "effort_days": 2,
+        "risk": "read_only",
+        "tool_flows": [
+          "get-order"
+        ],
+        "prerequisites": [
+          "Review each tool's description and input schema in the report",
+          "Point the generated config at a staging base URL"
+        ],
+        "exit_criteria": [
+          "Agents answer real questions using only these tools",
+          "Audit log reviewed for a week with no surprises"
+        ]
+      },
+      {
+        "id": "phase-2",
+        "name": "Phase 2: Low-risk writes with approval",
+        "summary": "Add 1 low-risk write tool(s) with `allow_write_operations: true`, each behind a policy approval and rate limits.",
+        "effort": "S",
+        "effort_days": 3,
+        "risk": "low_risk_write",
+        "tool_flows": [
+          "create-order"
+        ],
+        "prerequisites": [
+          "Decide the approval policy (who approves, which writes are auto-approved)"
+        ],
+        "exit_criteria": [
+          "Every write is attributable to an approver in the audit log",
+          "Rollback path tested for each write tool"
+        ]
+      },
+      {
+        "id": "phase-3",
+        "name": "Phase 3: Agent orchestration",
+        "summary": "Run a coordinator with 0 specialist agent(s); add 1 high-risk tool(s) (deletes ORDREC records; sends data to an external service) behind human approval on every call.",
+        "effort": "M",
+        "effort_days": 6,
+        "risk": "high_risk",
+        "tool_flows": [
+          "cancel-order"
+        ],
+        "prerequisites": [
+          "Human-approval UI or chat step wired to the coordinator",
+          "Spending/deletion limits agreed with the business owner",
+          "Incident runbook for a bad agent action"
+        ],
+        "exit_criteria": [
+          "High-risk calls happen only after a recorded human approval",
+          "End-to-end flows succeed on staging data"
+        ]
+      }
+    ]
+  }
+}

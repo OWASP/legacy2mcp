@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.18.0] - 2027-01-01
 
 ### Added
+- **IBM i RPG / RPGLE / SQLRPGLE and CL analyzer (`rpg`)** (#77).
+  Scans `.rpgle`, `.sqlrpgle`, `.rpg` and `.clle` files offline without
+  compiling or running code: detects exported `dcl-proc` procedures, `EXFMT`
+  display-file screens, CL `PGM` commands (`cli_command`) and
+  `ADDJOBSCDE`/`SBMJOB` (`scheduled_job`), native DB2 for i file ops, free-
+  and fixed-format `EXEC SQL`, `QSYS2.HTTP_*`, IFS writes, and static/dynamic
+  `CALL` targets.
 - **Documents adapter (`type: documents`)** (#520). A folder of Word
   (`.docx`), Markdown (`.md`) and text (`.txt`) files, or one file, becomes
   read-only list/read/search tools. Word headings, tables and lists are kept

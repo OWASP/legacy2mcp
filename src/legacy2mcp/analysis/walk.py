@@ -82,6 +82,10 @@ LANGUAGE_BY_EXT = {
     ".p": "abl",
     ".w": "abl",
     ".i": "abl",
+    ".rpgle": "rpg",
+    ".sqlrpgle": "rpg",
+    ".rpg": "rpg",
+    ".clle": "rpg",
 }
 
 # Files with no extension that are still source: Play's route table lives at
