@@ -85,7 +85,7 @@ def test_only_allowed_files(tmp_path):
 
 def test_limits_say_cut(tmp_path):
     write(tmp_path / "a.ipynb", [{"cell_type": "code", "source": "x" * 100}] * 3)
-    read = call(adapter(tmp_path, max_bytes_per_call=50), "read", path="a.ipynb")
+    read = call(adapter(tmp_path, max_bytes_per_call=200), "read", path="a.ipynb")
     assert read["cut"] and len(read["cells"][0]["source"]) == 50
     found = call(adapter(tmp_path, max_search_results=1), "search", query="x")
     assert found["cut"] and len(found["results"]) == 1

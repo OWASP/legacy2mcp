@@ -81,7 +81,7 @@ class NotebookAdapter(BaseAdapter):
                 continue
             for line in self._text(cell.get("source")).splitlines():
                 if line.startswith("#"):
-                    return line.lstrip("#").strip()[:200]
+                    return self._clean(line.lstrip("#").strip())[:200]
         return None
 
     @staticmethod
@@ -104,11 +104,12 @@ class NotebookAdapter(BaseAdapter):
                 meta = meta if isinstance(meta, dict) else {}
                 kernel = meta.get("kernelspec")
                 kernel = kernel if isinstance(kernel, dict) else {}
+                language = kernel.get("language") or self._language_info(meta)
                 entry = {
                     "notebook": name,
                     "title": self._title(cells),
                     "cells": len(cells),
-                    "language": kernel.get("language") or self._language_info(meta),
+                    "language": self._clean(language) if isinstance(language, str) else None,
                 }
             except AdapterError as exc:
                 # One bad file must not break the list.
@@ -158,6 +159,23 @@ class NotebookAdapter(BaseAdapter):
             return text, False
         return raw[: max(room, 0)].decode(errors="ignore"), True
 
+    @staticmethod
+    def _shrink(entry: dict[str, Any], room: int) -> dict[str, Any]:
+        """Trim one cell until its JSON fits."""
+        while len(json.dumps(entry).encode()) > room:
+            outs = entry["outputs"]
+            if len(outs) > 1:
+                del outs[len(outs) // 2 :]
+            elif outs and outs[0]:
+                outs[0] = outs[0][: len(outs[0]) // 2]
+            elif outs:
+                outs.clear()
+            elif entry["source"]:
+                entry["source"] = entry["source"][: len(entry["source"]) // 2]
+            else:
+                break
+        return entry
+
     def read_cells(self, path: str, from_cell: int = 1, to_cell: int | None = None) -> dict[str, Any]:
         cells = self._load(self._resolve(path))["cells"]
         if not cells and from_cell == 1:
@@ -165,26 +183,29 @@ class NotebookAdapter(BaseAdapter):
         end = len(cells) if to_cell is None else min(to_cell, len(cells))
         if from_cell < 1 or from_cell > end:
             raise AdapterError("Cell range is out of bounds.")
-        room = self.settings.max_bytes_per_call
+        wrapper = {"notebook": path, "cells": [], "cut": False}
+        room = self.settings.max_bytes_per_call - len(json.dumps(wrapper).encode())
         result: list[dict[str, Any]] = []
         cut = False
         for number in range(from_cell, end + 1):
             cell = cells[number - 1]
-            source, cut = self._cut(self._clean(self._text(cell.get("source"))), room)
-            room -= len(source.encode(errors="replace"))
             outputs: list[str] = []
             if self.settings.include_outputs:
-                for text in self._outputs(cell):
-                    text, output_cut = self._cut(text, room)
-                    room -= len(text.encode(errors="replace"))
-                    cut = cut or output_cut
-                    if text:
-                        outputs.append(text)
-            result.append(
-                {"cell": number, "type": cell.get("cell_type"), "source": source, "outputs": outputs}
-            )
-            if cut:
+                outputs = [t for t in self._outputs(cell) if t]
+            entry = {
+                "cell": number,
+                "type": cell.get("cell_type"),
+                "source": self._clean(self._text(cell.get("source"))),
+                "outputs": outputs,
+            }
+            size = len(json.dumps(entry).encode()) + 2  # comma and space
+            if size > room:
+                cut = True
+                if not result:  # first cell alone is too big
+                    result.append(self._shrink(entry, room))
                 break
+            room -= size
+            result.append(entry)
         return {"notebook": path, "cells": result, "cut": cut}
 
     def search(self, query: str) -> dict[str, Any]:
@@ -194,11 +215,19 @@ class NotebookAdapter(BaseAdapter):
         results: list[dict[str, Any]] = []
         skipped: list[dict[str, str]] = []
         cut = False
+        empty = {"results": [], "cut": False, "skipped": []}
+        room = self.settings.max_bytes_per_call - len(json.dumps(empty).encode())
         for name, path in self._notebooks().items():
             try:
                 cells = self._load(path)["cells"]
             except AdapterError as exc:
-                skipped.append({"notebook": name, "reason": str(exc)})
+                bad = {"notebook": name, "reason": str(exc)}
+                size = len(json.dumps(bad).encode()) + 2
+                if size > room:
+                    cut = True
+                    break
+                room -= size
+                skipped.append(bad)
                 continue
             for number, cell in enumerate(cells, 1):
                 texts = [self._clean(self._text(cell.get("source")))]
@@ -208,14 +237,14 @@ class NotebookAdapter(BaseAdapter):
                     match = pattern.search(text)
                     if match is None:
                         continue
-                    if len(results) >= self.settings.max_search_results:
+                    start = max(0, match.start() - 40)
+                    found = {"notebook": name, "cell": number, "snippet": text[start : match.start() + 80]}
+                    size = len(json.dumps(found).encode()) + 2
+                    if len(results) >= self.settings.max_search_results or size > room:
                         cut = True
                         break
-                    start = max(0, match.start() - 40)
-                    snippet, _ = self._cut(
-                        text[start : match.start() + 80], self.settings.max_bytes_per_call
-                    )
-                    results.append({"notebook": name, "cell": number, "snippet": snippet})
+                    room -= size
+                    results.append(found)
                     break  # one result per cell
                 if cut:
                     break
