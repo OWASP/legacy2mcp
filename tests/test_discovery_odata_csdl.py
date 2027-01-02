@@ -126,8 +126,45 @@ def test_parse_odata_v4_metadata_resolves_alias_and_skips_actions():
     assert fn.binding_type == "Cat.Product"
     assert [p.name for p in fn.parameters] == ["Quantity"]
 
-    assert "Contoso.Catalog.Discontinue" in meta.skipped_actions
-    assert "PurgeCatalog" in meta.skipped_actions
+    assert meta.skipped_actions == ("Contoso.Catalog.Discontinue",)
+
+
+def test_v4_unbound_functions_require_function_import_and_dedup_actions():
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+    <edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+      <edmx:DataServices>
+        <Schema Namespace="Contoso.Catalog" Alias="Cat" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+          <Function Name="UnexposedHelper">
+            <Parameter Name="Code" Type="Edm.String" />
+            <ReturnType Type="Edm.String" />
+          </Function>
+          <Function Name="GetTopDiscount">
+            <Parameter Name="Region" Type="Edm.String" Nullable="false" />
+            <ReturnType Type="Edm.Decimal" />
+          </Function>
+          <Action Name="ResetCatalog" />
+          <EntityContainer Name="Default">
+            <FunctionImport Name="TopDiscount" Function="Cat.GetTopDiscount" />
+            <FunctionImport Name="BrokenImport" Function="Cat.DoesNotExist" />
+            <ActionImport Name="Reset" Action="Cat.ResetCatalog" />
+            <ActionImport Name="OrphanActionImport" Action="Cat.ExternalAction" />
+          </EntityContainer>
+        </Schema>
+      </edmx:DataServices>
+    </edmx:Edmx>
+    """
+    meta = parse_metadata(xml)
+    assert [fn.name for fn in meta.functions] == ["TopDiscount"]
+    fn = meta.functions[0]
+    assert fn.is_bound is False
+    assert fn.binding_type is None
+    assert [p.name for p in fn.parameters] == ["Region"]
+    assert fn.return_type == "Edm.Decimal"
+    assert any("BrokenImport" in note and "unresolved" in note for note in meta.notes)
+    assert meta.skipped_actions == (
+        "Contoso.Catalog.ResetCatalog",
+        "Contoso.Catalog.ExternalAction",
+    )
 
 
 def test_unresolved_entity_type_and_missing_keys_add_notes():

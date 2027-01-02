@@ -230,6 +230,35 @@ def _v2_http_method(elem: Any) -> str:
     return ""
 
 
+def _parse_v4_function(elem: Any, fn_name: str) -> ODataFunction:
+    is_bound = _parse_bool(elem.attrib.get("IsBound"), default=False)
+    params = _parse_parameters(elem)
+    binding_type: str | None = None
+    if is_bound and params:
+        binding_type = params[0].edm_type
+        params = params[1:]
+    return_type: str | None = None
+    for grand in elem:
+        if _local_name(grand.tag) == "ReturnType":
+            return_type = grand.attrib.get("Type")
+            break
+    fn_notes = [
+        f"Parameter '{param.name}' has unsupported EDM type '{param.edm_type}'."
+        for param in params
+        if param.needs_review
+    ]
+    return ODataFunction(
+        name=fn_name,
+        http_method="GET",
+        is_bound=is_bound,
+        binding_type=binding_type,
+        parameters=tuple(params),
+        return_type=return_type,
+        needs_review=True,
+        notes=tuple(fn_notes),
+    )
+
+
 def parse_metadata(raw: str | bytes, source_label: str = "<odata $metadata>") -> ODataMetadata:
     """Parse an OData v2 or v4 CSDL/EDMX ``$metadata`` document safely."""
     raw_bytes = raw.encode("utf-8") if isinstance(raw, str) else raw
@@ -269,6 +298,7 @@ def parse_metadata(raw: str | bytes, source_label: str = "<odata $metadata>") ->
         )
 
     entity_types: dict[str, ODataEntityType] = {}
+    unbound_v4_functions: dict[str, ODataFunction] = {}
     alias_map: dict[str, str] = {}
     for schema in schemas:
         namespace = schema.attrib.get("Namespace", "")
@@ -276,23 +306,39 @@ def parse_metadata(raw: str | bytes, source_label: str = "<odata $metadata>") ->
         if alias and namespace:
             alias_map[alias] = namespace
         for child in schema:
-            if _local_name(child.tag) == "EntityType":
+            local = _local_name(child.tag)
+            if local == "EntityType":
                 entity_type = _parse_entity_type(child, namespace)
                 entity_types[entity_type.full_name] = entity_type
+            elif local == "Function" and version == "4.0":
+                fn_name = child.attrib.get("Name", "")
+                parsed_fn = _parse_v4_function(child, fn_name)
+                if not parsed_fn.is_bound:
+                    qualified_fn = f"{namespace}.{fn_name}" if namespace else fn_name
+                    unbound_v4_functions[qualified_fn] = parsed_fn
+
+    def resolve_qualified(name: str) -> str:
+        if "." in name:
+            prefix, rest = name.split(".", 1)
+            if prefix in alias_map:
+                return f"{alias_map[prefix]}.{rest}"
+        return name
 
     def resolve_type(name: str) -> ODataEntityType | None:
         if name in entity_types:
             return entity_types[name]
-        if "." in name:
-            prefix, rest = name.split(".", 1)
-            if prefix in alias_map:
-                return entity_types.get(f"{alias_map[prefix]}.{rest}")
-        return None
+        return entity_types.get(resolve_qualified(name))
 
     entity_sets: list[ODataEntitySet] = []
     functions: list[ODataFunction] = []
     skipped_actions: list[str] = []
+    skipped_set: set[str] = set()
     notes: list[str] = []
+
+    def record_skipped(name: str) -> None:
+        if name not in skipped_set:
+            skipped_set.add(name)
+            skipped_actions.append(name)
 
     for schema in schemas:
         namespace = schema.attrib.get("Namespace", "")
@@ -301,39 +347,13 @@ def parse_metadata(raw: str | bytes, source_label: str = "<odata $metadata>") ->
             if local == "Action":
                 action_name = child.attrib.get("Name", "")
                 qualified = f"{namespace}.{action_name}" if namespace else action_name
-                skipped_actions.append(qualified)
+                record_skipped(qualified)
                 notes.append(f"Skipped OData action '{qualified}' (write operations are hidden).")
             elif local == "Function" and version == "4.0":
-                fn_name = child.attrib.get("Name", "")
-                is_bound = _parse_bool(child.attrib.get("IsBound"), default=False)
-                params = _parse_parameters(child)
-                binding_type: str | None = None
-                if is_bound and params:
-                    binding_type = params[0].edm_type
-                    params = params[1:]
-                return_type: str | None = None
-                for grand in child:
-                    if _local_name(grand.tag) == "ReturnType":
-                        return_type = grand.attrib.get("Type")
-                        break
-                fn_notes: list[str] = []
-                for param in params:
-                    if param.needs_review:
-                        fn_notes.append(
-                            f"Parameter '{param.name}' has unsupported EDM type '{param.edm_type}'."
-                        )
-                functions.append(
-                    ODataFunction(
-                        name=fn_name,
-                        http_method="GET",
-                        is_bound=is_bound,
-                        binding_type=binding_type,
-                        parameters=tuple(params),
-                        return_type=return_type,
-                        needs_review=True,
-                        notes=tuple(fn_notes),
-                    )
-                )
+                if _parse_bool(child.attrib.get("IsBound"), default=False):
+                    # Bound v4 functions hang off an entity set path; unbound
+                    # functions are exposed only via a FunctionImport below.
+                    functions.append(_parse_v4_function(child, child.attrib.get("Name", "")))
             elif local == "EntityContainer":
                 for entry in child:
                     entry_local = _local_name(entry.tag)
@@ -361,16 +381,39 @@ def parse_metadata(raw: str | bytes, source_label: str = "<odata $metadata>") ->
                         notes.extend(es_notes)
                     elif entry_local == "ActionImport":
                         ai_name = entry.attrib.get("Name", "")
-                        if ai_name not in skipped_actions:
-                            skipped_actions.append(ai_name)
+                        action_ref = entry.attrib.get("Action", "")
+                        target = resolve_qualified(action_ref) if action_ref else ai_name
+                        record_skipped(target)
                         notes.append(
                             f"Skipped OData ActionImport '{ai_name}' (write operations are hidden)."
+                        )
+                    elif entry_local == "FunctionImport" and version == "4.0":
+                        fi_name = entry.attrib.get("Name", "")
+                        fn_ref = entry.attrib.get("Function", "")
+                        resolved_fn = unbound_v4_functions.get(resolve_qualified(fn_ref))
+                        if resolved_fn is None:
+                            notes.append(
+                                f"Skipped OData v4 FunctionImport '{fi_name}' "
+                                f"(references unresolved unbound Function '{fn_ref}')."
+                            )
+                            continue
+                        functions.append(
+                            ODataFunction(
+                                name=fi_name,
+                                http_method="GET",
+                                is_bound=False,
+                                binding_type=None,
+                                parameters=resolved_fn.parameters,
+                                return_type=resolved_fn.return_type,
+                                needs_review=resolved_fn.needs_review,
+                                notes=resolved_fn.notes,
+                            )
                         )
                     elif entry_local == "FunctionImport" and version != "4.0":
                         fi_name = entry.attrib.get("Name", "")
                         method = _v2_http_method(entry)
                         if method != "GET":
-                            skipped_actions.append(fi_name)
+                            record_skipped(fi_name)
                             reason = f"method {method}" if method else "no HttpMethod specified"
                             notes.append(
                                 f"Skipped OData v2 FunctionImport '{fi_name}' ({reason}; only GET is exposed)."
