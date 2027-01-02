@@ -90,6 +90,12 @@ no OpenAPI document at all. See
 produces from a Salesforce WSDL, the session URL and auth handling, and a
 reviewed read-only allowlist.
 
+Siebel CRM inbound web services publish SOAP WSDLs that are specific to the
+configured service and deployment. See
+[Connect a Siebel inbound web service](connecting/siebel.md) for WSDL-based
+initialization, write-operation safety, authentication and session limitations,
+and a live-verification checklist.
+
 Microsoft Dataverse, which stores Dynamics 365 CRM data, describes its Web API in
 OData CSDL rather than OpenAPI. See
 [Connect Microsoft Dynamics 365](connecting/dynamics.md) for converting it, the

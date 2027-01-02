@@ -22,10 +22,31 @@ from __future__ import annotations
 import re
 
 WRITE_VERB_PREFIXES = (
-    "create", "update", "delete", "remove", "cancel", "void", "submit",
-    "approve", "reject", "insert", "modify", "set", "post", "pay",
-    "charge", "issue", "send", "reset", "merge", "upsert", "undelete",
-    "empty", "invalidate", "process", "convert",
+    "create",
+    "update",
+    "delete",
+    "remove",
+    "cancel",
+    "void",
+    "submit",
+    "approve",
+    "reject",
+    "insert",
+    "modify",
+    "set",
+    "post",
+    "pay",
+    "charge",
+    "issue",
+    "send",
+    "reset",
+    "merge",
+    "upsert",
+    "undelete",
+    "empty",
+    "invalidate",
+    "process",
+    "convert",
 )
 
 _NUMERIC_SEGMENT_RE = re.compile(r"^\d+$")
@@ -33,10 +54,21 @@ _UUID_SEGMENT_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
 
+_NAME_TOKEN_BOUNDARY_RE = re.compile(r"[_-]+|(?<=[a-z0-9])(?=[A-Z])")
+_AMBIGUOUS_EMBEDDED_WRITE_VERBS = frozenset({"pay"})
+
 
 def looks_like_write(name: str) -> bool:
     lowered = name.lower()
-    return any(lowered.startswith(v) for v in WRITE_VERB_PREFIXES)
+    if lowered.startswith(WRITE_VERB_PREFIXES):
+        return True
+
+    tokens = re.split(_NAME_TOKEN_BOUNDARY_RE, name)
+    return any(
+        token.lower() in WRITE_VERB_PREFIXES
+        and token.lower() not in _AMBIGUOUS_EMBEDDED_WRITE_VERBS
+        for token in tokens
+    )
 
 
 def _param_name_for_segment(preceding: str | None, used_names: set[str]) -> str:
