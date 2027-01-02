@@ -8,7 +8,7 @@ tool shapes:
     data source.
 
 Safety model:
-  * Read-only in v1: no write tools exist, so `allow_write_operations: true`
+  * Read-only: no write tools exist, so `allow_write_operations: true`
     adds nothing.
   * Two-layer allowlisting: Notion UI sharing plus parent-chain ancestry checks
     in code (search has no root filter). Trashed/archived objects are skipped.
@@ -67,18 +67,24 @@ def _truncate_text(text: str, max_chars: int) -> tuple[str, bool]:
     return text, False
 
 
+def _extract_page_title(props: Any) -> str:
+    if not isinstance(props, dict):
+        return ""
+    for prop in props.values():
+        if not isinstance(prop, dict) or prop.get("type") != "title":
+            continue
+        title = extract_plain_text(prop.get("title"))
+        if title:
+            return title
+    return ""
+
+
 def _extract_item_title(item: dict[str, Any]) -> str:
-    obj_type = item.get("object")
-    if obj_type == "page":
-        props = item.get("properties")
-        if isinstance(props, dict):
-            for prop in props.values():
-                if isinstance(prop, dict) and prop.get("type") == "title":
-                    title = extract_plain_text(prop.get("title"))
-                    if title:
-                        return title
-    title = extract_plain_text(item.get("name")) or extract_plain_text(item.get("title"))
-    return title
+    if item.get("object") == "page":
+        page_title = _extract_page_title(item.get("properties"))
+        if page_title:
+            return page_title
+    return extract_plain_text(item.get("name")) or extract_plain_text(item.get("title"))
 
 
 def _simplify_scalar_or_text(value: Any, max_chars: int) -> tuple[Any, bool]:
