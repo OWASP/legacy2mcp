@@ -2,7 +2,7 @@
 
 **Not verified on a live server.** The examples below were checked against a local, synthetic Domino REST API fixture with legacy2mcp 0.15.0, not against HCL Domino. The API details come from HCL's documentation and its published `openapi.basis.json`, version 1.3.7. Use a test server with non-production data to complete the live verification checklist.
 
-HCL Domino (formerly Lotus Notes) keeps data as documents in `.nsf` databases. The Domino REST API (DRAPI, formerly Project KEEP) serves them over HTTP at `/api/v1`, by default on port 8880. This guide points a `rest` adapter at DRAPI with a small read-only allowlist and says where that falls short. The older Domino Access Services API (`/api/data`) is not covered.
+HCL Domino (formerly Lotus Notes) keeps data as documents in `.nsf` databases. The Domino REST API (DRAPI, formerly Project KEEP) serves them over HTTP at `/api/v1`, by default on port 8880. This guide points a `rest` adapter at DRAPI with a small read-only allowlist and says where that falls short. The [`domino` adapter](#or-use-the-domino-adapter) covers most of those gaps. The older Domino Access Services API (`/api/data`) is not covered.
 
 ## Prerequisites
 
@@ -104,14 +104,24 @@ Everything the model must not choose is fixed in `path`: the scope, the view, th
 - Name endpoints yourself for views like `($All)`. Parentheses and `$` are allowed in the path but not in a tool name.
 - The audit log records tool arguments. A UNID identifies a document, and view rows can hold names and email addresses.
 
+## Or use the `domino` adapter
+
+Releases after 0.18.0 include a read-only [`domino` adapter](../adapters/domino.md) for the same API. It has not been tested against a live Domino server either. Compared with the `rest` config above, it:
+
+- checks each document's `Form` field, so `get_customer` refuses an Invoice. The form mode has to make `Form` readable.
+- reads a form's fields from the scope's DRAPI schema, and refuses to start if a listed view, form or mode is missing.
+- sets `markRead` and `computeWithForm` to `false` in code, where a config edit cannot change them.
+- logs in with a password from an environment variable and renews that login.
+- refuses to start if the token belongs to anyone but `expected_user`.
+
+See [its setup](../adapters/domino.md#setup) for the config and [its security notes](../adapters/domino.md#security) for what it does not check.
+
 ## Open gaps
 
-These are the reasons for a `domino` adapter ([#102](https://github.com/OWASP/legacy2mcp/issues/102)):
+These remain with the `domino` adapter too:
 
-- No check that `get_<form>` returns that form.
-- Tool parameters and fields are written by hand, not read from the scope's DRAPI schema.
-- The fixed `markRead` and `computeWithForm` values live in YAML, where a config edit can change them.
-- No login or token renewal from a password in an environment variable.
+- View columns are not read from the DRAPI schema, so a list tool does not say which columns its rows have.
+- A ready-made token (`type: bearer`) is not renewed. Only the adapter's `type: login` renews.
 
 ## Tested vs not tested
 
