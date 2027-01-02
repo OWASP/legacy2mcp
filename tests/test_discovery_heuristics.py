@@ -27,13 +27,35 @@ def test_write_check_ignores_case(name):
     assert looks_like_write(name)
 
 
-@pytest.mark.parametrize("name", ["getUserInfo", "query", "queryMore", "search", "describeSObjects", "retrieve", "getServerTimestamp", "ListRecords"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "getUserInfo",
+        "query",
+        "queryMore",
+        "search",
+        "describeSObjects",
+        "retrieve",
+        "getServerTimestamp",
+        "ListRecords",
+    ],
+)
 def test_read_operations_are_still_reads(name):
     assert not looks_like_write(name)
 
 
 def test_new_prefixes_are_in_the_shared_list():
-    for prefix in ("send", "reset", "merge", "upsert", "undelete", "empty", "invalidate", "process", "convert"):
+    for prefix in (
+        "send",
+        "reset",
+        "merge",
+        "upsert",
+        "undelete",
+        "empty",
+        "invalidate",
+        "process",
+        "convert",
+    ):
         assert prefix in WRITE_VERB_PREFIXES
 
 
@@ -52,7 +74,8 @@ def test_include_operations_does_not_override_the_write_check():
     from legacy2mcp.config import SoapAdapterSettings
 
     read_only = SoapAdapter(
-        "sf", SoapAdapterSettings(wsdl_url="partner.wsdl", include_operations=["ConvertTemperature"])
+        "sf",
+        SoapAdapterSettings(wsdl_url="partner.wsdl", include_operations=["ConvertTemperature"]),
     )
     assert read_only._operation_is_enabled("ConvertTemperature") is False
 
@@ -65,3 +88,36 @@ def test_include_operations_does_not_override_the_write_check():
         ),
     )
     assert write_enabled._operation_is_enabled("ConvertTemperature") is True
+
+
+@pytest.mark.parametrize("name", ["AccountCreateAccount", "AccountUpdateAccount"])
+def test_siebel_state_changing_operations_look_like_writes(name):
+    assert looks_like_write(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "accountCreateAccount",
+        "AccountSetAccount",
+        "Account_DELETE_Account",
+    ],
+)
+def test_embedded_write_action_in_camel_pascal_or_separator_names_looks_like_write(name):
+    assert looks_like_write(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "AccountCreator",
+        "AccountRecreateAccount",
+        "AccountCreation",
+    ],
+)
+def test_write_words_embedded_without_an_action_boundary_are_not_writes(name):
+    assert not looks_like_write(name)
+
+
+def test_ambiguous_embedded_pay_substring_is_not_a_write():
+    assert not looks_like_write("fn_NetPay")
