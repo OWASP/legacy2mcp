@@ -326,6 +326,77 @@ def test_calls_that_only_look_like_prisma_have_no_effect(call):
     assert _effects(result, "f") == []
 
 
+@pytest.mark.parametrize("call, op, collection, verb", [
+    ('db.collection("orders").deleteMany({ id })', "write", "orders", "deleteMany"),
+    ('client.db("shop").collection<Order>("orders").insertOne(row)', "write", "orders", "insertOne"),
+    ('(await connect()).collection("orders").updateOne({ id }, row)', "write", "orders", "updateOne"),
+    ('db.collection("orders").drop()', "write", "orders", "drop"),
+    ('db.collection("orders").createIndex({ id: 1 })', "write", "orders", "createIndex"),
+    ("db.collection(name).deleteOne({ id })", "write", "", "deleteOne"),
+    ("db.dropDatabase()", "write", "", "drop"),
+    ('db.dropCollection("orders")', "write", "orders", "drop"),
+    ("collections.orders.replaceOne({ id }, row)", "write", "orders", "replaceOne"),
+    ("this.deleteMany({ id })", "write", "", "deleteMany"),
+    ('db.collection("orders").find({ id }).sort({ id: 1 }).toArray()', "read", "orders", "find"),
+    ('db.collection("orders").countDocuments()', "read", "orders", "countDocuments"),
+    # $out and $merge write the result of an aggregation to a collection
+    ('db.collection("orders").aggregate([{ $match: { id } }, { $out: "old" }])', "write", "orders", "aggregate"),
+    ('db.collection("orders").aggregate([{ "$merge": { into: "old" } }])', "write", "orders", "aggregate"),
+    ('db.collection("orders").aggregate([{ $set: { a: { $mergeObjects: ["$b"] } } }])', "read", "orders", "aggregate"),
+    # Mongoose
+    ("Order.find({ id }).deleteMany()", "write", "Order", "deleteMany"),
+    ("Order.replaceOne({ id }, row)", "write", "Order", "replaceOne"),
+    ("order.deleteOne()", "write", "order", "deleteOne"),
+])
+def test_mongodb_calls_name_the_collection(call, op, collection, verb):
+    result = _analyze("svc.ts", f"async function f(client, db, collections, order, id, name, row) {{ return {call}; }}")
+    effects = _func(result, "f").side_effects
+    assert [(e.kind, e.op, e.detail, e.verb) for e in effects] == [("db", op, collection, verb)]
+
+
+def test_a_mongodb_collection_is_followed_through_a_variable():
+    result = _analyze("svc.js", """
+        const orders = db.collection("orders");
+        let users;
+        async function connect() { users = (await client.connect()).db().collection("users"); }
+        async function list() { return orders.find({}).toArray(); }
+        async function purge(id) { const old = db.collection("archive"); await old.deleteOne({ id }); }
+        async function user(id) { return users.findOne({ id }); }
+        class Carts {
+          constructor(db) { this.carts = db.collection("carts"); }
+          async get(id) { return this.carts.findOne({ id }); }
+        }
+    """)
+    assert _effects(result, "list") == [("db", "read", "orders")]
+    assert _effects(result, "purge") == [("db", "write", "archive")]
+    assert _effects(result, "user") == [("db", "read", "users")]
+    assert _effects(result, "Carts.get") == [("db", "read", "carts")]
+
+
+def test_a_collection_variable_is_only_known_where_it_is_declared():
+    result = _analyze("svc.js", """
+        async function a(db) { const items = db.collection("orders"); return items.find({}); }
+        function b(items, query) { return items.find(query); }
+    """)
+    assert _effects(result, "a") == [("db", "read", "orders")]
+    assert _effects(result, "b") == []
+
+
+@pytest.mark.parametrize("call", [
+    "rows.find((row) => row.id === id)",
+    "rows.find(byId)",
+    "file.rename(name)",
+    "stream.drop(1)",
+    "stats.aggregate(rows)",
+    'cheerio("ul").find("li")',
+    'db.collection("orders")',
+    'db.collection("orders").find((row) => row.id === id)',
+])
+def test_calls_that_only_look_like_mongodb_have_no_effect(call):
+    result = _analyze("svc.js", f"function f(db, rows, file, stream, stats, byId, id, name) {{ return {call}; }}")
+    assert _effects(result, "f") == []
+
+
 def test_payment_sdk_packages_are_side_effects():
     result = _analyze("pay.js", """
         const Mollie = require("@mollie/api-client");

@@ -415,6 +415,12 @@ A Prisma client is recognized by the name `prisma`, a name that contains it
 these (`ctx.db.order.create()`). The client that `prisma.$transaction(async
 (tx) => ...)` passes to its callback can have any name.
 
+In JavaScript and TypeScript, MongoDB driver writes (`insertOne`, `deleteMany`, `bulkWrite`...) count on any
+receiver. Reads, and `drop`, `rename` and index changes, only count on a
+`.collection(...)` call, or on a variable or `this` field that is set to one in
+the same file. An aggregation with a `$out` or `$merge` stage written in the
+call is a write; a pipeline held in a variable is not followed.
+
 PL/SQL analysis is deliberately limited to common static patterns.
 It is not a complete Oracle grammar or a runtime security audit.
 Overloaded and nested routine declarations are not supported.

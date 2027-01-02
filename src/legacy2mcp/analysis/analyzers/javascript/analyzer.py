@@ -111,6 +111,15 @@ _ORM_WRITE = {
     "create", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "findByIdAndUpdate",
     "findByIdAndDelete", "findOneAndUpdate", "findOneAndDelete", "destroy", "bulkCreate", "upsert", "insert", "remove",
 }
+# MongoDB driver and Mongoose writes: specific enough to count on any receiver
+_MONGO_WRITE = {
+    "insertOne", "insertMany", "updateOne", "updateMany", "replaceOne", "deleteOne", "deleteMany", "bulkWrite",
+    "findOneAndUpdate", "findOneAndReplace", "findOneAndDelete", "dropDatabase", "dropCollection",
+}
+# These only count on a collection: db.collection("orders").find()
+_MONGO_COLLECTION_WRITE = {"drop", "rename", "createIndex", "createIndexes", "dropIndex", "dropIndexes"}
+_MONGO_READ = {"find", "findOne", "aggregate", "countDocuments", "estimatedDocumentCount", "distinct"}
+_MONGO_STAGE_WRITE_RE = re.compile(r"[{,]\s*[\"']?\$(?:out|merge)[\"']?\s*:")
 _FS_WRITE = {
     "writeFile", "writeFileSync", "appendFile", "appendFileSync", "unlink", "unlinkSync", "rm", "rmSync",
     "rename", "renameSync", "mkdir", "mkdirSync", "rmdir", "rmdirSync", "copyFile", "copyFileSync", "createWriteStream",
@@ -260,6 +269,8 @@ class _Imports:
         # var -> literal baseURL / prefixUrl, or None when cleared / unreadable / conflicted.
         self.base_urls: dict[str, str | None] = {}
         self.local_modules: set[str] = set()  # resolved targets that are repo modules
+        # `orders` or `this.orders` -> [(start, end, "orders")], the bytes where it is a MongoDB collection
+        self.collections: dict[str, list[tuple[int, int, str]]] = {}
 
     def _target(self, spec: str) -> str:
         target = resolve_specifier(spec, self.rel)
@@ -399,6 +410,65 @@ def _table_arg(args: list | None) -> str:
         return _text(args[0].child_by_field_name("property"))
     text = _text(args[0]) if args[0].type == "identifier" else _string_value(args[0]) or ""
     return text.split()[0] if text.strip() else ""
+
+
+def _collection_name(chain: list[tuple[str, list | None]]) -> str | None:
+    """`orders` when the chain ends in .collection("orders"), "" when the name isn't a literal."""
+    if len(chain) < 2 or chain[-1][0] != "collection" or not chain[-1][1]:
+        return None
+    return _literal_js(chain[-1][1][0]) or ""
+
+
+def _collect_collections(root, imports: _Imports) -> None:
+    """Record `const orders = db.collection("orders")` and `this.orders = db.collection("orders")`."""
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        stack.extend(n.named_children)
+        if n.type == "variable_declarator":
+            target, value = n.child_by_field_name("name"), n.child_by_field_name("value")
+        elif n.type == "assignment_expression":
+            target, value = n.child_by_field_name("left"), n.child_by_field_name("right")
+        else:
+            continue
+        name = _dotted(target)
+        found = _collection_name(_call_chain(value)) if name and value is not None else None
+        if found is None:
+            continue
+        # this.orders is known in the whole class, a variable in the block that declares it
+        scopes = {"class_body", "program"} if name.startswith("this.") else {"statement_block", "program"}
+        if n.type == "assignment_expression" and not name.startswith("this."):
+            scopes = {"program"}  # let orders; function connect() { orders = db.collection("orders"); }
+        scope = n
+        while scope.type not in scopes and scope.parent is not None:
+            scope = scope.parent
+        imports.collections.setdefault(name, []).append((scope.start_byte, scope.end_byte, found))
+
+
+def _mongo_effect(call, imports: _Imports) -> tuple[str, str, str] | None:
+    """(op, collection, verb) of a MongoDB driver call, or of a Mongoose write at the end of a chain."""
+    chain = _call_chain(call)
+    if len(chain) < 2:
+        return None
+    (verb, args), receiver = chain[-1], chain[:-1]
+    if verb not in _MONGO_WRITE | _MONGO_COLLECTION_WRITE | _MONGO_READ:
+        return None
+    collection = _collection_name(receiver)
+    if collection is None and all(a is None for _, a in receiver):
+        known = imports.collections.get(".".join(name for name, _ in receiver), ())
+        around = [c for c in known if c[0] <= call.start_byte < c[1]]
+        if around:
+            collection = min(around, key=lambda c: c[1] - c[0])[2]
+    if verb in ("dropDatabase", "dropCollection"):
+        return "write", (_literal_js(args[0]) if args else None) or "", "drop"
+    if verb in _MONGO_WRITE:
+        if collection is None:  # this.orders.deleteMany(), Order.find().deleteMany()
+            collection = next((name for name, a in reversed(receiver) if a is None and name != "this"), "")
+        return "write", collection, verb
+    if collection is None or (args and args[0].type in _FUNCTION_TYPES):  # rows.find((row) => ...)
+        return None
+    stage_write = verb == "aggregate" and args and _MONGO_STAGE_WRITE_RE.search(_text(args[0]))
+    return "write" if verb in _MONGO_COLLECTION_WRITE or stage_write else "read", collection, verb
 
 
 def _is_transaction_client(call, name: str) -> bool:
@@ -784,6 +854,11 @@ class _FunctionScanner:
             eff = classify_js_call(n, name, qualified, base_url=base_url)
             if eff:
                 self.effects.append(eff)
+        # Apart from the other rules, as it needs the collections of the whole file
+        mongo = _mongo_effect(n, self.imports) if eff is None and key not in self._chained else None
+        if mongo:
+            eff = SideEffect(kind="db", op=mongo[0], call=qualified, line=_line(n), detail=mongo[1], verb=mongo[2])
+            self.effects.append(eff)
         # Suppress inner calls of a chain only once some outer call matched a rule.
         inner = n.child_by_field_name("function") if (eff is not None or key in self._chained) else None
         while inner is not None:
@@ -1123,6 +1198,7 @@ class JavaScriptAnalyzer:
         # `const mailer = nodemailer.createTransport()`) resolve like their source
         # for side-effect classification, but aren't imports.
         self._collect_bindings(root, imports, apps, fastify_apps, koa_apps, koa_routers, koa_prefixes)
+        _collect_collections(root, imports)
         result.frameworks |= self._frameworks(imports)
 
         # Pass 1: entry points declared by calls (express routes, cron, workers...).
