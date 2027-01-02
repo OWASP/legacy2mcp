@@ -187,3 +187,59 @@ def test_init_builds_a_runnable_config(tmp_path):
     assert adapter["type"] == "apple_health"
     assert adapter["config"]["path"].endswith("export.zip")
     assert any("types" in todo for todo in todos)
+
+
+WORKOUTS = """<?xml version="1.0" encoding="UTF-8"?>
+<HealthData locale="en_US">
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" sourceName="Watch" duration="31.5" durationUnit="min" totalDistance="5.2" totalDistanceUnit="km" totalEnergyBurned="310" totalEnergyBurnedUnit="kcal" startDate="2024-01-15 06:00:00 +0700" endDate="2024-01-15 06:32:00 +0700"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeYoga" sourceName="Watch" duration="45" durationUnit="min" startDate="2024-02-02 18:00:00 +0700" endDate="2024-02-02 18:45:00 +0700"/>
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="iPhone" unit="count" startDate="2024-01-15 07:00:00 +0700" endDate="2024-01-15 08:00:00 +0700" value="1200"/>
+</HealthData>
+"""
+
+
+async def test_workouts_keep_the_unit_of_every_figure(tmp_path):
+    adapter = _adapter(_export(tmp_path, WORKOUTS))
+    result = await adapter.invoke("health_workouts", {})
+
+    assert result["matched"] == 2  # the Record is not a workout
+    running = result["workouts"][0]
+    assert running["activity"] == "HKWorkoutActivityTypeRunning"
+    assert running["duration"] == "31.5"
+    assert running["duration_unit"] == "min"
+    assert running["distance"] == "5.2"
+    assert running["distance_unit"] == "km"
+    assert running["energy"] == "310"
+    assert running["energy_unit"] == "kcal"
+
+
+async def test_workouts_filter_by_activity_name_or_identifier(tmp_path):
+    adapter = _adapter(_export(tmp_path, WORKOUTS))
+    short = await adapter.invoke("health_workouts", {"activity": "running"})
+    assert [w["activity"] for w in short["workouts"]] == ["HKWorkoutActivityTypeRunning"]
+
+    full = await adapter.invoke("health_workouts", {"activity": "HKWorkoutActivityTypeYoga"})
+    assert [w["activity"] for w in full["workouts"]] == ["HKWorkoutActivityTypeYoga"]
+
+
+async def test_workouts_filter_by_date_and_respect_the_limit(tmp_path):
+    adapter = _adapter(_export(tmp_path, WORKOUTS))
+    january = await adapter.invoke(
+        "health_workouts", {"start": "2024-01-01", "end": "2024-01-31"}
+    )
+    assert january["matched"] == 1
+    assert january["workouts"][0]["start"].startswith("2024-01-15")
+
+    capped = await _adapter(_export(tmp_path, WORKOUTS), max_records_per_call=1).invoke(
+        "health_workouts", {}
+    )
+    assert capped["returned"] == 1
+    assert capped["matched"] == 2
+    assert capped["truncated"] is True
+
+
+async def test_workouts_read_a_zipped_export(tmp_path):
+    adapter = _adapter(_zipped(tmp_path, WORKOUTS))
+    result = await adapter.invoke("health_workouts", {"activity": "Yoga"})
+    assert result["matched"] == 1
+    assert result["workouts"][0]["duration_unit"] == "min"
