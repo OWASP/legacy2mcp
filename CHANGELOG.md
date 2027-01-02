@@ -241,6 +241,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   already absolute.
 
 ### Fixed
+- SOAP operations now respect the configured timeout after WSDL loading.
+  A timed-out operation raises a clear `AdapterError` without retrying it (#443).
 - **The MCP client config `init` prints for an Excel file now works** (#580). It runs
   `uvx legacy2mcp run`, which installed legacy2mcp without openpyxl, so the
   server couldn't open the `.xlsx` it had just been set up for. CSV files were
