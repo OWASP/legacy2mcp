@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+
 import pytest
 
 from . import growth
@@ -57,3 +59,37 @@ def test_an_error_in_the_code_is_not_hidden(clock):
 
     with pytest.raises(ValueError, match="broken"):
         check(clock, fail)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("power", [1, 2])
+def test_garbage_collection_is_off_only_while_measuring(clock, enabled, power):
+    seen = []
+
+    def cost(n, _):
+        seen.append(gc.isenabled())
+        return (n / 1000) ** power
+
+    before = gc.isenabled()
+    (gc.enable if enabled else gc.disable)()
+    try:
+        if power == 1:
+            check(clock, cost)
+        else:
+            with pytest.raises(AssertionError):
+                check(clock, cost)
+        after = gc.isenabled()
+    finally:
+        (gc.enable if before else gc.disable)()
+    assert not any(seen)
+    assert after == enabled
+
+
+def test_garbage_collection_is_back_on_after_an_error(clock):
+    def fail(n, run):
+        raise ValueError("broken")
+
+    assert gc.isenabled()
+    with pytest.raises(ValueError):
+        check(clock, fail)
+    assert gc.isenabled()

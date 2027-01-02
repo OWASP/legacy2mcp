@@ -8,6 +8,7 @@ square.
 
 from __future__ import annotations
 
+import gc
 from collections.abc import Callable
 from time import process_time
 from typing import TypeVar
@@ -33,10 +34,18 @@ def assert_linear(build: Callable[[int], T], run: Callable[[T], object], size: i
         return process_time() - start
 
     parts = whole = float("inf")
-    # One slow run isn't a failure: the best of each is compared.
-    for _ in range(_ATTEMPTS):
-        parts = min(parts, seconds(small, _PARTS))
-        whole = min(whole, seconds(large, 1))
-        if whole <= max(_NOISE, parts * _LIMIT):
-            return
+    # A full garbage collection scans everything the test run has loaded. The large
+    # input can set one off when the small ones don't, so it's off while measuring.
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        # One slow run isn't a failure: the best of each is compared.
+        for _ in range(_ATTEMPTS):
+            parts = min(parts, seconds(small, _PARTS))
+            whole = min(whole, seconds(large, 1))
+            if whole <= max(_NOISE, parts * _LIMIT):
+                return
+    finally:
+        if collecting:
+            gc.enable()
     raise AssertionError(f"the whole input took {whole:.3f} s, but {_PARTS} parts of it took {parts:.3f} s")
