@@ -168,6 +168,7 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | SAP OData services | rest adapter, guide | ✅ |
 | z/OS Connect (CICS and IMS) | rest adapter, guide | ✅ |
 | MuleSoft APIs | rest adapter, guide | ✅ |
+| HCL (Lotus) Notes / Domino | domino adapter, guide | ✅ |
 | Pega | guide | 🧩 [#603](https://github.com/OWASP/legacy2mcp/issues/603) |
 | ServiceNow | guide | 🧩 [#604](https://github.com/OWASP/legacy2mcp/issues/604) |
 | Workday | guide (SOAP) | 🧩 [#605](https://github.com/OWASP/legacy2mcp/issues/605) |
@@ -185,7 +186,6 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | TIBCO BusinessWorks | guide | 🧩 [#137](https://github.com/OWASP/legacy2mcp/issues/137) |
 | webMethods Integration Server | guide | 🧩 [#138](https://github.com/OWASP/legacy2mcp/issues/138) |
 | BizTalk Server | guide | 🧩 [#140](https://github.com/OWASP/legacy2mcp/issues/140) |
-| HCL (Lotus) Notes / Domino | new adapter | 🧩 [#102](https://github.com/OWASP/legacy2mcp/issues/102) |
 | Progress OpenEdge PASOE | guide | 🧩 [#129](https://github.com/OWASP/legacy2mcp/issues/129) |
 | SAP S/4HANA and SuccessFactors (OData) | guide | 💡 |
 | SAP Ariba and Concur | guides | 💡 |
