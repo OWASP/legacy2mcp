@@ -221,8 +221,8 @@ def _from_env(name: str, value: str) -> Detection:
         adapter, what, docs = _ADAPTER_SCHEMES[base]
         raise DetectError(
             f"${name} holds a {base}:// URL, so it points at {what}, not a database. "
-            f"init can't write that config yet: add an adapter with `type: {adapter}` and "
-            f"`url_env: {name}` to your config by hand (see {docs})."
+            f"init can't write that config yet: add an adapter with `type: {adapter}` to your "
+            f"config by hand and put `url_env: {name}` under its `config:` block (see {docs})."
         )
     low = value.lower()
     if "driver=" in low and "sql server" in low:

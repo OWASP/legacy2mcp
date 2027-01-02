@@ -178,9 +178,19 @@ def test_env_var_holding_a_non_database_url_names_the_adapter(value, adapter, do
     message = str(err.value)
     assert f"type: {adapter}" in message
     assert "url_env: SERVICE_URL" in message
+    assert "under its `config:` block" in message
     assert docs in message
     assert "--db-dialect" not in message
     assert "secret" not in message and "@" not in message
+
+
+def test_the_config_shape_the_message_describes_keeps_url_env():
+    from legacy2mcp.config import Legacy2McpConfig
+
+    cfg = Legacy2McpConfig.model_validate(
+        {"adapters": [{"id": "dir", "type": "ldap", "config": {"url_env": "SERVICE_URL"}}]}
+    )
+    assert cfg.adapters[0].config["url_env"] == "SERVICE_URL"
 
 
 def test_every_secret_scheme_is_either_a_database_or_a_named_adapter():
