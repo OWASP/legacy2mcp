@@ -137,6 +137,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   identity and a `reason` (`role` or `not_served`), without the arguments. The
   caller still gets the same `Unknown tool` answer.
 
+- **Google Analytics 4 guide** (#636). `docs/connecting/google-analytics-4.md`
+  covers connecting the GA4 Data API through the existing REST adapter, with
+  service account impersonation and no key file. `getMetadata` works on a real
+  property; `runReport` isn't supported yet (#732).
+  
 ### Changed
 - **`init` lists the tools it serves for any config that can connect as-is**, not only
   for spreadsheets. `legacy2mcp init MY_DB` (an env var holding a connection string)
