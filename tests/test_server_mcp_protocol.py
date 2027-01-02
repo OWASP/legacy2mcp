@@ -304,3 +304,124 @@ async def test_unexpected_audit_failure_keeps_exception_message(tmp_path, monkey
     assert result.is_error is True
     assert result.content[0].text == "SECRET (This call couldn't be audit-logged.)"
     invoke.assert_awaited_once_with("legacy_get_order", {"order_id": 1})
+
+
+def _strict_json_loads(raw: str):
+    def reject_constant(constant: str):
+        raise ValueError(f"Invalid JSON constant: {constant}")
+
+    return json.loads(raw, parse_constant=reject_constant)
+
+
+@pytest.mark.asyncio
+async def test_non_finite_floats_in_tool_result_become_null(tmp_path, monkeypatch):
+    audit_path = tmp_path / "audit.log"
+    app = _build_app(audit_path)
+    adapter, _ = app._tools["legacy_get_order"]
+    payload = {
+        "nan": float("nan"),
+        "pos_inf": float("inf"),
+        "neg_inf": float("-inf"),
+        "finite": 42.5,
+        "flag": False,
+        "nested": {
+            "items": [
+                float("nan"),
+                {"pair": (float("inf"), float("-inf"), 1.0)},
+            ],
+        },
+        float("nan"): "nan_key",
+        float("inf"): "inf_key",
+    }
+    invoke = AsyncMock(return_value=payload)
+    monkeypatch.setattr(adapter, "invoke", invoke)
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": 1})
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is not True
+    data = _strict_json_loads(result.content[0].text)
+    assert data == {
+        "nan": None,
+        "pos_inf": None,
+        "neg_inf": None,
+        "finite": 42.5,
+        "flag": False,
+        "nested": {
+            "items": [
+                None,
+                {"pair": [None, None, 1.0]},
+            ],
+        },
+        "NaN": "nan_key",
+        "Infinity": "inf_key",
+    }
+    # Original adapter result should not be mutated.
+    assert isinstance(payload["nan"], float)
+
+    # Confirm audit log lines stay strictly valid JSON as well.
+    audit_lines = audit_path.read_text(encoding="utf-8").splitlines()
+    assert len(audit_lines) == 2
+    for line in audit_lines:
+        _strict_json_loads(line)
+
+
+@pytest.mark.asyncio
+async def test_non_finite_floats_in_arguments_are_logged_as_strings_without_crashing(tmp_path):
+    audit_path = tmp_path / "audit.log"
+    app = _build_app(audit_path)
+    bad_args = {
+        "order_id": float("nan"),
+        "extra": {"limits": [float("inf"), float("-inf")]},
+    }
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments=bad_args)
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is True
+    audit_records = [
+        _strict_json_loads(line)
+        for line in audit_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert audit_records[0]["event"] == "tool_call_start"
+    assert audit_records[0]["arguments"] == {
+        "order_id": "NaN",
+        "extra": {"limits": ["Infinity", "-Infinity"]},
+    }
+    assert audit_records[1]["event"] == "tool_call_error"
+
+
+@pytest.mark.asyncio
+async def test_non_finite_dict_keys_do_not_overwrite_existing_string_keys(
+    tmp_path, monkeypatch
+):
+    audit_path = tmp_path / "audit.log"
+    app = _build_app(audit_path)
+    adapter, _ = app._tools["legacy_get_order"]
+    invoke = AsyncMock(
+        return_value={
+            float("inf"): "inf_key",
+            "Infinity": "orig_inf",
+            float("nan"): "nan_key",
+            "NaN": "orig_nan",
+        }
+    )
+    monkeypatch.setattr(adapter, "invoke", invoke)
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": 1})
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is not True
+    data = _strict_json_loads(result.content[0].text)
+    assert data == {
+        "Infinity": "orig_inf",
+        "Infinity (float)": "inf_key",
+        "NaN": "orig_nan",
+        "NaN (float)": "nan_key",
+    }

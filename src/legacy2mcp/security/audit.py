@@ -26,6 +26,7 @@ and whole messages.
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from collections.abc import Collection
@@ -46,6 +47,51 @@ class AuditWriteError(OSError):
 
     def __init__(self, message: str = AUDIT_WRITE_ERROR) -> None:
         super().__init__(message)
+
+
+def replace_non_finite_floats(value: Any, *, as_strings: bool) -> Any:
+    """Return a copy of ``value`` with non-finite floats made JSON-safe.
+
+    When ``as_strings`` is True, ``NaN``, ``Infinity`` and ``-Infinity`` become
+    their string names so audit evidence is preserved; otherwise they become
+    ``None`` (JSON ``null``). Non-finite dict keys always become strings since
+    JSON object keys must be strings, and are suffixed if that name collides
+    with an existing string key or another non-finite key.
+    """
+    if isinstance(value, float):
+        if math.isfinite(value):
+            return value
+        if as_strings:
+            if math.isnan(value):
+                return "NaN"
+            return "-Infinity" if value < 0 else "Infinity"
+        return None
+    if isinstance(value, dict):
+        result: dict[Any, Any] = {}
+        # Reserve non-renamed keys first so a non-finite float key never
+        # silently overwrites a pre-existing string key in either order.
+        taken = {k for k in value if not (isinstance(k, float) and not math.isfinite(k))}
+        for k, v in value.items():
+            safe_v = replace_non_finite_floats(v, as_strings=as_strings)
+            if isinstance(k, float) and not math.isfinite(k):
+                safe_k = replace_non_finite_floats(k, as_strings=True)
+                if safe_k in taken:
+                    candidate = f"{safe_k} (float)"
+                    suffix = 2
+                    while candidate in taken:
+                        candidate = f"{safe_k} (float {suffix})"
+                        suffix += 1
+                    safe_k = candidate
+                taken.add(safe_k)
+            else:
+                safe_k = k
+            result[safe_k] = safe_v
+        return result
+    if isinstance(value, list):
+        return [replace_non_finite_floats(item, as_strings=as_strings) for item in value]
+    if isinstance(value, tuple):
+        return tuple(replace_non_finite_floats(item, as_strings=as_strings) for item in value)
+    return value
 
 
 def redact_arguments(
@@ -85,7 +131,11 @@ class AuditLogger:
     def _write(self, record: dict[str, Any]) -> None:
         if not self.enabled:
             return
-        line = json.dumps(record, default=str)
+        line = json.dumps(
+            replace_non_finite_floats(record, as_strings=True),
+            default=str,
+            allow_nan=False,
+        )
         try:
             with self._lock:
                 with open(self.path, "a", encoding="utf-8") as f:
