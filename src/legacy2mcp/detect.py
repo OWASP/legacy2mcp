@@ -71,7 +71,21 @@ _DSN_SCHEMES: tuple[tuple[str, str], ...] = (
     ("informix", "informix"),
     ("snowflake", "snowflake"),
 )
-_SECRET_SCHEMES = {s for s, _ in _DSN_SCHEMES} | {"amqp", "amqps", "redis", "rediss", "ldap", "ldaps", "sftp", "ftp"}
+# Secret-bearing schemes that belong to an adapter other than a database:
+# scheme -> (adapter type, what it is, docs page). init can't write these
+# configs yet, so an env var holding one gets a pointer to the right adapter
+# instead of a database hint that doesn't apply.
+_ADAPTER_SCHEMES: dict[str, tuple[str, str, str]] = {
+    "ldap": ("ldap", "an LDAP directory", "docs/adapters/ldap.md"),
+    "ldaps": ("ldap", "an LDAP directory", "docs/adapters/ldap.md"),
+    "redis": ("redis", "a Redis server", "docs/adapters/redis.md"),
+    "rediss": ("redis", "a Redis server", "docs/adapters/redis.md"),
+    "amqp": ("queue", "a message broker", "docs/adapters/queue.md"),
+    "amqps": ("queue", "a message broker", "docs/adapters/queue.md"),
+    "sftp": ("file_drop", "an SFTP server", "docs/adapters/file_drop.md"),
+    "ftp": ("file_drop", "an FTP server", "docs/adapters/file_drop.md"),
+}
+_SECRET_SCHEMES = {s for s, _ in _DSN_SCHEMES} | set(_ADAPTER_SCHEMES)
 
 
 class DetectError(Exception):
@@ -203,6 +217,13 @@ def _from_env(name: str, value: str) -> Detection:
             return Detection(
                 "db", kind, f"${name} holds a {prefix}:// connection string", f"{kind} database", db_dsn_env=name
             )
+    if base in _ADAPTER_SCHEMES:
+        adapter, what, docs = _ADAPTER_SCHEMES[base]
+        raise DetectError(
+            f"${name} holds a {base}:// URL, so it points at {what}, not a database. "
+            f"init can't write that config yet: add an adapter with `type: {adapter}` to your "
+            f"config by hand and put `url_env: {name}` under its `config:` block (see {docs})."
+        )
     low = value.lower()
     if "driver=" in low and "sql server" in low:
         return Detection("db", "mssql", f"${name} holds an ODBC connection string for SQL Server", "mssql database", db_dsn_env=name)

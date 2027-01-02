@@ -148,6 +148,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   README's images use absolute URLs so they also show on PyPI.
 
 ### Fixed
+- **`init` names the right adapter for an LDAP, Redis, AMQP or (S)FTP URL in an
+  env var** (#694). `legacy2mcp init LDAP_URL` used to call an `ldaps://` value
+  an unrecognised database and suggest `--db-dialect`; it now says which
+  adapter takes that URL (`ldap`, `redis`, `queue` or `file_drop`), the
+  `url_env` line to add, and the docs page.
 - **A `sqlite:` URL works as the connection string**. `SHOP_DB=sqlite:////tmp/db/shop.db`
   was detected as SQLite and then failed with `OperationalError`, because the URL was
   opened as a file path. `sqlite:////abs.db`, `sqlite:///relative.db` and

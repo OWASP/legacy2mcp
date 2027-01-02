@@ -159,6 +159,46 @@ def test_unrecognised_env_value_asks_for_the_dialect():
         detect.detect("LEGACY_DSN", environ={"LEGACY_DSN": "host=h dbname=x"})
 
 
+@pytest.mark.parametrize(
+    ("value", "adapter", "docs"),
+    [
+        ("ldaps://cn=admin:secret@directory.example.com:636", "ldap", "docs/adapters/ldap.md"),
+        ("ldap://directory.example.com", "ldap", "docs/adapters/ldap.md"),
+        ("redis://user:secret@cache:6379/0", "redis", "docs/adapters/redis.md"),
+        ("rediss://cache:6380", "redis", "docs/adapters/redis.md"),
+        ("amqp://guest:secret@broker/vhost", "queue", "docs/adapters/queue.md"),
+        ("amqps://broker", "queue", "docs/adapters/queue.md"),
+        ("sftp://partner:secret@files.example:22", "file_drop", "docs/adapters/file_drop.md"),
+        ("ftp://files.example", "file_drop", "docs/adapters/file_drop.md"),
+    ],
+)
+def test_env_var_holding_a_non_database_url_names_the_adapter(value, adapter, docs):
+    with pytest.raises(detect.DetectError) as err:
+        detect.detect("SERVICE_URL", environ={"SERVICE_URL": value})
+    message = str(err.value)
+    assert f"type: {adapter}" in message
+    assert "url_env: SERVICE_URL" in message
+    assert "under its `config:` block" in message
+    assert docs in message
+    assert "--db-dialect" not in message
+    assert "secret" not in message and "@" not in message
+
+
+def test_the_config_shape_the_message_describes_keeps_url_env():
+    from legacy2mcp.config import Legacy2McpConfig
+
+    cfg = Legacy2McpConfig.model_validate(
+        {"adapters": [{"id": "dir", "type": "ldap", "config": {"url_env": "SERVICE_URL"}}]}
+    )
+    assert cfg.adapters[0].config["url_env"] == "SERVICE_URL"
+
+
+def test_every_secret_scheme_is_either_a_database_or_a_named_adapter():
+    database = {s for s, _ in detect._DSN_SCHEMES}
+    assert detect._SECRET_SCHEMES == database | set(detect._ADAPTER_SCHEMES)
+    assert not database & set(detect._ADAPTER_SCHEMES)
+
+
 @pytest.mark.parametrize("raw", ["postgres://u:pw@h/db", "mongodb://u:pw@h", "amqp://guest:guest@h"])
 def test_raw_connection_string_on_the_command_line_is_refused(raw):
     with pytest.raises(detect.DetectError, match="environment variable"):
