@@ -361,6 +361,14 @@ CASES: dict[str, Case] = {
         },
         "publish_mode",
     ),
+    "notion": Case(
+        lambda *_: {
+            "token_env": "READ_ONLY_TEST_TOKEN",
+            "pages": ["00000000-0000-0000-0000-000000000001"],
+        },
+        "create_page",
+        can_write=False,
+    ),
     "oncrpc": Case(
         lambda *_: {
             "host": "127.0.0.1",
