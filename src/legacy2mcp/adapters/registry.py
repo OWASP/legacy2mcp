@@ -39,6 +39,7 @@ from legacy2mcp.adapters.queue.adapter import QueueAdapter
 from legacy2mcp.adapters.redis.adapter import RedisAdapter
 from legacy2mcp.adapters.rest.adapter import RestAdapter
 from legacy2mcp.adapters.rmi.adapter import RmiAdapter
+from legacy2mcp.adapters.roku.adapter import RokuAdapter
 from legacy2mcp.adapters.sap_rfc.adapter import SapRfcAdapter
 from legacy2mcp.adapters.soap.adapter import SoapAdapter
 from legacy2mcp.adapters.spreadsheet.adapter import SpreadsheetAdapter
@@ -76,6 +77,7 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "psd": PsdAdapter,
     "queue": QueueAdapter,
     "redis": RedisAdapter,
+    "roku": RokuAdapter,
     "rest": RestAdapter,
     "rmi": RmiAdapter,
     "sap_rfc": SapRfcAdapter,

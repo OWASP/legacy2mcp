@@ -402,6 +402,7 @@ CASES: dict[str, Case] = {
         },
         "set_profile",
     ),
+    "roku": Case(lambda *_: {"host": "127.0.0.1"}, "tv_keypress", can_write=False),
     "rest": Case(
         lambda *_: {
             "base_url": "http://127.0.0.1:1",

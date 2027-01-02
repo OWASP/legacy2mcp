@@ -179,6 +179,7 @@ from legacy2mcp.adapters.rmi.settings import (
     RmiAdapterSettings,
     RmiMethod,
 )
+from legacy2mcp.adapters.roku.settings import RokuAdapterSettings
 from legacy2mcp.adapters.sap_rfc.settings import (
     _SAP_BLOCKED_FUNCTIONS,
     SapAdapterSettings,
@@ -369,6 +370,7 @@ class AdapterConfig(BaseModel):
         "mastodon",
         "ims",
         "ibmi",
+        "roku",
     ]
     enabled: bool = True
     config: dict[str, Any] = Field(default_factory=dict)
@@ -592,6 +594,11 @@ class AdapterConfig(BaseModel):
         if self.type != "ibmi":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'ibmi'.")
         return IbmiAdapterSettings.model_validate(self.config)
+
+    def roku_settings(self) -> RokuAdapterSettings:
+        if self.type != "roku":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'roku'.")
+        return RokuAdapterSettings.model_validate(self.config)
 
 
 class AuditConfig(BaseModel):

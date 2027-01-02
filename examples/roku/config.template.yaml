@@ -1,0 +1,13 @@
+# Roku ECP is unauthenticated. Use only a trusted Roku on a trusted local network.
+server:
+  name: roku-inspection
+  transport: stdio
+
+adapters:
+  - id: living_room
+    type: roku
+    config:
+      host: 192.168.1.50
+      port: 8060
+      timeout_seconds: 5.0
+      max_response_bytes: 65536
