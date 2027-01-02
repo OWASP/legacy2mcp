@@ -14,7 +14,7 @@ What it looks at, in order:
 2. A path on disk: a folder is scanned as source code; a file is
    recognised by its extension and content (WSDL, OpenAPI/Swagger,
    Postman collection, HAR capture, contract.yaml/.html, saved HTML,
-   Excel/CSV spreadsheet, JSON Lines).
+   Excel/CSV spreadsheet, JSON Lines, COBOL copybook).
 3. A git repo URL (github.com, gitlab.com, bitbucket.org, `.git`, `git@`).
 4. A Google Sheets URL, recognised by its address alone; nothing is fetched.
 5. Any other http(s) URL, probed with plain GETs (10 s timeout, size-capped):
@@ -310,6 +310,9 @@ def _from_path(path: Path) -> Detection:
     if suffix == ".xls":
         raise DetectError(f"'{shown}' is an old binary .xls workbook; save it as .xlsx or .csv first.")
 
+    if suffix == ".cpy":
+        return Detection("cobol_file", str(path.resolve()), "its data file becomes a read-only rows tool", "COBOL copybook")
+
     if suffix == ".har":
         return Detection("har", shown, "it's a HAR capture of browser traffic", "Recorded HTTP traffic (HAR)")
 
@@ -347,7 +350,7 @@ def _from_path(path: Path) -> Detection:
 
     raise DetectError(
         f"'{shown}' is a file, but not one this recognises (WSDL, OpenAPI/Swagger, Postman collection, "
-        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, a .jsonl/.ndjson file, or a Word/Markdown/text document). Point at the folder it lives in to scan the source instead."
+        f"HAR, contract.yaml, a saved HTML page, an Excel/CSV spreadsheet, a .jsonl/.ndjson file, a Word/Markdown/text document, or a .cpy COBOL copybook). Point at the folder it lives in to scan the source instead."
     )
 
 

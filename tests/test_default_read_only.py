@@ -224,10 +224,18 @@ def _jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return {"path": str(path)}
 
 
+def _cobol_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    copybook, data = tmp_path / "orders.cpy", tmp_path / "orders.dat"
+    copybook.write_text("01 ORDER-REC.\n   05 ITEM PIC X(4).\n", encoding="utf-8")
+    data.write_bytes("bolt".encode("cp037"))
+    return {"copybook": str(copybook), "data": str(data)}
+
+
 # --- one entry per adapter type -------------------------------------------------
 
 CASES: dict[str, Case] = {
     "cassandra": Case(_cassandra, "insert_orders", can_write=False),
+    "cobol_file": Case(_cobol_file, "delete_rows", can_write=False),
     "com": Case(
         lambda *_: {
             "objects": [

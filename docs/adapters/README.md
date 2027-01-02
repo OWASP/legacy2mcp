@@ -5,6 +5,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | Technology | `type:` | Page |
 | --- | --- | --- |
 | Apache Cassandra / ScyllaDB | `cassandra` | [cassandra.md](cassandra.md) |
+| COBOL data files (copybook + EBCDIC) | `cobol_file` | [cobol_file.md](cobol_file.md) |
 | CORBA | `corba` | [corba.md](corba.md) |
 | Databases (SQL) | `db` | [db.md](db.md) |
 | EDI (X12 / EDIFACT) | `edi` | [edi.md](edi.md) |

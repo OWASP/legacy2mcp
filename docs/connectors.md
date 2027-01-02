@@ -40,7 +40,7 @@ Every connector keeps legacy2mcp's safety model: **read-only by default, an expl
 | Word, Markdown and text folders | documents adapter | 🧩 [#520](https://github.com/OWASP/legacy2mcp/issues/520) |
 | Jupyter notebooks (.ipynb) | new adapter, never executed | 🧩 [#583](https://github.com/OWASP/legacy2mcp/issues/583) |
 | Parquet, Arrow and Feather | new adapter (pyarrow) | 🧩 [#584](https://github.com/OWASP/legacy2mcp/issues/584) |
-| COBOL copybook + EBCDIC data files | new adapter | 🧩 [#586](https://github.com/OWASP/legacy2mcp/issues/586) |
+| COBOL copybook + EBCDIC data files | cobol_file adapter | ✅ |
 | Photoshop .psd / .psb | new adapter (psd-tools), no rendering | 🧩 [#632](https://github.com/OWASP/legacy2mcp/issues/632) |
 | Apple Health export.zip | new adapter | 🧩 [#594](https://github.com/OWASP/legacy2mcp/issues/594) |
 | XML files with an XSD | new adapter: XSD gives the schema | 💡 |

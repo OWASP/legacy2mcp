@@ -1,0 +1,17 @@
+# A read-only MCP server over a COBOL data file. Point it at your own two files:
+#   legacy2mcp init CUSTOMER.cpy --data CUSTFILE.dat     # writes this file for you
+#   legacy2mcp inspect --config config.yaml
+server:
+  name: cobol-file-demo
+
+adapters:
+  - id: customers
+    type: cobol_file
+    config:
+      # Relative paths are resolved from where `legacy2mcp run` is started.
+      copybook: ./CUSTOMER.cpy
+      data: ./CUSTFILE.dat            # transferred from the mainframe in binary mode
+      encoding: cp037                 # EBCDIC code page, e.g. cp500 or cp1140; ascii if already converted
+      record_format: fixed            # fixed | variable (each record starts with a 4-byte RDW)
+      max_rows_per_call: 200
+      # max_file_bytes: 52428800

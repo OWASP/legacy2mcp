@@ -177,6 +177,12 @@ legacy2mcp inspect --config examples/file_drop/config.template.yaml
 legacy2mcp inspect --config examples/jsonl/config.template.yaml
 ```
 
+## COBOL data files
+
+| File | What it shows |
+|------|---------------|
+| [`cobol_file/config.template.yaml`](cobol_file/config.template.yaml) | A template for a copybook and its data file, with the code page, record format and limits. Needs your own two files. |
+
 ## Google Sheets
 
 | File | What it shows |

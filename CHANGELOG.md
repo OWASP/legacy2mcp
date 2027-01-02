@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **COBOL data file adapter (`type: cobol_file`)** (#586). A copybook and the
+  fixed-length EBCDIC (or ASCII) file it describes become read-only `describe` and
+  `rows` tools. Reads `PIC X`, `9`, `S9` and `V` as zoned, `COMP` and `COMP-3` fields,
+  groups and fixed `OCCURS`. Values with decimals are exact strings and never pass
+  through a float. A file that doesn't fit its copybook, or a copybook that uses
+  `REDEFINES` or `OCCURS DEPENDING ON`, is refused instead of guessed at.
+  `legacy2mcp init CUSTOMER.cpy --data CUSTFILE.dat` sets it up. The parser and
+  the field codecs are in the shared `legacy2mcp.copybook` module.
+
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is
