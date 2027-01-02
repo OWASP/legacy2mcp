@@ -514,3 +514,38 @@ async def test_http_error_keeps_response_body_out_of_audit_log(monkeypatch, tmp_
         assert "DDDDDD" not in logged_error
     finally:
         app.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content_type, body, expected",
+    [
+        ("text/plain", b"1.10", {"text": "1.10"}),
+        ("text/plain; charset=utf-8", b"true", {"text": "true"}),
+        ("Text/HTML; charset=utf-8", b"<p>Hello</p>", {"text": "Hello"}),
+        ("text/html", b"123", {"text": "123"}),
+        ("application/json", b'{"a": 1}', {"a": 1}),
+        ("application/problem+json", b'{"title": "x"}', {"title": "x"}),
+        ("", b'{"a": 1}', {"a": 1}),
+        ("text/plain; x=html", b"<p>Hi</p>", {"text": "<p>Hi</p>"}),
+        ("application/xhtml+xml", b"<p>Hi</p>", {"text": "Hi"}),
+        ("TEXT/HTML; charset=utf-8", b"<p>Hi</p>", {"text": "Hi"}),
+        ("text/csv", b"true", {"text": "true"}),
+        ("text/markdown", b"123", {"text": "123"}),
+        ("application/xml", b"123", {"text": "123"}),
+    ],
+)
+async def test_text_content_types_are_not_parsed_as_json(monkeypatch, content_type, body, expected):
+    adapter = RestAdapter("rest", _settings())
+    adapter.discover_tools()
+
+    def send(self, request, **kwargs):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = body
+        if content_type:
+            response.headers["Content-Type"] = content_type
+        return response
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    assert await adapter.invoke("rest_get_order", {"order_id": 1}) == expected

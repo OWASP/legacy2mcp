@@ -71,6 +71,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   grant to the role in the DSN.
 
 ### Fixed
+- **REST text responses stay text** (#704): only missing,
+  `application/json` and `+json` Content-Types are parsed as JSON, so
+  `text/plain`, `text/html`, `text/csv` and other non-JSON bodies keep
+  their type (`1.10` and `true` stay text). HTML stripping now checks
+  the parsed media type, not the whole header.
 - **`analyze` classifies kombu producer publishes as queue writes** (#677).
   `producer.publish(...)` on a `Producer` variable, a `conn.Producer()` factory,
   or a `producers[...].acquire()` pool now records a `queue` write, with the
