@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Notebook adapter (`type: notebook`)** (#583). A Jupyter notebook, or a
+  folder of them, becomes read-only list/read/search tools. Nothing is
+  folder of them, becomes read-only list/read/search tools. Nothing is
+  executed, saved outputs are off by default, and obvious secrets are
+  redacted. `legacy2mcp init analysis.ipynb` detects it.
+  
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is

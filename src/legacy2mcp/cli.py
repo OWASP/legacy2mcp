@@ -1042,6 +1042,28 @@ def _documents_config(path: str) -> tuple[dict, list[str]]:
     return config, ["Document tools are read-only."]
 
 
+def _notebook_config(path: str) -> tuple[dict, list[str]]:
+    import glob as _glob
+
+    p = Path(path)
+    if p.is_dir():
+        root, include = str(p.resolve()), ["**/*.ipynb"]
+        adapter_id = "notebooks"
+    else:
+        root = str(p.resolve().parent)
+        include = [_glob.escape(p.name)]
+        adapter_id = re.sub(r"[^a-z0-9]+", "_", p.stem.lower()).strip("_") or "notebooks"
+        if adapter_id[0].isdigit():
+            adapter_id = f"n_{adapter_id}"
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [
+            {"id": adapter_id, "type": "notebook", "config": {"root": root, "include": include}}
+        ],
+    }
+    return config, ["Notebook tools are read-only. Saved outputs are hidden; set include_outputs: true to show them."]
+
+
 def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
     """A read-only `type: google_sheets` config for one spreadsheet. Nothing is
     fetched: reading it needs a service-account key, which only the user can set up."""
@@ -1263,6 +1285,9 @@ def _cmd_init(args: argparse.Namespace) -> None:
         elif kind == "pdf":
             source_label = value
             config, todos = _pdf_config(value)
+        elif kind == "notebook":
+            source_label = value
+            config, todos = _notebook_config(value)
         elif kind == "psd":
             source_label = value
             config, todos = _psd_config(value)
@@ -1367,6 +1392,8 @@ def _cmd_init(args: argparse.Namespace) -> None:
         tool_count = len(adapter_settings["collections"])
     elif adapter_type == "spreadsheet":
         tool_count = len(spreadsheet_sheets) + 1  # one rows tool per sheet, plus describe
+    elif adapter_type == "notebook":
+        tool_count = 3  # list, read, search
     elif adapter_type in ("jsonl", "mastodon"):
         tool_count = len(file_tools)
     else:

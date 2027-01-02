@@ -264,6 +264,12 @@ def _from_path(path: Path) -> Detection:
             )
         if _is_document_folder(path, (".pdf",)):
             return Detection("pdf", str(path.resolve()), "folder of PDFs becomes read-only tools", "PDF folder")
+        if _is_document_folder(path, (".ipynb",)):
+            return Detection(
+                "notebook", str(path.resolve()),
+                "folder of Jupyter notebooks becomes read-only tools",
+                "Notebook folder",
+            )
         if _is_document_folder(path, (".docx", ".md", ".txt")):
             return Detection(
                 "documents", str(path.resolve()),
@@ -280,6 +286,12 @@ def _from_path(path: Path) -> Detection:
     except OSError as exc:
         raise DetectError(f"Couldn't read '{shown}': {exc}") from exc
     text = raw.decode("utf-8", errors="ignore")
+
+    if suffix == ".ipynb":
+        return Detection(
+            "notebook", str(path.resolve()),
+            "it becomes read-only notebook tools", "Notebook file",
+        )
 
     if suffix == ".wsdl" or looks_like_wsdl(raw):
         return Detection("wsdl", str(path.resolve()), "the file is a WSDL document", "SOAP service (WSDL file)")

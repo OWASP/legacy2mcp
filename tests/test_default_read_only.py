@@ -383,6 +383,9 @@ CASES: dict[str, Case] = {
     "pdf": Case(
         lambda tmp_path, _: {"root": str(tmp_path)}, "delete_document", can_write=False
     ),
+    "notebook": Case(
+        lambda tmp_path, _: {"root": str(tmp_path)}, "delete_notebook", can_write=False
+    ),
     "psd": Case(
         lambda tmp_path, _: {"root": str(tmp_path)}, "delete_layer", can_write=False
     ),
