@@ -226,7 +226,21 @@ def _jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 # --- one entry per adapter type -------------------------------------------------
 
+def _apple_health(tmp_path: Path, _: pytest.MonkeyPatch) -> dict[str, Any]:
+    export = tmp_path / "export.xml"
+    export.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<HealthData locale="en_US">\n'
+        '  <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Phone"'
+        ' unit="count" startDate="2026-01-01 00:00:00 +0700"'
+        ' endDate="2026-01-01 00:05:00 +0700" value="42"/>\n'
+        "</HealthData>\n",
+        encoding="utf-8",
+    )
+    return {"path": str(export)}
+
 CASES: dict[str, Case] = {
+    "apple_health": Case(_apple_health, "delete_record", can_write=False),
     "cassandra": Case(_cassandra, "insert_orders", can_write=False),
     "com": Case(
         lambda *_: {

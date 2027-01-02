@@ -37,6 +37,7 @@ from pydantic import (
     model_validator,
 )
 
+from legacy2mcp.adapters.apple_health.settings import AppleHealthAdapterSettings
 from legacy2mcp.adapters.cassandra.settings import (
     CassandraAdapterSettings,
     CassandraTableSettings,
@@ -365,6 +366,7 @@ class AdapterConfig(BaseModel):
         "pdf",
         "psd",
         "documents",
+        "apple_health",
         "google_sheets",
         "mastodon",
         "ims",
@@ -503,6 +505,11 @@ class AdapterConfig(BaseModel):
         if self.type != "psd":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'psd'.")
         return PsdAdapterSettings.model_validate(self.config)
+
+    def apple_health_settings(self) -> AppleHealthAdapterSettings:
+        if self.type != "apple_health":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'apple_health'.")
+        return AppleHealthAdapterSettings.model_validate(self.config)
 
     def documents_settings(self) -> DocumentsAdapterSettings:
         if self.type != "documents":

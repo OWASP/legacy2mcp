@@ -36,6 +36,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | PDFs | `pdf` | [pdf.md](pdf.md) |
 | Photoshop files | `psd` | [psd.md](psd.md) |
 | Word, Markdown and text documents | `documents` | [documents.md](documents.md) |
+| Apple Health (iPhone export) | `apple_health` | [apple_health.md](apple_health.md) |
 | SWIFT MT | `swift_mt` | [swift_mt.md](swift_mt.md) |
 | Email (IMAP) | `email` | [email.md](email.md) |
 | TN5250 (IBM i terminal) | `tn5250` | [tn5250.md](tn5250.md) |

@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Apple Health adapter (`type: apple_health`)** (#594). `legacy2mcp init
+  export.zip` (or the `export.xml` inside it) turns an iPhone Health export into
+  four read-only tools: `<id>_describe`, `<id>_records`, `<id>_average` and
+  `<id>_workouts`. The export is streamed with `defusedxml`'s `iterparse` and each
+  processed element is dropped, so a multi-gigabyte export stays flat in memory.
+  Every value keeps the unit the export states for it, `types` is an explicit
+  allowlist, and nothing leaves the machine.
+
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is

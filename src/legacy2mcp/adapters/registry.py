@@ -7,6 +7,7 @@ method, and add one line here.
 
 from __future__ import annotations
 
+from legacy2mcp.adapters.apple_health.adapter import AppleHealthAdapter
 from legacy2mcp.adapters.base import BaseAdapter
 from legacy2mcp.adapters.cassandra.adapter import CassandraAdapter
 from legacy2mcp.adapters.com.adapter import ComAdapter
@@ -47,6 +48,7 @@ from legacy2mcp.adapters.tn3270.adapter import Tn3270Adapter
 from legacy2mcp.adapters.tn5250.adapter import Tn5250Adapter
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
+    "apple_health": AppleHealthAdapter,
     "cassandra": CassandraAdapter,
     "corba": CorbaAdapter,
     "com": ComAdapter,
