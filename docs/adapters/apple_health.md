@@ -37,6 +37,7 @@ adapters:
 | `<id>_describe` | The record types present, how many records each has, their units and their date range. |
 | `<id>_records` | Records of one type, optionally between two dates and from one source, with the unit the export states for each value. |
 | `<id>_average` | The average of one numeric type, grouped by unit so units are never mixed. |
+| `<id>_workouts` | Workouts between two dates, or of one activity, with duration, distance and energy kept in the unit the export states. |
 
 ## Security notes
 
