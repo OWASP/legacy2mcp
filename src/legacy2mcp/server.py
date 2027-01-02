@@ -38,7 +38,12 @@ from legacy2mcp.security.actions import (
     ActionRefused,
     is_mutating_tool,
 )
-from legacy2mcp.security.audit import AuditLogger, AuditWriteError, redact_arguments
+from legacy2mcp.security.audit import (
+    AuditLogger,
+    AuditWriteError,
+    redact_arguments,
+    replace_non_finite_floats,
+)
 from legacy2mcp.security.authorization import ToolPolicy, short_tool_name
 from legacy2mcp.security.validation import ValidationError, validate_arguments
 
@@ -513,7 +518,8 @@ class Legacy2McpApp:
             raise
 
         self.audit.log_call_success(name, started_at, identity=identity)
-        return [types.TextContent(type="text", text=json.dumps(result, default=str))]
+        safe_result = replace_non_finite_floats(result, as_strings=False)
+        return [types.TextContent(type="text", text=json.dumps(safe_result, default=str, allow_nan=False))]
 
     def close(self) -> None:
         for adapter in self._adapters.values():

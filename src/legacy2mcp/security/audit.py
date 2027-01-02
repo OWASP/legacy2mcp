@@ -26,6 +26,7 @@ and whole messages.
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from collections.abc import Collection
@@ -46,6 +47,36 @@ class AuditWriteError(OSError):
 
     def __init__(self, message: str = AUDIT_WRITE_ERROR) -> None:
         super().__init__(message)
+
+
+def replace_non_finite_floats(value: Any, *, as_strings: bool) -> Any:
+    """Return a copy of ``value`` with non-finite floats made JSON-safe.
+
+    When ``as_strings`` is True, ``NaN``, ``Infinity`` and ``-Infinity`` become
+    their string names so audit evidence is preserved; otherwise they become
+    ``None`` (JSON ``null``). Non-finite dict keys always become strings since
+    JSON object keys must be strings and distinct values avoid key collisions.
+    """
+    if isinstance(value, float):
+        if math.isfinite(value):
+            return value
+        if as_strings:
+            if math.isnan(value):
+                return "NaN"
+            return "-Infinity" if value < 0 else "Infinity"
+        return None
+    if isinstance(value, dict):
+        return {
+            replace_non_finite_floats(k, as_strings=True): replace_non_finite_floats(
+                v, as_strings=as_strings
+            )
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [replace_non_finite_floats(item, as_strings=as_strings) for item in value]
+    if isinstance(value, tuple):
+        return tuple(replace_non_finite_floats(item, as_strings=as_strings) for item in value)
+    return value
 
 
 def redact_arguments(
@@ -85,7 +116,11 @@ class AuditLogger:
     def _write(self, record: dict[str, Any]) -> None:
         if not self.enabled:
             return
-        line = json.dumps(record, default=str)
+        line = json.dumps(
+            replace_non_finite_floats(record, as_strings=True),
+            default=str,
+            allow_nan=False,
+        )
         try:
             with self._lock:
                 with open(self.path, "a", encoding="utf-8") as f:
