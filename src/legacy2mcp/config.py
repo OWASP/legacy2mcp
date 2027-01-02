@@ -41,6 +41,7 @@ from legacy2mcp.adapters.cassandra.settings import (
     CassandraAdapterSettings,
     CassandraTableSettings,
 )
+from legacy2mcp.adapters.cobol_file.settings import CobolFileAdapterSettings
 from legacy2mcp.adapters.com.settings import ComAdapterSettings
 from legacy2mcp.adapters.corba.settings import CorbaAdapterSettings
 from legacy2mcp.adapters.db.settings import (
@@ -367,6 +368,7 @@ class AdapterConfig(BaseModel):
         "documents",
         "google_sheets",
         "mastodon",
+        "cobol_file",
         "ims",
         "ibmi",
     ]
@@ -508,6 +510,11 @@ class AdapterConfig(BaseModel):
         if self.type != "documents":
             raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'documents'.")
         return DocumentsAdapterSettings.model_validate(self.config)
+
+    def cobol_file_settings(self) -> CobolFileAdapterSettings:
+        if self.type != "cobol_file":
+            raise ValueError(f"Adapter '{self.id}' is type '{self.type}', not 'cobol_file'.")
+        return CobolFileAdapterSettings.model_validate(self.config)
 
     def google_sheets_settings(self) -> GoogleSheetsAdapterSettings:
         if self.type != "google_sheets":

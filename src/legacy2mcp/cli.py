@@ -752,7 +752,7 @@ def _detect_source(args: argparse.Namespace) -> tuple[str, str]:
 def _resolve_source(args: argparse.Namespace, interactive: bool) -> tuple[str, str]:
     """Return (kind, value): kind is "wsdl" / "rest" / "webpage" / "html_file" / "db" / "github_url" / "local_path" /
     "from_contract", or, from a detected target, also "openapi_url" / "openapi_file" / "postman" / "har" /
-    "spreadsheet" / "jsonl" / "google_sheets" / "mastodon"."""
+    "spreadsheet" / "jsonl" / "google_sheets" / "mastodon" / "cobol_file"."""
     if getattr(args, "target", None):
         return _detect_source(args)
     if args.wsdl_url:
@@ -1042,6 +1042,46 @@ def _documents_config(path: str) -> tuple[dict, list[str]]:
     return config, ["Document tools are read-only."]
 
 
+def _cobol_file_config(copybook: str, data: str) -> tuple[dict, list[str]]:
+    """A read-only `type: cobol_file` config for a copybook and its data file, after
+    checking that they fit each other (so a wrong copybook fails here, not at `run`)."""
+    from legacy2mcp.adapters.base import AdapterError
+    from legacy2mcp.adapters.cobol_file.adapter import CobolFileAdapter
+    from legacy2mcp.config import CobolFileAdapterSettings
+
+    adapter_id = re.sub(r"[^a-z0-9]+", "_", Path(copybook).stem.lower()).strip("_") or "records"
+    if adapter_id[0].isdigit():
+        adapter_id = f"r_{adapter_id}"
+    settings = {"copybook": copybook, "data": str(Path(data).resolve()), "encoding": "cp037"}
+    try:
+        try:
+            # Tried first: a whole file of valid record descriptor words can't be a coincidence.
+            settings["record_format"] = "variable"
+            described = CobolFileAdapter(adapter_id, CobolFileAdapterSettings(**settings))._describe()
+            if not described["record_count"]:
+                raise AdapterError("An empty file has no record descriptor words.")
+        except AdapterError:
+            settings["record_format"] = "fixed"
+            described = CobolFileAdapter(adapter_id, CobolFileAdapterSettings(**settings))._describe()
+    except (AdapterError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    todos = [
+        "encoding: cp037 (EBCDIC, US and Canada) is assumed. If text comes back wrong, set the data file's own code "
+        "page, or ascii if the file was already converted.",
+    ]
+    if described["invalid_record_count"]:
+        todos.append(
+            f"{described['invalid_record_count']} of {described['record_count']} records have a value that isn't "
+            f"valid. Check that the encoding and the copybook are the right ones for this file."
+        )
+    config = {
+        "server": {"name": "legacy-mcp"},
+        "adapters": [{"id": adapter_id, "type": "cobol_file", "config": settings}],
+    }
+    return config, todos
+
+
 def _google_sheets_config(spreadsheet_id: str) -> tuple[dict, list[str]]:
     """A read-only `type: google_sheets` config for one spreadsheet. Nothing is
     fetched: reading it needs a service-account key, which only the user can set up."""
@@ -1135,6 +1175,17 @@ def _cmd_init(args: argparse.Namespace) -> None:
         getattr(args, "mongo_database", None) or getattr(args, "mongo_collections", None)
     ):
         print("error: --mongo-database and --mongo-collections need --mongo-dsn-env.", file=sys.stderr)
+        sys.exit(1)
+
+    if kind == "cobol_file" and not getattr(args, "data", None):
+        print(
+            f"error: a copybook only describes the records; add the data file: "
+            f"legacy2mcp init {args.target} --data <file>",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if kind != "cobol_file" and getattr(args, "data", None):
+        print("error: --data needs a COBOL copybook (.cpy) as the target.", file=sys.stderr)
         sys.exit(1)
 
     auth_file_path = None
@@ -1280,6 +1331,10 @@ def _cmd_init(args: argparse.Namespace) -> None:
             config, todos = _jsonl_config(value)
             file_tools = config.pop("_jsonl_tools")
 
+        elif kind == "cobol_file":
+            source_label = value
+            config, todos = _cobol_file_config(value, args.data)
+
         elif kind == "google_sheets":
             source_label = f"https://docs.google.com/spreadsheets/d/{value}"
             config, todos = _google_sheets_config(value)
@@ -1375,7 +1430,8 @@ def _cmd_init(args: argparse.Namespace) -> None:
     print(f"Wrote {out_path} ({adapter_type} adapter, {tool_count} tool source(s) detected).", file=sys.stderr)
     if html_path is not None:
         print(f"Wrote {html_path} -- a plain-English summary of what this MCP server does.", file=sys.stderr)
-    tool_lines = file_tools or (_served_tool_lines(out_path) if _config_is_runnable(config) else [])
+    can_list_tools = adapter_type == "cobol_file" or _config_is_runnable(config)
+    tool_lines = file_tools or (_served_tool_lines(out_path) if can_list_tools else [])
     if tool_lines:
         all_reads = not any(line.endswith("(write)") for line in tool_lines)
         print("Read-only tools:" if all_reads else "Tools it serves:", file=sys.stderr)
@@ -1799,10 +1855,14 @@ def main(argv: list[str] | None = None) -> None:
         help=(
             "What to point at; legacy2mcp works out which kind it is. A URL (SOAP/WSDL, REST with an "
             "OpenAPI spec, a Google Sheets spreadsheet, or a plain website), a git repo URL, a folder of source code, a file (WSDL, "
-            "OpenAPI, Postman, HAR, contract.yaml, saved HTML page, Excel/CSV, JSON Lines), or the NAME of an environment variable "
+            "OpenAPI, Postman, HAR, contract.yaml, saved HTML page, Excel/CSV, JSON Lines, or a COBOL copybook with --data), or the NAME of an environment variable "
             "holding a database connection string. Prints what it detected and why. Use the flags below "
             "instead to force a choice."
         ),
+    )
+    init_parser.add_argument(
+        "--data",
+        help="The data file that the COBOL copybook given as the target describes (a .cpy target only).",
     )
     source_group = init_parser.add_mutually_exclusive_group()
     source_group.add_argument("--wsdl-url", help="A live WSDL URL (SOAP service) to point the generated config at directly.")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from legacy2mcp.adapters.base import BaseAdapter
 from legacy2mcp.adapters.cassandra.adapter import CassandraAdapter
+from legacy2mcp.adapters.cobol_file.adapter import CobolFileAdapter
 from legacy2mcp.adapters.com.adapter import ComAdapter
 from legacy2mcp.adapters.corba.adapter import CorbaAdapter
 from legacy2mcp.adapters.db.adapter import DbAdapter
@@ -48,6 +49,7 @@ from legacy2mcp.adapters.tn5250.adapter import Tn5250Adapter
 
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "cassandra": CassandraAdapter,
+    "cobol_file": CobolFileAdapter,
     "corba": CorbaAdapter,
     "com": ComAdapter,
     "db": DbAdapter,
