@@ -12,7 +12,7 @@ import contextlib
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from defusedxml import ElementTree as DefusedET
 
@@ -25,6 +25,7 @@ _DATE_FORMATS = ("%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d")
 # How many processed children to keep on the root before dropping them.
 _CLEAR_EVERY = 1000
 _EXPORT_MEMBER = "apple_health_export/export.xml"
+_ACTIVITY_PREFIX = "HKWorkoutActivityType"
 
 
 def _parse_date(value: str | None) -> datetime | None:
@@ -67,8 +68,16 @@ class AppleHealthAdapter(BaseAdapter):
         with self.path.open("rb") as stream:
             yield stream
 
-    def _records(self) -> Iterator[dict[str, Any]]:
-        """Every Record the type allowlist keeps, streamed from the export."""
+    def _elements(
+        self, tag: str, build: Callable[[Any], dict[str, Any] | None]
+    ) -> Iterator[dict[str, Any]]:
+        """Every `<tag>` element the export holds, one dict at a time.
+
+        The walk is shared by records and workouts so both stay streaming: the
+        element is turned into a dict, cleared, and the processed children are
+        dropped from the root, which keeps memory flat on a multi-gigabyte
+        export.
+        """
         with self._stream() as stream:
             root = None
             try:
@@ -77,19 +86,27 @@ class AppleHealthAdapter(BaseAdapter):
                         if root is None:
                             root = elem
                         continue
-                    if elem.tag != "Record":
+                    if elem.tag != tag:
                         continue
-                    record = _record(elem)
+                    item = build(elem)
                     elem.clear()
                     if root is not None and len(root) >= _CLEAR_EVERY:
                         root.clear()
-                    if record is None:
-                        continue
-                    if self._wanted is not None and record["type"] not in self._wanted:
-                        continue
-                    yield record
+                    if item is not None:
+                        yield item
             except DefusedET.ParseError as exc:
                 raise AdapterError(f"The export is not readable XML: {exc}") from exc
+
+    def _records(self) -> Iterator[dict[str, Any]]:
+        """Every Record the type allowlist keeps, streamed from the export."""
+        for record in self._elements("Record", _record):
+            if self._wanted is not None and record["type"] not in self._wanted:
+                continue
+            yield record
+
+    def _workout_records(self) -> Iterator[dict[str, Any]]:
+        """Every Workout in the export, streamed from the export."""
+        yield from self._elements("Workout", _workout)
 
     # -- tools ----------------------------------------------------------
 
@@ -151,6 +168,35 @@ class AppleHealthAdapter(BaseAdapter):
                     "additionalProperties": False,
                 },
             ),
+            ToolDefinition(
+                name=f"{self.adapter_id}_workouts",
+                description=(
+                    "Workouts in the export: activity, duration, distance and energy, "
+                    "each with the unit the export states for it."
+                ),
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "start": {
+                            "type": "string",
+                            "description": "Earliest workout start date, YYYY-MM-DD.",
+                        },
+                        "end": {
+                            "type": "string",
+                            "description": "Latest workout start date, YYYY-MM-DD.",
+                        },
+                        "activity": {
+                            "type": "string",
+                            "description": (
+                                "Only this activity, e.g. HKWorkoutActivityTypeRunning "
+                                "or just Running."
+                            ),
+                        },
+                        "limit": {"type": "integer", "minimum": 1},
+                    },
+                    "additionalProperties": False,
+                },
+            ),
         ]
 
     async def invoke(self, tool_name: str, arguments: dict[str, Any]) -> Any:
@@ -165,6 +211,8 @@ class AppleHealthAdapter(BaseAdapter):
             return self._records_tool(arguments)
         if name == "average":
             return self._average(arguments)
+        if name == "workouts":
+            return self._workouts_tool(arguments)
         raise AdapterError(f"Unknown tool: {tool_name}")
 
     # -- tool bodies ----------------------------------------------------
@@ -235,6 +283,34 @@ class AppleHealthAdapter(BaseAdapter):
             "records": found,
         }
 
+    def _workouts_tool(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        start = _parse_date(arguments.get("start"))
+        end = _parse_date(arguments.get("end"))
+        activity = (arguments.get("activity") or "").strip()
+        limit = min(
+            int(arguments.get("limit") or self.settings.max_records_per_call),
+            self.settings.max_records_per_call,
+        )
+        found: list[dict[str, Any]] = []
+        matched = 0
+        for workout in self._workout_records():
+            if activity and not _activity_matches(workout["activity"], activity):
+                continue
+            started = _parse_date(workout["start"])
+            if start is not None and (started is None or started.date() < start.date()):
+                continue
+            if end is not None and (started is None or started.date() > end.date()):
+                continue
+            matched += 1
+            if len(found) < limit:
+                found.append(workout)
+        return {
+            "matched": matched,
+            "returned": len(found),
+            "truncated": matched > len(found),
+            "workouts": found,
+        }
+
     def _average(self, arguments: dict[str, Any]) -> dict[str, Any]:
         record_type = arguments.get("type")
         if not record_type:
@@ -284,6 +360,34 @@ def _record(elem: Any) -> dict[str, Any] | None:
         "source": elem.get("sourceName"),
         "unit": elem.get("unit"),
         "value": elem.get("value"),
+        "start": elem.get("startDate"),
+        "end": elem.get("endDate"),
+    }
+
+
+def _activity_matches(value: str | None, wanted: str) -> bool:
+    """Whether a Workout's activity attribute is the one asked for.
+
+    The export writes the full identifier (`HKWorkoutActivityTypeRunning`); a
+    caller may pass either that or the bare name after the prefix.
+    """
+    if not value:
+        return False
+    short = value[len(_ACTIVITY_PREFIX) :] if value.startswith(_ACTIVITY_PREFIX) else value
+    return wanted.casefold() in (value.casefold(), short.casefold())
+
+
+def _workout(elem: Any) -> dict[str, Any]:
+    """One `<Workout>` element as a dict, keeping the unit of every figure."""
+    return {
+        "activity": elem.get("workoutActivityType"),
+        "source": elem.get("sourceName"),
+        "duration": elem.get("duration"),
+        "duration_unit": elem.get("durationUnit"),
+        "distance": elem.get("totalDistance"),
+        "distance_unit": elem.get("totalDistanceUnit"),
+        "energy": elem.get("totalEnergyBurned"),
+        "energy_unit": elem.get("totalEnergyBurnedUnit"),
         "start": elem.get("startDate"),
         "end": elem.get("endDate"),
     }
