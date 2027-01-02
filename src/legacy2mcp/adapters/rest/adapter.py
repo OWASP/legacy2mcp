@@ -344,12 +344,12 @@ class RestAdapter(BaseAdapter):
             return None
         content_type = response.headers.get("Content-Type", "")
         media_type = content_type.split(";", 1)[0].strip().lower()
-        if media_type not in ("text/plain", "text/html"):
+        if not media_type or media_type == "application/json" or media_type.endswith("+json"):
             try:
                 return response.json()
             except ValueError:
                 pass
-        if "html" in content_type.lower():
+        if "html" in media_type:
             # A legacy app with no real JSON API (or exactly a
             # discovery/webpage.py "read this page" tool) returns a
             # full HTML document here -- strip markup rather than

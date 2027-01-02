@@ -527,6 +527,12 @@ async def test_http_error_keeps_response_body_out_of_audit_log(monkeypatch, tmp_
         ("application/json", b'{"a": 1}', {"a": 1}),
         ("application/problem+json", b'{"title": "x"}', {"title": "x"}),
         ("", b'{"a": 1}', {"a": 1}),
+        ("text/plain; x=html", b"<p>Hi</p>", {"text": "<p>Hi</p>"}),
+        ("application/xhtml+xml", b"<p>Hi</p>", {"text": "Hi"}),
+        ("TEXT/HTML; charset=utf-8", b"<p>Hi</p>", {"text": "Hi"}),
+        ("text/csv", b"true", {"text": "true"}),
+        ("text/markdown", b"123", {"text": "123"}),
+        ("application/xml", b"123", {"text": "123"}),
     ],
 )
 async def test_text_content_types_are_not_parsed_as_json(monkeypatch, content_type, body, expected):
