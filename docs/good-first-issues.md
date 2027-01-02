@@ -18,8 +18,9 @@ shows where everything lives.
    `_include_router_mounts` records the mount and the prefix is applied like a
    Django `include()`.
 4. ~~**Koa / koa-router routes** (`router.get("/x", handler)`). *File:* `analyzers/javascript/analyzer.py`.~~ Done (#326).
-5. **NestJS controllers.** `@Controller("orders")` + `@Get(":id")` decorators
-   in TypeScript.
+5. ~~**NestJS controllers.** `@Controller("orders")` + `@Get(":id")` decorators
+   in TypeScript.~~ Done: the JavaScript/TypeScript analyzer reads both, with the
+   controller prefixes in `test_nestjs_controller_routes`.
 6. ~~**Next.js server actions.** Functions in files starting with `"use server"`
    as entry points of kind `http_route` with method `POST`.~~ Done (#243).
 
