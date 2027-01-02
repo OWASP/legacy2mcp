@@ -82,6 +82,8 @@ the OpenAPI discovery workflow, RAML limitations, and tested-system details.
 
 For SAP OData services, see [Connect SAP through OData services](connecting/sap-odata.md) for tested sandbox discovery, REST configuration and current authentication limitations.
 
+For Google Analytics 4, see [Connect Google Analytics 4](connecting/google-analytics-4.md) for service account access, a tested metadata configuration and the current `runReport` limitation.
+
 For CICS and IMS programs published by IBM z/OS Connect, see [Connect CICS and IMS programs through z/OS Connect](connecting/zos-connect.md) for OpenAPI 2 and 3 discovery, authentication, and reviewing `POST` inquiries. It was tested with synthetic documents, not a live server.
 
 Salesforce orgs describe their SOAP API in a WSDL generated per org, and publish
