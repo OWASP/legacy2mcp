@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Roku TV adapter (`type: roku`)** (#595). Adds four strictly read-only ECP
+  queries for device info, active app, installed apps, and media-player state.
+  Requests are limited to the four approved GET query endpoints, redirects are
+  rejected, and XML responses are securely parsed and size-bounded. ECP has no
+  authentication, so use only trusted Roku devices on trusted local networks.
+
 - **TN5250 adapter (`type: tn5250`)** (#123). Allowlisted IBM i screen flows
   become typed MCP tools with TLS by default, explicit write gating, hidden
   field protection and environment-sourced credentials. The in-repo client is

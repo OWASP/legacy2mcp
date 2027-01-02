@@ -28,6 +28,7 @@ Each page has the setup guide, every config key and the security notes for one t
 | ONC RPC (Sun RPC) | `oncrpc` | [oncrpc.md](oncrpc.md) |
 | OPC UA | `opcua` | [opcua.md](opcua.md) |
 | Redis | `redis` | [redis.md](redis.md) |
+| Roku TV (ECP) | `roku` | [roku.md](roku.md) |
 | REST APIs | `rest` | [rest.md](rest.md) |
 | SAP RFC / BAPI | `sap_rfc` | [sap_rfc.md](sap_rfc.md) |
 | SFTP / FTP file drops | `file_drop` | [file_drop.md](file_drop.md) |
