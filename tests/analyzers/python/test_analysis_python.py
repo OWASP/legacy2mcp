@@ -838,6 +838,341 @@ def test_django_apiview_as_view_without_dict_still_expands_methods(tmp_path):
     assert flows["POST"].risk == "low_risk_write"
 
 
+@pytest.mark.parametrize(
+    "router_setup, wiring, expected_prefix",
+    [
+        pytest.param(
+            "from rest_framework.routers import DefaultRouter\nrouter = DefaultRouter()",
+            "urlpatterns = router.urls",
+            "",
+            id="default-assign",
+        ),
+        pytest.param(
+            "from rest_framework.routers import SimpleRouter\nrouter = SimpleRouter()",
+            "urlpatterns = []\nurlpatterns += router.urls",
+            "",
+            id="simple-iadd",
+        ),
+        pytest.param(
+            "from rest_framework import routers\nrouter = routers.DefaultRouter()",
+            "urlpatterns = [*router.urls]",
+            "",
+            id="qualified-starred",
+        ),
+        pytest.param(
+            "from rest_framework import routers\nrouter = routers.SimpleRouter()",
+            'urlpatterns = [path("api/", include(router.urls))]',
+            "/api",
+            id="include-prefix",
+        ),
+        pytest.param(
+            "from rest_framework.routers import DefaultRouter\nrouter = DefaultRouter()",
+            'urlpatterns = [re_path(r"^v1/", include((router.urls, "shop")))]',
+            "/v1",
+            id="re-path-include-tuple",
+        ),
+    ],
+)
+def test_django_drf_router_wiring_variants(router_setup, wiring, expected_prefix):
+    code = "\n".join([
+        "from django.urls import include, path, re_path",
+        "from shop.views import OrderViewSet",
+        router_setup,
+        'router.register("orders", OrderViewSet, basename="order")',
+        wiring,
+    ])
+    result = _analyze("site/urls.py", code)
+    assert [(e.method, e.path, e.handler, e.framework) for e in result.entry_points] == [
+        ("GET", f"{expected_prefix}/orders/", "shop.views.OrderViewSet.list", "django"),
+        ("POST", f"{expected_prefix}/orders/", "shop.views.OrderViewSet.create", "django"),
+        ("GET", f"{expected_prefix}/orders/{{pk}}/", "shop.views.OrderViewSet.retrieve", "django"),
+        ("PUT", f"{expected_prefix}/orders/{{pk}}/", "shop.views.OrderViewSet.update", "django"),
+        ("PATCH", f"{expected_prefix}/orders/{{pk}}/", "shop.views.OrderViewSet.partial_update", "django"),
+        ("DELETE", f"{expected_prefix}/orders/{{pk}}/", "shop.views.OrderViewSet.destroy", "django"),
+    ]
+    assert result.mounts == []
+    assert "django" in result.frameworks
+
+
+def test_django_drf_router_trailing_slash_false_and_empty_prefix():
+    result = _analyze("site/urls.py", """
+        from rest_framework.routers import SimpleRouter
+        from shop.views import OrderViewSet, RootViewSet
+
+        router = SimpleRouter(trailing_slash=False)
+        router.register(prefix="orders", viewset=OrderViewSet)
+        router.register("", RootViewSet)
+        urlpatterns = router.urls
+    """)
+    assert [(e.method, e.path, e.handler) for e in result.entry_points] == [
+        ("GET", "/orders", "shop.views.OrderViewSet.list"),
+        ("POST", "/orders", "shop.views.OrderViewSet.create"),
+        ("GET", "/orders/{pk}", "shop.views.OrderViewSet.retrieve"),
+        ("PUT", "/orders/{pk}", "shop.views.OrderViewSet.update"),
+        ("PATCH", "/orders/{pk}", "shop.views.OrderViewSet.partial_update"),
+        ("DELETE", "/orders/{pk}", "shop.views.OrderViewSet.destroy"),
+        ("GET", "/", "shop.views.RootViewSet.list"),
+        ("POST", "/", "shop.views.RootViewSet.create"),
+        ("GET", "/{pk}", "shop.views.RootViewSet.retrieve"),
+        ("PUT", "/{pk}", "shop.views.RootViewSet.update"),
+        ("PATCH", "/{pk}", "shop.views.RootViewSet.partial_update"),
+        ("DELETE", "/{pk}", "shop.views.RootViewSet.destroy"),
+    ]
+
+
+def test_django_drf_router_end_to_end_crud_and_actions(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import decorators, viewsets
+        from rest_framework.decorators import action
+
+        class OrderViewSet(viewsets.ViewSet):
+            def list(self, request):
+                return Order.objects.all()
+
+            def create(self, request):
+                return Order.objects.create(total=10)
+
+            def retrieve(self, request, pk=None):
+                return Order.objects.get(pk=pk)
+
+            def update(self, request, pk=None):
+                return Order.objects.filter(pk=pk).update(total=20)
+
+            def partial_update(self, request, pk=None):
+                return Order.objects.filter(pk=pk).update(status="pending")
+
+            def destroy(self, request, pk=None):
+                return Order.objects.filter(pk=pk).delete()
+
+            @action(detail=True, methods=[" post ", "bogus"], url_path="cancel")
+            def cancel(self, request, pk=None):
+                return Order.objects.filter(pk=pk).update(status="cancelled")
+
+            @decorators.action(detail=False)
+            def recent(self, request):
+                return Order.objects.all()
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import include, path
+        from rest_framework.routers import DefaultRouter
+        from views import OrderViewSet
+
+        router = DefaultRouter()
+        router.register("orders", OrderViewSet)
+
+        urlpatterns = [
+            path("api/", include(router.urls)),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/api/orders/", "views.py::OrderViewSet.list"),
+        ("POST", "/api/orders/", "views.py::OrderViewSet.create"),
+        ("GET", "/api/orders/recent/", "views.py::OrderViewSet.recent"),
+        ("DELETE", "/api/orders/{pk}/", "views.py::OrderViewSet.destroy"),
+        ("GET", "/api/orders/{pk}/", "views.py::OrderViewSet.retrieve"),
+        ("PATCH", "/api/orders/{pk}/", "views.py::OrderViewSet.partial_update"),
+        ("PUT", "/api/orders/{pk}/", "views.py::OrderViewSet.update"),
+        ("POST", "/api/orders/{pk}/cancel/", "views.py::OrderViewSet.cancel"),
+    ]
+    flows = {(f.method, f.path): f for f in analysis.flows}
+    assert flows[("GET", "/api/orders/")].risk == "read_only"
+    assert flows[("GET", "/api/orders/{pk}/")].risk == "read_only"
+    assert flows[("GET", "/api/orders/recent/")].risk == "read_only"
+    assert flows[("POST", "/api/orders/")].risk == "low_risk_write"
+    assert flows[("PUT", "/api/orders/{pk}/")].risk == "low_risk_write"
+    assert flows[("PATCH", "/api/orders/{pk}/")].risk == "low_risk_write"
+    assert flows[("DELETE", "/api/orders/{pk}/")].risk == "high_risk"
+    assert flows[("POST", "/api/orders/{pk}/cancel/")].risk == "low_risk_write"
+    assert [(r.resource, r.op) for r in flows[("POST", "/api/orders/{pk}/cancel/")].resources] == [
+        ("db:Order", "write")
+    ]
+    tools = {(t.method, t.path): t for t in analysis.tools}
+    assert tools[("GET", "/api/orders/")].safe is True and tools[("GET", "/api/orders/")].include is True
+    assert tools[("GET", "/api/orders/recent/")].safe is True and tools[("GET", "/api/orders/recent/")].include is True
+    assert tools[("POST", "/api/orders/{pk}/cancel/")].safe is False
+    assert tools[("POST", "/api/orders/{pk}/cancel/")].include is False
+
+
+def test_django_drf_router_inherited_modelviewset_keeps_unresolved_writes_as_writes(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+
+        class OrderViewSet(viewsets.ModelViewSet):
+            pass
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from rest_framework.routers import DefaultRouter
+        from views import OrderViewSet
+
+        router = DefaultRouter()
+        router.register("orders", OrderViewSet)
+        urlpatterns = router.urls
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    assert [(e.method, e.path, e.handler) for e in analysis.entry_points] == [
+        ("GET", "/orders/", "views.OrderViewSet.list"),
+        ("POST", "/orders/", "views.OrderViewSet.create"),
+        ("DELETE", "/orders/{pk}/", "views.OrderViewSet.destroy"),
+        ("GET", "/orders/{pk}/", "views.OrderViewSet.retrieve"),
+        ("PATCH", "/orders/{pk}/", "views.OrderViewSet.partial_update"),
+        ("PUT", "/orders/{pk}/", "views.OrderViewSet.update"),
+    ]
+    flows = {(f.method, f.path): f for f in analysis.flows}
+    assert flows[("POST", "/orders/")].steps == []
+    assert flows[("POST", "/orders/")].risk == "low_risk_write"
+    assert flows[("PUT", "/orders/{pk}/")].risk == "low_risk_write"
+    assert flows[("PATCH", "/orders/{pk}/")].risk == "low_risk_write"
+    assert flows[("DELETE", "/orders/{pk}/")].risk == "high_risk"
+    assert flows[("GET", "/orders/")].risk == "low_risk_write"
+    assert all(t.safe is False and t.include is False for t in analysis.tools)
+
+
+def test_django_drf_router_readonly_modelviewset_emits_get_only(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import mixins, viewsets
+
+        class AuditViewSet(viewsets.ReadOnlyModelViewSet):
+            def list(self, request):
+                return Audit.objects.all()
+
+            def retrieve(self, request, pk=None):
+                return Audit.objects.get(pk=pk)
+
+        class MixedViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
+            pass
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from rest_framework.routers import DefaultRouter
+        from views import AuditViewSet, MixedViewSet
+
+        router = DefaultRouter()
+        router.register("audits", AuditViewSet)
+        router.register("mixed", MixedViewSet)
+        urlpatterns = router.urls
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    audit_eps = [(e.method, e.path, e.handler) for e in analysis.entry_points if e.path.startswith("/audits")]
+    assert audit_eps == [
+        ("GET", "/audits/", "views.py::AuditViewSet.list"),
+        ("GET", "/audits/{pk}/", "views.py::AuditViewSet.retrieve"),
+    ]
+    mixed_methods = {e.method for e in analysis.entry_points if e.path.startswith("/mixed")}
+    assert mixed_methods == {"GET", "POST", "PUT", "PATCH", "DELETE"}
+
+
+def test_django_drf_router_non_literal_prefix_and_viewset_stay_unresolved(tmp_path):
+    (tmp_path / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+
+        class OrderViewSet(viewsets.ViewSet):
+            def list(self, request):
+                return Order.objects.all()
+
+            def create(self, request):
+                return Order.objects.create(total=10)
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from rest_framework.routers import DefaultRouter
+        from views import OrderViewSet
+
+        PREFIX = "orders"
+
+        def get_viewset():
+            return OrderViewSet
+
+        router = DefaultRouter()
+        router.register(PREFIX, OrderViewSet)
+        router.register("dynamic-vs", get_viewset())
+        urlpatterns = router.urls
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    prefix_tools = [t for t in analysis.tools if "<PREFIX>" in (t.path or "")]
+    assert len(prefix_tools) == 6
+    for tool in prefix_tools:
+        assert tool.exposable is False
+        assert tool.include is False
+        assert any("route path could not be resolved" in note for note in tool.notes)
+
+    dynamic_vs_tools = [t for t in analysis.tools if (t.path or "").startswith("/dynamic-vs")]
+    assert {(t.method, t.path) for t in dynamic_vs_tools} == {
+        ("GET", "/dynamic-vs/"),
+        ("POST", "/dynamic-vs/"),
+        ("GET", "/dynamic-vs/{pk}/"),
+        ("PUT", "/dynamic-vs/{pk}/"),
+        ("PATCH", "/dynamic-vs/{pk}/"),
+        ("DELETE", "/dynamic-vs/{pk}/"),
+    }
+    for tool in dynamic_vs_tools:
+        assert tool.safe is False
+        assert tool.include is False
+        assert any("handler not resolved" in note for note in tool.notes)
+    dynamic_flows = {(f.method, f.path): f for f in analysis.flows if (f.path or "").startswith("/dynamic-vs")}
+    assert dynamic_flows[("GET", "/dynamic-vs/")].risk == "low_risk_write"
+    assert dynamic_flows[("DELETE", "/dynamic-vs/{pk}/")].risk == "high_risk"
+
+
+def test_django_drf_router_cross_file_import_and_nested_include(tmp_path):
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "shop" / "views.py").write_text(textwrap.dedent("""
+        from rest_framework import viewsets
+        from rest_framework.decorators import action
+
+        class OrderViewSet(viewsets.ViewSet):
+            def list(self, request):
+                return Order.objects.all()
+
+            @action(detail=True, methods=["post"])
+            def archive(self, request, pk=None):
+                return Order.objects.filter(pk=pk).update(archived=True)
+    """), encoding="utf-8")
+    (tmp_path / "shop" / "routers.py").write_text(textwrap.dedent("""
+        from rest_framework.routers import DefaultRouter
+        from shop.views import OrderViewSet
+
+        router = DefaultRouter()
+        router.register("orders", OrderViewSet)
+    """), encoding="utf-8")
+    (tmp_path / "shop" / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import include, path
+        from shop.routers import router
+
+        urlpatterns = [
+            path("api/", include(router.urls)),
+        ]
+    """), encoding="utf-8")
+    (tmp_path / "urls.py").write_text(textwrap.dedent("""
+        from django.urls import include, path
+
+        urlpatterns = [
+            path("v2/", include("shop.urls")),
+        ]
+    """), encoding="utf-8")
+
+    analysis = run_analysis(tmp_path)
+    by_route = {(e.method, e.path): e.handler for e in analysis.entry_points}
+    assert by_route[("GET", "/v2/api/orders/")] == "shop/views.py::OrderViewSet.list"
+    assert by_route[("POST", "/v2/api/orders/{pk}/archive/")] == "shop/views.py::OrderViewSet.archive"
+    flows = {(f.method, f.path): f for f in analysis.flows}
+    assert flows[("GET", "/v2/api/orders/")].risk == "read_only"
+    assert flows[("POST", "/v2/api/orders/{pk}/archive/")].risk == "low_risk_write"
+
+
+def test_django_admin_site_register_not_mistaken_for_drf_router():
+    result = _analyze("shop/admin.py", """
+        from django.contrib import admin
+        from shop.models import Order
+
+        admin.site.register(Order, admin.ModelAdmin)
+    """)
+    assert result.entry_points == []
+
+
 def test_django_view_methods_from_decorators_and_branches():
     result = _analyze("views.py", """
         from django.views.decorators.http import require_POST, require_http_methods

@@ -86,6 +86,57 @@ class Blueprints:
 
 
 @dataclass
+class DrfAction:
+    """A DRF `@action(...)` extra route declared on a ViewSet method."""
+
+    method_name: str
+    detail: bool
+    methods: list[str]
+    url_path: str
+
+
+@dataclass
+class DrfRegistration:
+    """One `router.register(prefix, viewset, basename=...)` call."""
+
+    prefix: str | None
+    prefix_placeholder: str
+    viewset: str | None
+    unresolved_viewset: str
+    basename: str | None
+    line: int
+
+
+@dataclass
+class DrfRouter:
+    """A DRF `DefaultRouter` / `SimpleRouter` instance and its registrations."""
+
+    trailing_slash: bool = True
+    registrations: list[DrfRegistration] = field(default_factory=list)
+
+
+@dataclass
+class DrfRouterWire:
+    """A place where `router.urls` is wired into `urlpatterns`."""
+
+    router_ref: str
+    is_local: bool
+    prefix: str
+    line: int
+
+
+@dataclass
+class DrfRouters:
+    """DRF routers, `urlpatterns` wirings, and ViewSet `@action` metadata
+    extracted from a Python file and joined across files by the pipeline."""
+
+    routers: dict[str, DrfRouter] = field(default_factory=dict)
+    wires: list[DrfRouterWire] = field(default_factory=list)
+    actions: dict[str, list[DrfAction]] = field(default_factory=dict)
+    same_file_ep_ids: set[int] = field(default_factory=set)
+
+
+@dataclass
 class FileResult:
     module: Module
     entry_points: list[EntryPoint] = field(default_factory=list)
@@ -94,6 +145,7 @@ class FileResult:
     route_tables: list[tuple[EntryPoint, str]] = field(default_factory=list)
     cli: CliGroups = field(default_factory=CliGroups)
     blueprints: Blueprints = field(default_factory=Blueprints)
+    drf_routers: DrfRouters = field(default_factory=DrfRouters)
     frameworks: set[str] = field(default_factory=set)
     nestjs_global_prefixes: list[NestJSGlobalPrefix] = field(default_factory=list)
     # CFML: an Application.cfc whose per-request prelude checks the caller

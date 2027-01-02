@@ -22,7 +22,16 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from typing import TypeGuard
 
-from legacy2mcp.analysis.analyzers.base import Blueprints, CliGroups, FileResult, Mount
+from legacy2mcp.analysis.analyzers.base import (
+    Blueprints,
+    CliGroups,
+    DrfAction,
+    DrfRegistration,
+    DrfRouter,
+    DrfRouterWire,
+    FileResult,
+    Mount,
+)
 from legacy2mcp.analysis.analyzers.common import sql_effect
 from legacy2mcp.analysis.model import (
     Class,
@@ -49,6 +58,26 @@ _STARLETTE_ROUTERS = {"starlette.applications.Starlette": 1, "starlette.routing.
                       **dict.fromkeys(_FASTAPI_ROUTERS, 0)}
 _DJANGO_REGEX_GROUP_RE = re.compile(r"\(\?P<(\w+)>[^)]*\)")
 _DJANGO_ACTION_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+_DRF_ROUTER_CTORS = frozenset({"DefaultRouter", "SimpleRouter"})
+_DRF_LIST_ACTIONS: tuple[tuple[str, str], ...] = (("GET", "list"), ("POST", "create"))
+_DRF_DETAIL_ACTIONS: tuple[tuple[str, str], ...] = (
+    ("GET", "retrieve"),
+    ("PUT", "update"),
+    ("PATCH", "partial_update"),
+    ("DELETE", "destroy"),
+)
+_DRF_READONLY_LIST_ACTIONS: tuple[tuple[str, str], ...] = (("GET", "list"),)
+_DRF_READONLY_DETAIL_ACTIONS: tuple[tuple[str, str], ...] = (("GET", "retrieve"),)
+_DRF_READONLY_SAFE_BASES = frozenset({
+    "ReadOnlyModelViewSet",
+    "GenericViewSet",
+    "ViewSet",
+    "ViewSetMixin",
+    "ListModelMixin",
+    "RetrieveModelMixin",
+    "object",
+})
+_DRF_WRITE_ACTIONS = frozenset({"create", "update", "partial_update", "destroy"})
 
 _HTTP_LIBS = ("requests.", "httpx.", "aiohttp.", "urllib.request.", "urllib3.")
 # Client objects that send the same requests as the module-level functions above, so
@@ -989,6 +1018,192 @@ def _django_viewset_actions(call: ast.Call) -> list[tuple[str, str]] | None:
     return list(mapping.items()) or None
 
 
+def _drf_placeholder(node: ast.AST | None, fallback: str, basename: str | None = None) -> str:
+    """Render a non-literal DRF route segment as a `<...>` placeholder marker
+    so `propose_tools` marks the path unresolved and non-exposable without
+    inventing `{param}` placeholders."""
+    raw = dotted(node) if node is not None else None
+    if raw and not any(ch in raw for ch in "{}<>/ \t\r\n") and raw != "''":
+        return f"<{raw[:80]}>"
+    if basename and not any(ch in basename for ch in "{}<>/ \t\r\n"):
+        return f"<{fallback}:{basename[:60]}>"
+    return f"<{fallback}>"
+
+
+def _drf_route(prefix: str, *segments: str, trailing_slash: bool) -> str:
+    parts = [p for p in (prefix.strip("/"), *(s.strip("/") for s in segments)) if p]
+    path = "/" + "/".join(parts)
+    if trailing_slash and path != "/":
+        path += "/"
+    return path
+
+
+def is_readonly_drf_viewset(cls: Class) -> bool:
+    """True only when `cls` cleanly inherits from DRF's `ReadOnlyModelViewSet`
+    with no write mixins, no unknown bases, and no explicit write actions."""
+    if not cls.bases:
+        return False
+    base_names = [base.split(".")[-1] for base in cls.bases]
+    if "ReadOnlyModelViewSet" not in base_names:
+        return False
+    if any(name not in _DRF_READONLY_SAFE_BASES for name in base_names):
+        return False
+    return not any(method in _DRF_WRITE_ACTIONS for method in cls.methods)
+
+
+def drf_router_entry_points(
+    file: str,
+    wire: DrfRouterWire,
+    router: DrfRouter,
+    router_file: str,
+    resolve_cls: Callable[[str], tuple[str, Class] | None],
+    actions_for_cls: Callable[[str, Class], list[tuple[str | None, DrfAction]]],
+) -> list[EntryPoint]:
+    """Expand one wired DRF router into standard list/detail and `@action`
+    `EntryPoint`s. Shared by single-file analysis and cross-file pipeline linking."""
+    eps: list[EntryPoint] = []
+    for reg in router.registrations:
+        raw_prefix = django_route(reg.prefix, regex=True) if reg.prefix is not None else reg.prefix_placeholder
+        cls_target = reg.viewset if reg.viewset is not None else reg.unresolved_viewset
+        line = reg.line if router_file == file else wire.line
+        found = resolve_cls(reg.viewset) if reg.viewset is not None else None
+        readonly = found is not None and is_readonly_drf_viewset(found[1])
+        list_actions = _DRF_READONLY_LIST_ACTIONS if readonly else _DRF_LIST_ACTIONS
+        detail_actions = _DRF_READONLY_DETAIL_ACTIONS if readonly else _DRF_DETAIL_ACTIONS
+
+        list_route = _drf_route(raw_prefix, trailing_slash=router.trailing_slash)
+        detail_route = _drf_route(raw_prefix, "{pk}", trailing_slash=router.trailing_slash)
+        list_path = join_route(wire.prefix, list_route) if wire.prefix else list_route
+        detail_path = join_route(wire.prefix, detail_route) if wire.prefix else detail_route
+
+        for method, action in list_actions:
+            eps.append(
+                EntryPoint(
+                    kind="http_route",
+                    framework="django",
+                    handler=f"{cls_target}.{action}",
+                    file=file,
+                    line=line,
+                    name=f"{method} {list_path}",
+                    method=method,
+                    path=list_path,
+                )
+            )
+        for method, action in detail_actions:
+            eps.append(
+                EntryPoint(
+                    kind="http_route",
+                    framework="django",
+                    handler=f"{cls_target}.{action}",
+                    file=file,
+                    line=line,
+                    name=f"{method} {detail_path}",
+                    method=method,
+                    path=detail_path,
+                )
+            )
+        if found is not None:
+            cls_key, cls = found
+            for owner_target, act in actions_for_cls(cls_key, cls):
+                act_route = (
+                    _drf_route(raw_prefix, "{pk}", act.url_path, trailing_slash=router.trailing_slash)
+                    if act.detail
+                    else _drf_route(raw_prefix, act.url_path, trailing_slash=router.trailing_slash)
+                )
+                act_path = join_route(wire.prefix, act_route) if wire.prefix else act_route
+                handler_base = cls_target if owner_target is None else owner_target
+                for method in act.methods:
+                    eps.append(
+                        EntryPoint(
+                            kind="http_route",
+                            framework="django",
+                            handler=f"{handler_base}.{act.method_name}",
+                            file=file,
+                            line=line,
+                            name=f"{method} {act_path}",
+                            method=method,
+                            path=act_path,
+                        )
+                    )
+    return eps
+
+
+def _drf_method_actions(
+    func: ast.FunctionDef | ast.AsyncFunctionDef, imports: _Imports
+) -> list[DrfAction]:
+    """Extract DRF `@action(...)` decorator metadata from a ViewSet method."""
+    found: list[DrfAction] = []
+    for dec in func.decorator_list:
+        if not isinstance(dec, ast.Call):
+            continue
+        raw_name = dotted(dec.func)
+        if not raw_name:
+            continue
+        qualified = imports.qualify(raw_name)
+        if qualified not in {"rest_framework.decorators.action", "decorators.action", "action"} and not qualified.endswith(".decorators.action"):
+            continue
+        kwargs = {kw.arg: kw.value for kw in dec.keywords if kw.arg}
+
+        detail_node = kwargs.get("detail") if "detail" in kwargs else (dec.args[1] if len(dec.args) >= 2 else None)
+        detail = isinstance(detail_node, ast.Constant) and detail_node.value is True
+
+        methods_node = kwargs.get("methods") if "methods" in kwargs else (dec.args[0] if len(dec.args) >= 1 else None)
+        if methods_node is None or (isinstance(methods_node, ast.Constant) and methods_node.value is None):
+            methods = ["GET"]
+        elif isinstance(methods_node, (ast.List, ast.Tuple, ast.Set)):
+            parsed: list[str] = []
+            has_non_literal = False
+            for elt in methods_node.elts:
+                raw_m = _str_const(elt)
+                if raw_m is None:
+                    has_non_literal = True
+                    continue
+                m = raw_m.strip().upper()
+                if m in _DJANGO_ACTION_METHODS:
+                    parsed.append(m)
+            if has_non_literal:
+                parsed.append("ANY")
+            methods = list(dict.fromkeys(parsed))
+            if not methods:
+                continue
+        else:
+            methods = ["ANY"]
+
+        url_path_node = kwargs.get("url_path") if "url_path" in kwargs else (dec.args[2] if len(dec.args) >= 3 else None)
+        if url_path_node is None or (isinstance(url_path_node, ast.Constant) and url_path_node.value is None):
+            url_path = func.name
+        else:
+            raw_url_path = _str_const(url_path_node)
+            url_path = (
+                django_route(raw_url_path, regex=True)
+                if raw_url_path is not None
+                else _drf_placeholder(url_path_node, "dynamic")
+            )
+        found.append(DrfAction(method_name=func.name, detail=detail, methods=methods, url_path=url_path))
+    return found
+
+
+def _router_urls_refs(node: ast.AST | None) -> list[tuple[str, int]]:
+    """Extract `<router>.urls` references wired directly into `urlpatterns` via
+    `=`, `+=`, `+`, `[*router.urls]`, or `.extend(router.urls)`."""
+    if node is None:
+        return []
+    if isinstance(node, ast.Attribute) and node.attr == "urls":
+        ref = dotted(node.value)
+        return [(ref, node.lineno)] if ref and "()" not in ref and "[]" not in ref else []
+    if isinstance(node, ast.Starred):
+        return _router_urls_refs(node.value)
+    if isinstance(node, (ast.List, ast.Tuple)):
+        out: list[tuple[str, int]] = []
+        for elt in node.elts:
+            if isinstance(elt, ast.Starred):
+                out.extend(_router_urls_refs(elt.value))
+        return out
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _router_urls_refs(node.left) + _router_urls_refs(node.right)
+    return []
+
+
 def join_route(prefix: str, route: str) -> str:
     joined = prefix.rstrip("/") + "/" + route.lstrip("/") if prefix else route
     return joined if joined.startswith("/") else "/" + joined
@@ -1403,10 +1618,14 @@ class PythonAnalyzer:
                 add_function(node, node.name)
             elif isinstance(node, ast.ClassDef):
                 methods = []
+                cls_actions: list[DrfAction] = []
                 for item in node.body:
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         methods.append(item.name)
                         add_function(item, f"{node.name}.{item.name}")
+                        cls_actions.extend(_drf_method_actions(item, imports))
+                if cls_actions:
+                    result.drf_routers.actions[node.name] = cls_actions
                 bases = [imports.qualify(b) for b in (dotted(b) for b in node.bases) if b]
                 module.classes.append(
                     Class(name=node.name, line=node.lineno, bases=bases, methods=methods, docstring=_first_doc_line(node))
@@ -1421,10 +1640,16 @@ class PythonAnalyzer:
                     )
                     result.frameworks.add("django")
 
-        if source.rel.endswith("urls.py"):
-            eps, mounts = self._django_urls(tree, source.rel, imports)
+        result.drf_routers.routers = self._collect_drf_routers(tree, source.rel, imports)
+        if source.rel.endswith("urls.py") or result.drf_routers.routers:
+            local_classes = {cls.name: cls for cls in module.classes}
+            eps, mounts, wires, same_file_ep_ids = self._django_urls(
+                tree, source.rel, imports, result.drf_routers.routers, local_classes, result.drf_routers.actions
+            )
             result.entry_points.extend(eps)
             result.mounts.extend(mounts)
+            result.drf_routers.wires.extend(wires)
+            result.drf_routers.same_file_ep_ids.update(same_file_ep_ids)
             if eps or mounts:
                 result.frameworks.add("django")
 
@@ -2324,29 +2549,172 @@ class PythonAnalyzer:
             pass
         return eps
 
-    def _django_urls(self, tree, rel, imports) -> tuple[list[EntryPoint], list[Mount]]:
+    @staticmethod
+    def _collect_drf_routers(tree: ast.Module, rel: str, imports: _Imports) -> dict[str, DrfRouter]:
+        """Collect DRF `DefaultRouter(...)` / `SimpleRouter(...)` instances and
+        their `.register(prefix, viewset, ...)` calls in source order."""
+        routers: dict[str, DrfRouter] = {}
+        nodes = sorted(ast.walk(tree), key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
+        for node in nodes:
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                targets, value = [node.target], node.value
+            else:
+                continue
+            if not isinstance(value, ast.Call):
+                continue
+            ctor = imports.qualify(dotted(value.func) or "").split(".")[-1]
+            if ctor not in _DRF_ROUTER_CTORS:
+                continue
+            ts_node = next((kw.value for kw in value.keywords if kw.arg == "trailing_slash"), None)
+            if ts_node is None and value.args:
+                ts_node = value.args[0]
+            trailing_slash = not (isinstance(ts_node, ast.Constant) and ts_node.value is False)
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    existing = routers.get(target.id)
+                    if existing is None:
+                        routers[target.id] = DrfRouter(trailing_slash=trailing_slash)
+                    elif not trailing_slash:
+                        existing.trailing_slash = False
+
+        if not routers:
+            return routers
+
+        for node in nodes:
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "register"):
+                continue
+            receiver = dotted(node.func.value)
+            if not receiver or receiver not in routers:
+                continue
+            kwargs = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+            prefix_node = node.args[0] if len(node.args) >= 1 else kwargs.get("prefix")
+            viewset_node = node.args[1] if len(node.args) >= 2 else kwargs.get("viewset")
+            basename_node = (
+                node.args[2] if len(node.args) >= 3 else (kwargs.get("basename") or kwargs.get("base_name"))
+            )
+            if prefix_node is None and viewset_node is None:
+                continue
+            basename = _str_const(basename_node)
+            raw_prefix = _str_const(prefix_node)
+            prefix_placeholder = "" if raw_prefix is not None else _drf_placeholder(prefix_node, "dynamic", basename)
+
+            raw_target = dotted(viewset_node) if viewset_node is not None else None
+            if raw_target and "()" not in raw_target and "[]" not in raw_target:
+                local = raw_target if "." not in raw_target and raw_target not in imports.map else None
+                viewset = f"{rel}::{local}" if local else imports.qualify(raw_target)
+                unresolved_viewset = ""
+            else:
+                viewset = None
+                if raw_target:
+                    unresolved_viewset = imports.qualify(raw_target)
+                elif basename:
+                    unresolved_viewset = f"<unresolved:{basename}>"
+                else:
+                    unresolved_viewset = "<unresolved>"
+
+            routers[receiver].registrations.append(
+                DrfRegistration(
+                    prefix=raw_prefix,
+                    prefix_placeholder=prefix_placeholder,
+                    viewset=viewset,
+                    unresolved_viewset=unresolved_viewset,
+                    basename=basename,
+                    line=node.lineno,
+                )
+            )
+        return routers
+
+    def _django_urls(
+        self,
+        tree: ast.Module,
+        rel: str,
+        imports: _Imports,
+        drf_routers: dict[str, DrfRouter],
+        local_classes: dict[str, Class],
+        local_actions: dict[str, list[DrfAction]],
+    ) -> tuple[list[EntryPoint], list[Mount], list[DrfRouterWire], set[int]]:
         """Every path()/re_path() is emitted with method "ANY"; the pipeline
-        narrows that once the view function (often in another module) is known."""
+        narrows that once the view function (often in another module) is known.
+        DRF router registrations wired into `urlpatterns` expand into standard
+        list/detail routes and `@action` routes."""
         eps: list[EntryPoint] = []
         mounts: list[Mount] = []
-        for node in ast.walk(tree):
+        wires: list[DrfRouterWire] = []
+        same_file_ep_ids: set[int] = set()
+
+        for node in sorted(ast.walk(tree), key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0))):
+            refs: list[tuple[str, int]] = []
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "urlpatterns" for t in node.targets
+            ):
+                refs = _router_urls_refs(node.value)
+            elif (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id == "urlpatterns"
+                and node.value is not None
+            ):
+                refs = _router_urls_refs(node.value)
+            elif (
+                isinstance(node, ast.AugAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id == "urlpatterns"
+                and isinstance(node.op, ast.Add)
+            ):
+                refs = _router_urls_refs(node.value)
+            elif isinstance(node, ast.Call) and dotted(node.func) == "urlpatterns.extend" and node.args:
+                refs = _router_urls_refs(node.args[0])
+            for ref, line in refs:
+                if ref in drf_routers:
+                    wires.append(DrfRouterWire(router_ref=ref, is_local=True, prefix="", line=line))
+                elif "." in ref or ref in imports.map:
+                    wires.append(
+                        DrfRouterWire(router_ref=imports.qualify(ref), is_local=False, prefix="", line=line)
+                    )
+
             if not isinstance(node, ast.Call):
                 continue
             fn = imports.qualify(dotted(node.func) or "")
             last = fn.split(".")[-1]
-            if last not in {"path", "re_path", "url"} or len(node.args) < 2:
+            if last not in {"path", "re_path", "url"}:
                 continue
-            raw = _str_const(node.args[0])
+            kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+            route_node = node.args[0] if len(node.args) >= 1 else (kw_map.get("route") or kw_map.get("regex"))
+            view = node.args[1] if len(node.args) >= 2 else kw_map.get("view")
+            if route_node is None or view is None:
+                continue
+            raw = _str_const(route_node)
             if raw is None:
                 continue
             route = django_route(raw, regex=last != "path")
-            view = node.args[1]
 
-            # include("app.urls") / include(("app.urls", "ns"))
-            if isinstance(view, ast.Call) and (dotted(view.func) or "").split(".")[-1] == "include" and view.args:
-                arg = view.args[0]
+            # include("app.urls") / include(("app.urls", "ns")) / include(router.urls)
+            if isinstance(view, ast.Call) and (dotted(view.func) or "").split(".")[-1] == "include":
+                arg = view.args[0] if view.args else next((kw.value for kw in view.keywords if kw.arg == "arg"), None)
+                if arg is None:
+                    continue
                 if isinstance(arg, (ast.Tuple, ast.List)) and arg.elts:
                     arg = arg.elts[0]
+                if isinstance(arg, ast.Attribute) and arg.attr == "urls":
+                    router_expr = dotted(arg.value)
+                    if router_expr and router_expr in drf_routers:
+                        wires.append(
+                            DrfRouterWire(router_ref=router_expr, is_local=True, prefix=route, line=node.lineno)
+                        )
+                        continue
+                    if router_expr and "()" not in router_expr and "[]" not in router_expr and (
+                        "." in router_expr or router_expr in imports.map
+                    ):
+                        wires.append(
+                            DrfRouterWire(
+                                router_ref=imports.qualify(router_expr),
+                                is_local=False,
+                                prefix=route,
+                                line=node.lineno,
+                            )
+                        )
                 target = _str_const(arg)
                 if target is None and dotted(arg):
                     target = imports.qualify(dotted(arg) or "")
@@ -2386,4 +2754,29 @@ class PythonAnalyzer:
                 EntryPoint(kind="http_route", framework="django", handler=handler, file=rel, line=node.lineno,
                            name=f"ANY {path}", method="ANY", path=path)
             )
-        return eps, mounts
+
+        def _resolve_local_cls(viewset_ref: str) -> tuple[str, Class] | None:
+            prefix = f"{rel}::"
+            if viewset_ref.startswith(prefix):
+                cls_name = viewset_ref[len(prefix):]
+                cls = local_classes.get(cls_name)
+                if cls is not None:
+                    return cls_name, cls
+            return None
+
+        def _local_actions_for_cls(cls_key: str, _cls: Class) -> list[tuple[str | None, DrfAction]]:
+            return [(None, act) for act in local_actions.get(cls_key, ())]
+
+        for wire in wires:
+            if not wire.is_local:
+                continue
+            router = drf_routers.get(wire.router_ref)
+            if router is None:
+                continue
+            emitted = drf_router_entry_points(
+                rel, wire, router, rel, _resolve_local_cls, _local_actions_for_cls
+            )
+            for ep in emitted:
+                same_file_ep_ids.add(id(ep))
+                eps.append(ep)
+        return eps, mounts, wires, same_file_ep_ids

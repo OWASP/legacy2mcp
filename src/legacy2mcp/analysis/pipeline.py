@@ -18,17 +18,17 @@ from legacy2mcp._url_userinfo import strip_url_userinfo
 from legacy2mcp.analysis import frameworks as fw_detect
 from legacy2mcp.analysis.analyzers import Analyzer, FileResult, Mount, default_analyzers
 from legacy2mcp.analysis.analyzers.abl.analyzer import link_abl
-from legacy2mcp.analysis.analyzers.base import NestJSGlobalPrefix
+from legacy2mcp.analysis.analyzers.base import DrfAction, DrfRouter, DrfRouterWire, NestJSGlobalPrefix
 from legacy2mcp.analysis.analyzers.delphi.analyzer import finish_delphi, link_delphi, scan_notes
 from legacy2mcp.analysis.analyzers.php.analyzer import link_php
-from legacy2mcp.analysis.analyzers.python.analyzer import join_route, normalize_path
+from legacy2mcp.analysis.analyzers.python.analyzer import drf_router_entry_points, join_route, normalize_path
 from legacy2mcp.analysis.analyzers.vb6.analyzer import drop_quiet_entry_points, link_vb6
 from legacy2mcp.analysis.flows import trace_flows
 from legacy2mcp.analysis.graph import Resolver, build_graph
 from legacy2mcp.analysis.orchestration import build_orchestration, find_multimodal
 from legacy2mcp.analysis.roadmap import build_roadmap
 from legacy2mcp.analysis.tools import propose_tools
-from legacy2mcp.analysis.model import RISK_LEVELS, Analysis, EntryPoint, LanguageStats, Module, Param, ScanInfo, Summary
+from legacy2mcp.analysis.model import RISK_LEVELS, Analysis, Class, EntryPoint, LanguageStats, Module, Param, ScanInfo, Summary
 from legacy2mcp.analysis.walk import read_source_text, walk
 
 _HTTP_VERBS = ("get", "post", "put", "patch", "delete")
@@ -89,6 +89,7 @@ def run_analysis(
     mounts = [m for r in results for m in r.mounts]
     _apply_cli_groups(results)
     _apply_flask_blueprints(results)
+    _apply_drf_routers(results)
     entry_points = [e for r in results for e in r.entry_points]
     tables = {id(ep): table for r in results for ep, table in r.route_tables}
     entry_points = _apply_mounts(entry_points, mounts, modules, tables)
@@ -440,6 +441,89 @@ def _apply_flask_blueprints(results: list[FileResult]) -> None:
             if paths := dict.fromkeys(normalize_path(join_route(prefix, route)) for prefix in prefixes):
                 served[id(ep)] = [replace(ep, path=path, name=f"{ep.method} {path}") for path in paths]
         r.entry_points = [new for ep in r.entry_points for new in served.get(id(ep), [ep])]
+
+
+def _apply_drf_routers(results: list[FileResult]) -> None:
+    """Resolve DRF router wirings across files, apply cross-file ViewSet
+    `ReadOnlyModelViewSet` detection, and expand ViewSet `@action` routes."""
+    files = {r.module.path: r for r in results if r.module.language == "python"}
+    if not any(r.drf_routers.wires for r in files.values()):
+        return
+    module_file = _module_finder(files)
+    resolver = Resolver([r.module for r in results])
+    actions_by_cls: dict[str, list[DrfAction]] = {
+        f"{r.module.path}::{cls_name}": acts
+        for r in files.values()
+        for cls_name, acts in r.drf_routers.actions.items()
+    }
+
+    def locate_router(file: str, wire: DrfRouterWire) -> tuple[str, DrfRouter] | None:
+        if wire.is_local:
+            router = files[file].drf_routers.routers.get(wire.router_ref)
+            return (file, router) if router is not None else None
+        seen: set[tuple[str, str]] = set()
+        cur_file: str = file
+        cur_ref: str | None = wire.router_ref
+        while cur_ref and (cur_file, cur_ref) not in seen:
+            seen.add((cur_file, cur_ref))
+            module, _, var = cur_ref.rpartition(".")
+            if module:
+                found = module_file(cur_file, module)
+                if found is None:
+                    return None
+                cur_file = found
+            router = files[cur_file].drf_routers.routers.get(var)
+            if router is not None:
+                return (cur_file, router)
+            cur_ref = files[cur_file].module.imports.get(var)
+        return None
+
+    def resolve_cls(viewset_ref: str) -> tuple[str, Class] | None:
+        found = resolver.cls(viewset_ref)
+        if found is None:
+            return None
+        mod, cls = found
+        return (f"{mod.path}::{cls.name}", cls)
+
+    def actions_for_cls(cls_key: str, cls: Class) -> list[tuple[str | None, DrfAction]]:
+        out: list[tuple[str | None, DrfAction]] = [(None, act) for act in actions_by_cls.get(cls_key, ())]
+        seen_methods = {act.method_name for _, act in out}
+        seen_classes = {cls_key}
+        queue = list(cls.bases)
+        while queue:
+            base = queue.pop(0)
+            found = resolver.cls(base)
+            if found is None:
+                continue
+            base_mod, base_cls = found
+            base_key = f"{base_mod.path}::{base_cls.name}"
+            if base_key in seen_classes:
+                continue
+            seen_classes.add(base_key)
+            for act in actions_by_cls.get(base_key, ()):
+                if act.method_name not in seen_methods:
+                    seen_methods.add(act.method_name)
+                    owner = None if act.method_name in cls.methods else base_key
+                    out.append((owner, act))
+            queue.extend(base_cls.bases)
+        return out
+
+    for file, r in files.items():
+        if not r.drf_routers.wires:
+            continue
+        if r.drf_routers.same_file_ep_ids:
+            r.entry_points = [ep for ep in r.entry_points if id(ep) not in r.drf_routers.same_file_ep_ids]
+        for wire in r.drf_routers.wires:
+            located = locate_router(file, wire)
+            if located is None:
+                continue
+            router_file, router = located
+            emitted = drf_router_entry_points(
+                file, wire, router, router_file, resolve_cls, actions_for_cls
+            )
+            if emitted:
+                r.entry_points.extend(emitted)
+                r.frameworks.add("django")
 
 
 def _apply_mounts(entry_points: list[EntryPoint], mounts: list[Mount], modules: list[Module],
