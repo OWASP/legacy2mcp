@@ -393,3 +393,35 @@ async def test_non_finite_floats_in_arguments_are_logged_as_strings_without_cras
         "extra": {"limits": ["Infinity", "-Infinity"]},
     }
     assert audit_records[1]["event"] == "tool_call_error"
+
+
+@pytest.mark.asyncio
+async def test_non_finite_dict_keys_do_not_overwrite_existing_string_keys(
+    tmp_path, monkeypatch
+):
+    audit_path = tmp_path / "audit.log"
+    app = _build_app(audit_path)
+    adapter, _ = app._tools["legacy_get_order"]
+    invoke = AsyncMock(
+        return_value={
+            float("inf"): "inf_key",
+            "Infinity": "orig_inf",
+            float("nan"): "nan_key",
+            "NaN": "orig_nan",
+        }
+    )
+    monkeypatch.setattr(adapter, "invoke", invoke)
+    params = types.CallToolRequestParams(name="legacy_get_order", arguments={"order_id": 1})
+    try:
+        result = await app._on_call_tool(None, params)
+    finally:
+        app.close()
+
+    assert result.is_error is not True
+    data = _strict_json_loads(result.content[0].text)
+    assert data == {
+        "Infinity": "orig_inf",
+        "Infinity (float)": "inf_key",
+        "NaN": "orig_nan",
+        "NaN (float)": "nan_key",
+    }

@@ -131,3 +131,28 @@ def test_audit_log_serializes_non_finite_floats_as_strings(tmp_path):
         ],
     }
     assert logged_args["NaN"] == "nan_key_value"
+
+
+def test_audit_log_preserves_non_finite_dict_keys_colliding_with_strings(tmp_path):
+    audit = AuditLogger(str(tmp_path / "audit.log"))
+    arguments = {
+        float("inf"): "inf_key",
+        "Infinity": "orig_inf",
+        "Infinity (float)": "already_taken",
+        "NaN": "orig_nan",
+        float("nan"): "nan_key_1",
+        float("nan"): "nan_key_2",
+    }
+
+    audit.log_call_start("calc", arguments, identity="stdio:reader")
+    raw = (tmp_path / "audit.log").read_text(encoding="utf-8").strip()
+    logged_args = _strict_json_loads(raw)["arguments"]
+
+    assert logged_args == {
+        "Infinity": "orig_inf",
+        "Infinity (float)": "already_taken",
+        "Infinity (float 2)": "inf_key",
+        "NaN": "orig_nan",
+        "NaN (float)": "nan_key_1",
+        "NaN (float 2)": "nan_key_2",
+    }

@@ -55,7 +55,8 @@ def replace_non_finite_floats(value: Any, *, as_strings: bool) -> Any:
     When ``as_strings`` is True, ``NaN``, ``Infinity`` and ``-Infinity`` become
     their string names so audit evidence is preserved; otherwise they become
     ``None`` (JSON ``null``). Non-finite dict keys always become strings since
-    JSON object keys must be strings and distinct values avoid key collisions.
+    JSON object keys must be strings, and are suffixed if that name collides
+    with an existing string key or another non-finite key.
     """
     if isinstance(value, float):
         if math.isfinite(value):
@@ -66,12 +67,26 @@ def replace_non_finite_floats(value: Any, *, as_strings: bool) -> Any:
             return "-Infinity" if value < 0 else "Infinity"
         return None
     if isinstance(value, dict):
-        return {
-            replace_non_finite_floats(k, as_strings=True): replace_non_finite_floats(
-                v, as_strings=as_strings
-            )
-            for k, v in value.items()
-        }
+        result: dict[Any, Any] = {}
+        # Reserve non-renamed keys first so a non-finite float key never
+        # silently overwrites a pre-existing string key in either order.
+        taken = {k for k in value if not (isinstance(k, float) and not math.isfinite(k))}
+        for k, v in value.items():
+            safe_v = replace_non_finite_floats(v, as_strings=as_strings)
+            if isinstance(k, float) and not math.isfinite(k):
+                safe_k = replace_non_finite_floats(k, as_strings=True)
+                if safe_k in taken:
+                    candidate = f"{safe_k} (float)"
+                    suffix = 2
+                    while candidate in taken:
+                        candidate = f"{safe_k} (float {suffix})"
+                        suffix += 1
+                    safe_k = candidate
+                taken.add(safe_k)
+            else:
+                safe_k = k
+            result[safe_k] = safe_v
+        return result
     if isinstance(value, list):
         return [replace_non_finite_floats(item, as_strings=as_strings) for item in value]
     if isinstance(value, tuple):
