@@ -16,6 +16,8 @@ parsing and classification only.
 
 Use the SOAP adapter:
 
+The current CLI does not define a `--wsdl-file` option. Pass a local WSDL as the positional `target` argument, as shown below. Use `--wsdl-url` only for a remote WSDL URL.
+
 ```powershell
 legacy2mcp init "C:\path\to\Account.wsdl" --out .\siebel.yaml --no-html-report --no-chat
 ```
