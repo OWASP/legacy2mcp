@@ -14,12 +14,13 @@ adapters:
         - HKQuantityTypeIdentifierRestingHeartRate
 ```
 
-Tools: `health_describe`, `health_records`, `health_average`.
+Tools: `health_describe`, `health_records`, `health_average`, `health_workouts`.
 
 The export is streamed with `defusedxml`'s `iterparse` and each record is
 cleared as it is read, so memory stays flat on multi-gigabyte exports. Every
-value keeps the unit the export states for it, and `health_average` groups by
-unit instead of mixing them.
+value keeps the unit the export states for it, `health_average` groups by unit
+instead of mixing them, and `health_workouts` keeps each workout's duration,
+distance and energy in the unit the export states.
 
 Tests: `tests/adapters/apple_health/`.
 
